@@ -1,0 +1,245 @@
+import { useEffect, useRef, useState, type CSSProperties, type FC } from 'react';
+import { createPortal } from 'react-dom';
+import { Check, ChevronDown, LayoutGrid } from 'lucide-react';
+import { Z_INDEX } from '@/styles/zIndex';
+import { MOSAICS, MOSAIC_LIST, type MosaicDefinition } from '@/types/vinteo';
+
+const COMMON_CODES = ['105', '108', '106', '50', '10', '11', '1', '5', '4', '2', '27', '6', '7'];
+
+const MiniLayoutGlyph: FC<{ m: MosaicDefinition; active: boolean }> = ({ m, active }) => {
+  if (m.auto) {
+    return (
+      <div
+        style={{
+          width: 44,
+          height: 25,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: active ? 'var(--badge-sky-bg)' : 'var(--surface-sub)',
+          border: `1px solid ${active ? 'var(--accent-primary)' : 'var(--border-default)'}`,
+          fontSize: 8.5,
+          fontWeight: 800,
+          color: active ? 'var(--text-accent)' : 'var(--text-muted)',
+        }}
+      >
+        AUTO
+      </div>
+    );
+  }
+  return (
+    <svg width="44" height="25" viewBox="0 0 44 25" style={{ display: 'block', flexShrink: 0 }}>
+      <rect
+        x="0.5"
+        y="0.5"
+        width="43"
+        height="24"
+        fill="var(--surface-stage)"
+        stroke={active ? 'var(--accent-primary)' : 'var(--border-default)'}
+        strokeWidth="1"
+      />
+      {m.cells.map((c, i) => {
+        const isMain = i === 0 && m.cells.length > 1 && c.w * c.h > m.cells[1].w * m.cells[1].h * 1.4;
+        return (
+          <rect
+            key={i}
+            x={c.x * 42 + 1.5}
+            y={c.y * 23 + 1.5}
+            width={Math.max(2, c.w * 42 - 1)}
+            height={Math.max(2, c.h * 23 - 1)}
+            fill={isMain ? 'var(--accent-primary)' : active ? 'var(--badge-sky-border)' : 'var(--surface-panel)'}
+            stroke="var(--border-default)"
+            strokeWidth="0.6"
+          />
+        );
+      })}
+    </svg>
+  );
+};
+
+export interface SmartLayoutPickerProps {
+  currentCode: string | null;
+  disabled?: boolean;
+  onSelect?: (code: string) => void;
+  fullWidth?: boolean;
+  size?: 'sm' | 'md';
+  prefix?: string;
+}
+
+export const SmartLayoutPicker: FC<SmartLayoutPickerProps> = ({
+  currentCode,
+  disabled,
+  onSelect,
+  fullWidth = false,
+  size = 'sm',
+  prefix,
+}) => {
+  const [open, setOpen] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const [popPos, setPopPos] = useState<{ left: number; top?: number; bottom?: number }>({ left: 8, top: 8 });
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const popRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target;
+      if (t instanceof Node && !wrapRef.current?.contains(t) && !popRef.current?.contains(t)) {
+        setOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    const onResize = () => setOpen(false);
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [open]);
+
+  const toggleOpen = () => {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    const rect = wrapRef.current?.getBoundingClientRect();
+    if (rect) {
+      const popWidth = 344;
+      const clampedLeft = Math.max(8, Math.min(rect.left, window.innerWidth - popWidth - 8));
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const openUp = spaceBelow < 320 && rect.top > spaceBelow;
+      setPopPos(
+        openUp
+          ? { left: clampedLeft, bottom: window.innerHeight - rect.top + 4 }
+          : { left: clampedLeft, top: rect.bottom + 4 }
+      );
+    }
+    setOpen(true);
+  };
+
+  const cur = currentCode ? MOSAICS[currentCode] || MOSAIC_LIST.find((x) => x.code === currentCode) : null;
+  const list = showAll
+    ? MOSAIC_LIST
+    : MOSAIC_LIST.filter((x) => COMMON_CODES.includes(x.code) || x.code === currentCode);
+
+  const labelText = cur ? (prefix ? `${prefix} ${cur.label}` : cur.label) : 'Bố cục';
+
+  return (
+    <div ref={wrapRef} style={{ position: 'relative', width: fullWidth ? '100%' : undefined, minWidth: 0 }}>
+      <button
+        type="button"
+        className={`ops-btn ${size === 'md' ? '' : 'ops-btn--sm'}`}
+        style={{
+          ...(fullWidth ? { width: '100%', justifyContent: 'space-between' } : {}),
+          ...(size === 'md' ? { height: 34, padding: '0 10px', fontSize: 12.5, fontWeight: 500, backgroundColor: 'var(--surface-input)' } : {}),
+        }}
+        disabled={disabled}
+        onClick={toggleOpen}
+        title="Chọn bố cục phòng họp"
+      >
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, minWidth: 0, overflow: 'hidden' }}>
+          <LayoutGrid size={13} color="var(--text-accent)" style={{ flexShrink: 0 }} />
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{labelText}</span>
+        </span>
+        <ChevronDown size={12} color="var(--text-muted)" style={{ flexShrink: 0 }} />
+      </button>
+
+      {open &&
+        createPortal(
+          <div ref={popRef} className="ops-popover" style={{ ...styles.popover, ...popPos }}>
+            <div style={styles.head}>
+              <span style={{ fontWeight: 700, fontSize: 12 }}>Bố cục phòng họp</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span className="ops-badge">{list.length} mẫu</span>
+                <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" onClick={() => setShowAll((v) => !v)}>
+                  {showAll ? 'Phổ biến' : `Tất cả (${MOSAIC_LIST.length})`}
+                </button>
+              </div>
+            </div>
+            <div style={styles.grid}>
+              {list.map((m) => {
+                const active = m.code === currentCode;
+                return (
+                  <button
+                    key={m.code}
+                    type="button"
+                    style={{ ...styles.tile, ...(active ? styles.tileActive : {}) }}
+                    onClick={() => {
+                      onSelect?.(m.code);
+                      setOpen(false);
+                    }}
+                  >
+                    <MiniLayoutGlyph m={m} active={active} />
+                    <div style={styles.tileLabel}>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.label}</span>
+                      {active && <Check size={11} color="var(--text-accent)" />}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>,
+          document.body
+        )}
+    </div>
+  );
+};
+
+const styles: Record<string, CSSProperties> = {
+  popover: {
+    position: 'fixed',
+    width: 344,
+    maxWidth: 'calc(100vw - 16px)',
+    maxHeight: 'min(420px, calc(72vh / var(--ui-zoom, 1)))',
+    display: 'flex',
+    flexDirection: 'column',
+    zIndex: Z_INDEX.dialog + 10,
+    overflow: 'hidden',
+  },
+  head: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: '7px 10px',
+    borderBottom: '1px solid var(--border-subtle)',
+    backgroundColor: 'var(--surface-sub)',
+  },
+  grid: {
+    padding: 8,
+    display: 'grid',
+    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+    gap: 6,
+    overflowY: 'auto',
+  },
+  tile: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: 5,
+    padding: '7px 5px 6px',
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--border-subtle)',
+    backgroundColor: 'var(--surface-panel)',
+    color: 'var(--text-primary)',
+    cursor: 'pointer',
+  },
+  tileActive: {
+    borderColor: 'var(--accent-primary)',
+    backgroundColor: 'var(--surface-tab-active)',
+  },
+  tileLabel: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+    width: '100%',
+    fontSize: 10.5,
+    fontWeight: 600,
+  },
+};

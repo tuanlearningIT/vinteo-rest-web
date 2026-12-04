@@ -1,0 +1,9 @@
+export { RecordingsView } from './RecordingsView';
+export { SchedulerView } from './SchedulerView';
+export { AddressBookAdminView } from './AddressBookAdminView';
+export { TemplatesAdminView } from './TemplatesAdminView';
+export { ConferencesAdminView } from './ConferencesAdminView';
+export { AuditView } from './AuditView';
+export { CdrHistoryView } from './CdrHistoryView';
+export { UsersView } from './UsersView';
+export { BrandingSettingsView } from './BrandingSettingsView';

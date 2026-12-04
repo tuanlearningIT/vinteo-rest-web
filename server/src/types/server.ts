@@ -1,0 +1,80 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type {
+  AddressEntry,
+  AddressGroup,
+  AuditLogEntry,
+  AuthUser,
+  BrandingConfig,
+  Permission,
+  ScheduleItem,
+  TemplateItem,
+  UserRole,
+} from '../../../shared/index.ts';
+
+export type {
+  AddressEntry,
+  AddressGroup,
+  AuditLogEntry,
+  AuthUser,
+  BrandingConfig,
+  Permission,
+  ScheduleItem,
+  TemplateItem,
+  UserRole,
+};
+
+export interface StoredUser {
+  id: string;
+  username: string;
+  displayName: string;
+  role: UserRole;
+  passwordHash: string;
+  disabled: boolean;
+  createdAt: number;
+  lastLoginAt: number | null;
+}
+
+export interface AuthedRequest extends IncomingMessage {
+  authUser?: AuthUser | null;
+  user?: string | null;
+  role?: UserRole | null;
+  body?: any;
+  rawBody?: string;
+}
+
+export interface RouteContext {
+  req: AuthedRequest;
+  res: ServerResponse;
+  params: Record<string, string>;
+  query: Record<string, string>;
+  body: any;
+}
+
+export interface McuConfig {
+  id: string;
+  name?: string;
+  vendor?: string;
+  baseUrl: string;
+  username?: string;
+  password?: string;
+  apiKey?: string;
+  insecureTLS?: boolean;
+  ca?: string;
+  timeoutMs?: number;
+  webhookToken?: string;
+  monitor?: { displayName?: string; nocontrols?: string };
+}
+
+export interface ServerConfig {
+  port?: number;
+  host?: string;
+  webRoot?: string;
+  dataDir?: string;
+  store?: Record<string, any>;
+  polling?: { conferencesMs?: number; participantsMs?: number };
+  auth?: {
+    enabled?: boolean;
+    users?: Array<{ user?: string; username?: string; password?: string; role?: UserRole; displayName?: string }>;
+  };
+  mcus?: McuConfig[];
+}

@@ -1,0 +1,244 @@
+import { useState, type CSSProperties, type FC, type FormEvent } from 'react';
+import { Eye, EyeOff, Lock, LogIn, Radio, ShieldCheck, User } from 'lucide-react';
+import type { BrandingConfig } from '@/types/vinteo';
+import { getErrorMessage } from '@/utils/formatters';
+
+export interface LoginScreenProps {
+  branding?: BrandingConfig;
+  onLogin: (username: string, password: string) => Promise<void>;
+}
+
+export const LoginScreen: FC<LoginScreenProps> = ({ branding, onLogin }) => {
+  const [username, setUsername] = useState('operator');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const appName = branding?.appName || 'Vinteo Operations Console';
+  const subtitle = branding?.subtitle || 'Trung tâm Điều hành Hội nghị Truyền hình';
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!username.trim() || !password) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onLogin(username.trim(), password);
+    } catch (err) {
+      setError(getErrorMessage(err, 'Đăng nhập thất bại'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div style={styles.backdrop}>
+      <div style={styles.ambientGlow} aria-hidden="true" />
+      <form onSubmit={(e) => void handleSubmit(e)} className="ops-panel" style={styles.card}>
+        <div style={styles.brandBlock}>
+          {branding?.logoUrl ? (
+            <img src={branding.logoUrl} alt={appName} style={styles.logoImg} />
+          ) : (
+            <div style={styles.emblem}>
+              <Radio size={22} color="var(--text-accent)" />
+            </div>
+          )}
+          <h1 style={styles.title}>{appName}</h1>
+          <div style={styles.subtitle}>{subtitle}</div>
+        </div>
+
+        <div style={styles.fieldsStack}>
+          <div style={styles.field}>
+            <label style={styles.label}>Tên đăng nhập</label>
+            <div className="ops-input-group" style={styles.inputWrap}>
+              <User size={15} color="var(--text-dim)" />
+              <input
+                className="ops-bare-input"
+                style={styles.bareInput}
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="operator"
+                autoComplete="username"
+                autoFocus
+              />
+            </div>
+          </div>
+
+          <div style={styles.field}>
+            <label style={styles.label}>Mật khẩu</label>
+            <div className="ops-input-group" style={styles.inputWrap}>
+              <Lock size={15} color="var(--text-dim)" />
+              <input
+                className="ops-bare-input"
+                style={styles.bareInput}
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Nhập mật khẩu..."
+                autoComplete="current-password"
+              />
+              <button
+                type="button"
+                style={styles.eyeBtn}
+                onClick={() => setShowPassword((v) => !v)}
+                tabIndex={-1}
+                title={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+              >
+                {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {error && <div style={styles.errorBox}>{error}</div>}
+
+        <button
+          type="submit"
+          className="ops-btn ops-btn--primary"
+          style={styles.submitBtn}
+          disabled={busy || !username.trim() || !password}
+        >
+          <LogIn size={15} />
+          <span>{busy ? 'Đang xác thực...' : 'Đăng nhập hệ thống'}</span>
+        </button>
+
+        <div style={styles.footerBadge}>
+          <ShieldCheck size={13} color="var(--text-accent)" />
+          <span>Vinteo MCU Console · Phiên bảo mật RBAC</span>
+        </div>
+      </form>
+    </div>
+  );
+};
+
+const styles: Record<string, CSSProperties> = {
+  backdrop: {
+    position: 'relative',
+    width: '100%',
+    height: '100%',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 20,
+    backgroundColor: 'var(--bg-canvas)',
+    backgroundImage: 'radial-gradient(var(--pattern-dot) 1.25px, transparent 1.25px)',
+    backgroundSize: '24px 24px',
+    overflow: 'auto',
+  },
+  ambientGlow: {
+    position: 'absolute',
+    width: 560,
+    height: 360,
+    borderRadius: '50%',
+    background: 'radial-gradient(circle, var(--accent-glow) 0%, transparent 70%)',
+    pointerEvents: 'none',
+  },
+  card: {
+    position: 'relative',
+    width: '100%',
+    maxWidth: 390,
+    padding: '28px 26px 22px',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 16,
+    boxShadow: 'var(--shadow-popover)',
+    borderRadius: 'var(--radius-xl)',
+  },
+  brandBlock: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    textAlign: 'center',
+    gap: 6,
+  },
+  logoImg: {
+    width: 48,
+    height: 48,
+    objectFit: 'contain',
+    borderRadius: 'var(--radius-lg)',
+  },
+  emblem: {
+    width: 48,
+    height: 48,
+    borderRadius: 'var(--radius-lg)',
+    backgroundColor: 'var(--badge-sky-bg)',
+    border: '1px solid var(--badge-sky-border)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  title: {
+    margin: '4px 0 0',
+    fontSize: 17,
+    fontWeight: 800,
+    letterSpacing: '-0.02em',
+    color: 'var(--text-primary)',
+  },
+  subtitle: {
+    fontSize: 12,
+    color: 'var(--text-muted)',
+    lineHeight: 1.4,
+  },
+  fieldsStack: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 12,
+  },
+  field: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 5,
+  },
+  label: {
+    fontSize: 11.5,
+    fontWeight: 600,
+    color: 'var(--text-secondary)',
+  },
+  inputWrap: {
+    height: 'var(--ctrl-lg)',
+    padding: '0 11px',
+    gap: 8,
+  },
+  bareInput: {
+    flex: 1,
+    border: 'none',
+    outline: 'none',
+    background: 'transparent',
+    color: 'var(--text-primary)',
+    fontSize: 13,
+    minWidth: 0,
+  },
+  eyeBtn: {
+    border: 'none',
+    background: 'transparent',
+    color: 'var(--text-dim)',
+    padding: 2,
+    display: 'inline-flex',
+    cursor: 'pointer',
+  },
+  errorBox: {
+    padding: '8px 10px',
+    borderRadius: 'var(--radius-md)',
+    backgroundColor: 'var(--badge-red-bg)',
+    border: '1px solid var(--badge-red-border)',
+    color: 'var(--badge-red-text)',
+    fontSize: 12,
+  },
+  submitBtn: {
+    width: '100%',
+    height: 38,
+    fontSize: 13,
+    justifyContent: 'center',
+  },
+  footerBadge: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingTop: 10,
+    borderTop: '1px solid var(--border-subtle)',
+    fontSize: 11,
+    color: 'var(--text-dim)',
+  },
+};

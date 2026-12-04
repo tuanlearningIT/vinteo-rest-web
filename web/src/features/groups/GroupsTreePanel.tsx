@@ -1,0 +1,814 @@
+import { memo, useEffect, useMemo, useRef, useState, type FC, type MouseEvent as ReactMouseEvent } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  ChevronDown,
+  ChevronRight,
+  CornerLeftUp,
+  Folder,
+  FolderPlus,
+  Pencil,
+  Phone,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { PromptDialog } from '@/components/PromptDialog';
+import { opsApi } from '@/services';
+import { Z_INDEX } from '@/styles/zIndex';
+import type { ConferenceGroupNode, ConferenceSummary, DirectoryEntry } from '@/types/vinteo';
+import { allowDrop, getDrag, setDrag } from '@/utils/dnd';
+
+export interface GroupsTreePanelProps {
+  mcuId: string;
+  confId: string;
+  conf: ConferenceSummary | null;
+  groups: ConferenceGroupNode[];
+  directory?: DirectoryEntry[];
+  onGroupsChanged?: () => Promise<void>;
+  run: <T>(label: string, fn: () => Promise<T>) => Promise<T | null>;
+}
+
+const collectUniqueMemberKeys = (node: ConferenceGroupNode, out = new Set<string>()): Set<string> => {
+  for (const m of node.members || []) out.add(`${m.mcu}:${m.number}`);
+  for (const ch of node.children || []) collectUniqueMemberKeys(ch, out);
+  return out;
+};
+
+const countRecursiveMembers = (node: ConferenceGroupNode): number => collectUniqueMemberKeys(node).size;
+
+const findGroupNode = (nodes: ConferenceGroupNode[], id: string): ConferenceGroupNode | null => {
+  for (const n of nodes) {
+    if (n.id === id) return n;
+    if (n.children?.length) {
+      const found = findGroupNode(n.children, id);
+      if (found) return found;
+    }
+  }
+  return null;
+};
+
+const isSelfOrDescendant = (nodes: ConferenceGroupNode[], ancestorId: string, candidateId: string): boolean => {
+  if (ancestorId === candidateId) return true;
+  const ancestor = findGroupNode(nodes, ancestorId);
+  if (!ancestor?.children?.length) return false;
+  return findGroupNode(ancestor.children, candidateId) !== null;
+};
+
+const findAncestorNodes = (
+  nodes: ConferenceGroupNode[],
+  targetId: string,
+  trail: ConferenceGroupNode[] = []
+): ConferenceGroupNode[] | null => {
+  for (const n of nodes) {
+    if (n.id === targetId) return trail;
+    if (n.children?.length) {
+      const found = findAncestorNodes(n.children, targetId, [...trail, n]);
+      if (found) return found;
+    }
+  }
+  return null;
+};
+
+const collectDescendantMembers = (
+  node: ConferenceGroupNode,
+  map: Map<string, string>
+): void => {
+  for (const ch of node.children || []) {
+    for (const m of ch.members || []) {
+      const num = String(m.number);
+      if (!map.has(num)) map.set(num, `Ở nhóm con (${ch.name})`);
+    }
+    collectDescendantMembers(ch, map);
+  }
+};
+
+const collectBranchMemberReasons = (
+  groups: ConferenceGroupNode[],
+  target: ConferenceGroupNode
+): Map<string, string> => {
+  const map = new Map<string, string>();
+  for (const m of target.members || []) map.set(String(m.number), 'Đã có');
+  const ancestors = findAncestorNodes(groups, target.id) || [];
+  for (const anc of ancestors) {
+    for (const m of anc.members || []) {
+      const num = String(m.number);
+      if (!map.has(num)) map.set(num, `Ở nhóm cha (${anc.name})`);
+    }
+  }
+  collectDescendantMembers(target, map);
+  return map;
+};
+
+const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
+  mcuId,
+  confId,
+  conf,
+  groups,
+  directory = [],
+  onGroupsChanged,
+  run,
+}) => {
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [draggingGroupId, setDraggingGroupId] = useState<string | null>(null);
+  const [dropGroupId, setDropGroupId] = useState<string | null>(null);
+  const [dropRootOver, setDropRootOver] = useState(false);
+
+  // Dialog states
+  const [createParent, setCreateParent] = useState<{ open: boolean; parentId: string | null; parentName?: string }>({
+    open: false,
+    parentId: null,
+  });
+  const [renameTarget, setRenameTarget] = useState<ConferenceGroupNode | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ConferenceGroupNode | null>(null);
+
+  // Right-click context menu
+  const [ctxMenu, setCtxMenu] = useState<{ node: ConferenceGroupNode; left: number; top: number } | null>(null);
+  const ctxMenuRef = useRef<HTMLDivElement | null>(null);
+
+  // Add members modal state
+  const [addTargetGroup, setAddTargetGroup] = useState<ConferenceGroupNode | null>(null);
+  const [memberSearch, setMemberSearch] = useState('');
+  const [pickedNumbers, setPickedNumbers] = useState<string[]>([]);
+  const [manualNumber, setManualNumber] = useState('');
+
+  useEffect(() => {
+    if (!ctxMenu) return;
+    const onDown = (e: MouseEvent) => {
+      if (ctxMenuRef.current && e.target instanceof Node && !ctxMenuRef.current.contains(e.target)) {
+        setCtxMenu(null);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setCtxMenu(null);
+    };
+    const onClose = () => setCtxMenu(null);
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', onClose, true);
+    window.addEventListener('resize', onClose);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', onClose, true);
+      window.removeEventListener('resize', onClose);
+    };
+  }, [ctxMenu]);
+
+  const dirNameByNum = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const d of directory) map.set(d.number, d.name || d.number);
+    return map;
+  }, [directory]);
+
+  const selectedNode = useMemo(
+    () => (selectedGroupId ? findGroupNode(groups, selectedGroupId) : null),
+    [groups, selectedGroupId]
+  );
+  const selectedTotalMembers = selectedNode ? countRecursiveMembers(selectedNode) : 0;
+
+  const openAddMembersModal = (node: ConferenceGroupNode) => {
+    setAddTargetGroup(node);
+    setMemberSearch('');
+    setPickedNumbers([]);
+    setManualNumber('');
+  };
+
+  const openContextMenu = (e: ReactMouseEvent, node: ConferenceGroupNode) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setSelectedGroupId(node.id);
+    const menuW = 210;
+    const menuH = 220;
+    const left = Math.max(8, Math.min(e.clientX, window.innerWidth - menuW - 8));
+    const top = Math.max(8, Math.min(e.clientY, window.innerHeight - menuH - 8));
+    setCtxMenu({ node, left, top });
+  };
+
+  const branchMemberReasons = useMemo(() => {
+    if (!addTargetGroup) return new Map<string, string>();
+    return collectBranchMemberReasons(groups, addTargetGroup);
+  }, [groups, addTargetGroup]);
+
+  const filteredDir = useMemo(() => {
+    const q = memberSearch.trim().toLowerCase();
+    if (!q) return directory;
+    return directory.filter(
+      (d) =>
+        String(d.name || '').toLowerCase().includes(q) ||
+        String(d.number || '').toLowerCase().includes(q) ||
+        String(d.org || '').toLowerCase().includes(q)
+    );
+  }, [directory, memberSearch]);
+
+  const handleSaveMembers = async () => {
+    if (!addTargetGroup || !mcuId) return;
+    const extras = manualNumber
+      .split(/[,;\s]+/)
+      .map((x) => x.trim())
+      .filter((x) => Boolean(x) && !branchMemberReasons.has(x));
+    const allNums = [...new Set([...pickedNumbers, ...extras])].filter((x) => !branchMemberReasons.has(x));
+    if (allNums.length === 0) {
+      setAddTargetGroup(null);
+      return;
+    }
+    const targetId = addTargetGroup.id;
+    setAddTargetGroup(null);
+    await run(
+      `Thêm ${allNums.length} thành viên vào nhóm`,
+      () => opsApi.addGroupMembers(targetId, allNums.map((number) => ({ mcu: mcuId, number })))
+    );
+    setExpandedIds((cur) => ({ ...cur, [targetId]: true }));
+    await onGroupsChanged?.();
+  };
+
+  const renderNode = (node: ConferenceGroupNode, depth = 0) => {
+    const isSel = selectedGroupId === node.id;
+    const isOver = dropGroupId === node.id;
+    const members = node.members || [];
+    const totalCount = countRecursiveMembers(node);
+    const isOpen = !!expandedIds[node.id];
+
+    return (
+      <div key={node.id}>
+        <div
+          className="rmx-entry-row"
+          draggable
+          style={{
+            paddingLeft: 6 + depth * 14,
+            cursor: 'pointer',
+            backgroundColor: isOver
+              ? 'var(--surface-hover-drop)'
+              : isSel
+                ? 'var(--surface-tab-active)'
+                : undefined,
+            border: isOver ? '1px dashed var(--accent-primary)' : undefined,
+          }}
+          title="Nhấp để mở rộng · Chuột phải để mở menu thao tác · Kéo thả để chuyển nhóm con"
+          onClick={() => {
+            setSelectedGroupId(node.id);
+            setExpandedIds((cur) => ({ ...cur, [node.id]: !cur[node.id] }));
+          }}
+          onContextMenu={(e) => openContextMenu(e, node)}
+          onDragStart={(e) => {
+            e.stopPropagation();
+            setDraggingGroupId(node.id);
+            setDrag(e, { kind: 'group', id: node.id, label: node.name });
+          }}
+          onDragEnd={() => {
+            setDraggingGroupId(null);
+            setDropGroupId(null);
+            setDropRootOver(false);
+          }}
+          onDragOver={(e) => {
+            if (draggingGroupId && isSelfOrDescendant(groups, draggingGroupId, node.id)) {
+              return;
+            }
+            allowDrop(e);
+            setDropGroupId(node.id);
+          }}
+          onDragLeave={() => setDropGroupId((cur) => (cur === node.id ? null : cur))}
+          onDrop={async (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setDropGroupId(null);
+            setDraggingGroupId(null);
+            const d = getDrag(e);
+            if (!d) return;
+            if (d.kind === 'group') {
+              if (isSelfOrDescendant(groups, d.id, node.id)) return;
+              await run(`Chuyển "${d.label || 'nhóm'}" vào "${node.name}"`, () =>
+                opsApi.updateGroup(d.id, { parentId: node.id })
+              );
+              setExpandedIds((cur) => ({ ...cur, [node.id]: true }));
+              await onGroupsChanged?.();
+              return;
+            }
+            if (d.kind === 'account' && mcuId) {
+              const reasons = collectBranchMemberReasons(groups, node);
+              if (reasons.has(String(d.number))) return;
+              await run('Thêm vào nhóm', () => opsApi.addGroupMembers(node.id, [{ mcu: mcuId, number: d.number }]));
+              setExpandedIds((cur) => ({ ...cur, [node.id]: true }));
+              await onGroupsChanged?.();
+            } else if (d.kind === 'participant' && mcuId) {
+              const reasons = collectBranchMemberReasons(groups, node);
+              if (reasons.has(String(d.id))) return;
+              await run('Thêm vào nhóm', () => opsApi.addGroupMembers(node.id, [{ mcu: mcuId, number: d.id }]));
+              setExpandedIds((cur) => ({ ...cur, [node.id]: true }));
+              await onGroupsChanged?.();
+            }
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, flex: 1 }}>
+            {isOpen ? (
+              <ChevronDown size={11} color="var(--text-muted)" style={{ flexShrink: 0 }} />
+            ) : (
+              <ChevronRight size={11} color="var(--text-muted)" style={{ flexShrink: 0 }} />
+            )}
+            <Folder size={12} color={isSel ? 'var(--text-accent)' : 'var(--text-muted)'} style={{ flexShrink: 0 }} />
+            <span style={{ fontSize: 11.5, fontWeight: isSel ? 700 : 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {node.name}
+            </span>
+            <span className="ops-badge">{totalCount}</span>
+          </div>
+
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
+            <button
+              type="button"
+              className="ops-icon-btn"
+              style={{ width: 22, height: 22 }}
+              disabled={!mcuId}
+              title={`Thêm thành viên vào nhóm "${node.name}"`}
+              onClick={(e) => {
+                e.stopPropagation();
+                openAddMembersModal(node);
+              }}
+            >
+              <UserPlus size={11} />
+            </button>
+            <button
+              type="button"
+              className="ops-btn ops-btn--xs"
+              disabled={!conf?.active || totalCount === 0}
+              title={
+                totalCount === 0
+                  ? 'Nhóm chưa có thành viên — bấm biểu tượng thêm người trước'
+                  : !conf?.active
+                    ? 'Hãy bật phòng hội nghị trước khi mời'
+                    : `Mời ${totalCount} thành viên nhóm "${node.name}" vào phòng`
+              }
+              onClick={async (e) => {
+                e.stopPropagation();
+                if (!mcuId || !confId || totalCount === 0) return;
+                await run(`Mời nhóm ${node.name}`, () => opsApi.inviteGroup(node.id, mcuId, confId));
+              }}
+            >
+              <Phone size={10} /> Mời
+            </button>
+          </div>
+        </div>
+
+        {isOpen && (
+          <div style={{ paddingLeft: 16 + depth * 14, display: 'flex', flexDirection: 'column', gap: 2, paddingTop: 2, paddingBottom: 4 }}>
+            {members.length === 0 && !(node.children && node.children.length > 0) ? (
+              <div style={{ fontSize: 10.5, color: 'var(--text-dim)', padding: '3px 6px', fontStyle: 'italic' }}>
+                Chưa có thành viên. Chuột phải để tạo nhóm con hoặc bấm <UserPlus size={10} style={{ verticalAlign: 'middle' }} /> để thêm người.
+              </div>
+            ) : (
+              members.map((m) => (
+                <div
+                  key={`${m.mcu}:${m.number}`}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 6,
+                    padding: '3px 6px',
+                    borderRadius: 'var(--radius-sm)',
+                    backgroundColor: 'var(--surface-sub)',
+                    fontSize: 11,
+                  }}
+                >
+                  <div style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <span style={{ fontWeight: 600 }}>{dirNameByNum.get(m.number) || m.number}</span>
+                    {dirNameByNum.has(m.number) && dirNameByNum.get(m.number) !== m.number && (
+                      <span className="ops-mono" style={{ fontSize: 10, color: 'var(--text-dim)', marginLeft: 5 }}>
+                        {m.number}
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className="ops-btn ops-btn--xs ops-btn--ghost"
+                    style={{ width: 18, height: 18, padding: 0, color: 'var(--text-dim)' }}
+                    title={`Xóa ${m.number} khỏi nhóm`}
+                    onClick={async () => {
+                      await run('Xóa thành viên khỏi nhóm', () => opsApi.removeGroupMember(node.id, m.mcu, m.number));
+                      await onGroupsChanged?.();
+                    }}
+                  >
+                    <X size={10} />
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {(node.children || []).map((ch) => renderNode(ch, depth + 1))}
+      </div>
+    );
+  };
+
+  return (
+    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      <div className="rmx-pane-toolbar">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, width: '100%' }}>
+          <button
+            type="button"
+            className="ops-icon-btn"
+            style={{ width: 24, height: 24 }}
+            title="Tạo nhóm gốc mới"
+            onClick={() => setCreateParent({ open: true, parentId: null })}
+          >
+            <Plus size={13} />
+          </button>
+          <button
+            type="button"
+            className="ops-icon-btn"
+            style={{ width: 24, height: 24 }}
+            disabled={!selectedNode}
+            title={selectedNode ? `Tạo nhóm con trong "${selectedNode.name}"` : 'Chọn một nhóm để tạo nhóm con'}
+            onClick={() =>
+              selectedNode && setCreateParent({ open: true, parentId: selectedNode.id, parentName: selectedNode.name })
+            }
+          >
+            <FolderPlus size={12} />
+          </button>
+          <button
+            type="button"
+            className="ops-icon-btn"
+            style={{ width: 24, height: 24 }}
+            title="Đồng bộ nhóm theo đơn vị tổ chức (LDAP / MCU)"
+            onClick={async () => {
+              await run('Đồng bộ nhóm tổ chức', () => opsApi.syncOrgGroups());
+              await onGroupsChanged?.();
+            }}
+          >
+            <RefreshCw size={12} />
+          </button>
+          <span className="ops-divider-v" />
+          <button
+            type="button"
+            className="ops-icon-btn"
+            style={{ width: 24, height: 24 }}
+            disabled={!selectedNode || !mcuId}
+            title="Thêm thành viên vào nhóm đang chọn"
+            onClick={() => selectedNode && openAddMembersModal(selectedNode)}
+          >
+            <UserPlus size={12} />
+          </button>
+          <button
+            type="button"
+            className="ops-btn ops-btn--xs ops-btn--emerald-soft"
+            style={{ width: 24, height: 24, padding: 0 }}
+            disabled={!selectedGroupId || !conf?.active || selectedTotalMembers === 0}
+            title={
+              selectedTotalMembers === 0
+                ? 'Nhóm đang chọn chưa có thành viên'
+                : 'Mời toàn bộ thành viên nhóm đang chọn vào hội nghị'
+            }
+            onClick={async () => {
+              if (!selectedGroupId || !mcuId || !confId || selectedTotalMembers === 0) return;
+              await run('Mời cả nhóm', () => opsApi.inviteGroup(selectedGroupId, mcuId, confId));
+            }}
+          >
+            <Phone size={12} />
+          </button>
+          <button
+            type="button"
+            className="ops-btn ops-btn--xs ops-btn--red-soft"
+            style={{ width: 24, height: 24, padding: 0 }}
+            disabled={!selectedNode}
+            title="Xóa nhóm đang chọn"
+            onClick={() => selectedNode && setDeleteTarget(selectedNode)}
+          >
+            <Trash2 size={12} />
+          </button>
+        </div>
+      </div>
+
+      <div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          overflowY: 'auto',
+          padding: 6,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 4,
+          outline: dropRootOver ? '1px dashed var(--accent-primary)' : undefined,
+          outlineOffset: -3,
+        }}
+        onDragOver={(e) => {
+          allowDrop(e);
+          setDropRootOver(true);
+        }}
+        onDragLeave={(e) => {
+          if (e.currentTarget === e.target) setDropRootOver(false);
+        }}
+        onDrop={async (e) => {
+          e.preventDefault();
+          setDropRootOver(false);
+          const d = getDrag(e);
+          if (d?.kind === 'group') {
+            await run(`Đưa "${d.label || 'nhóm'}" ra cấp gốc`, () => opsApi.updateGroup(d.id, { parentId: null }));
+            await onGroupsChanged?.();
+          }
+        }}
+      >
+        {groups.length === 0 ? (
+          <div style={{ padding: '16px 10px', textAlign: 'center', fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
+            Chưa có nhóm. Bấm đồng bộ tổ chức hoặc <b>+</b> để tạo nhóm, chuột phải lên nhóm để tạo nhóm con / đổi tên / thêm thành viên, hoặc kéo thả nhóm vào nhau.
+          </div>
+        ) : (
+          groups.map((g) => renderNode(g, 0))
+        )}
+      </div>
+
+      {ctxMenu &&
+        createPortal(
+          <div
+            ref={ctxMenuRef}
+            className="ops-popover"
+            style={{
+              position: 'fixed',
+              left: ctxMenu.left,
+              top: ctxMenu.top,
+              width: 210,
+              padding: 4,
+              zIndex: Z_INDEX.dialog + 10,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 1,
+            }}
+          >
+            <div style={{ padding: '4px 8px 5px', fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', borderBottom: '1px solid var(--border-subtle)', marginBottom: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {ctxMenu.node.name}
+            </div>
+            <button
+              type="button"
+              className="ops-menu-item"
+              style={ctxItemStyle}
+              disabled={!conf?.active || countRecursiveMembers(ctxMenu.node) === 0}
+              onClick={async () => {
+                const n = ctxMenu.node;
+                setCtxMenu(null);
+                if (!mcuId || !confId) return;
+                await run(`Mời nhóm ${n.name}`, () => opsApi.inviteGroup(n.id, mcuId, confId));
+              }}
+            >
+              <Phone size={12} /> Mời cả nhóm ({countRecursiveMembers(ctxMenu.node)})
+            </button>
+            <button
+              type="button"
+              className="ops-menu-item"
+              style={ctxItemStyle}
+              disabled={!mcuId}
+              onClick={() => {
+                const n = ctxMenu.node;
+                setCtxMenu(null);
+                openAddMembersModal(n);
+              }}
+            >
+              <UserPlus size={12} /> Thêm thành viên...
+            </button>
+            <button
+              type="button"
+              className="ops-menu-item"
+              style={ctxItemStyle}
+              onClick={() => {
+                const n = ctxMenu.node;
+                setCtxMenu(null);
+                setCreateParent({ open: true, parentId: n.id, parentName: n.name });
+              }}
+            >
+              <FolderPlus size={12} /> Tạo nhóm con...
+            </button>
+            <button
+              type="button"
+              className="ops-menu-item"
+              style={ctxItemStyle}
+              onClick={() => {
+                const n = ctxMenu.node;
+                setCtxMenu(null);
+                setRenameTarget(n);
+              }}
+            >
+              <Pencil size={12} /> Đổi tên nhóm...
+            </button>
+            {ctxMenu.node.parentId && (
+              <button
+                type="button"
+                className="ops-menu-item"
+                style={ctxItemStyle}
+                onClick={async () => {
+                  const n = ctxMenu.node;
+                  setCtxMenu(null);
+                  await run(`Đưa "${n.name}" ra cấp gốc`, () => opsApi.updateGroup(n.id, { parentId: null }));
+                  await onGroupsChanged?.();
+                }}
+              >
+                <CornerLeftUp size={12} /> Đưa ra cấp gốc
+              </button>
+            )}
+            <div style={{ height: 1, backgroundColor: 'var(--border-subtle)', margin: '3px 0' }} />
+            <button
+              type="button"
+              className="ops-menu-item"
+              style={{ ...ctxItemStyle, color: 'var(--badge-red-text)' }}
+              onClick={() => {
+                const n = ctxMenu.node;
+                setCtxMenu(null);
+                setDeleteTarget(n);
+              }}
+            >
+              <Trash2 size={12} /> Xóa nhóm
+            </button>
+          </div>,
+          document.body
+        )}
+
+      {addTargetGroup && (
+        <div
+          className="ops-modal-overlay"
+          style={{ zIndex: Z_INDEX.dialog }}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Thêm thành viên vào nhóm ${addTargetGroup.name}`}
+          onClick={() => setAddTargetGroup(null)}
+        >
+          <div
+            className="ops-panel"
+            style={{ width: 440, maxWidth: '94vw', maxHeight: '80vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="rmx-pane-header" style={{ height: 36, padding: '0 12px' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 12.5 }}>
+                <UserPlus size={14} color="var(--text-accent)" />
+                Thêm thành viên · {addTargetGroup.name}
+              </span>
+              <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" onClick={() => setAddTargetGroup(null)}>
+                <X size={13} />
+              </button>
+            </div>
+
+            <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0, flex: 1 }}>
+              <div className="ops-search-box" style={{ height: 30 }}>
+                <Search size={12} color="var(--text-dim)" />
+                <input
+                  className="ops-bare-input"
+                  style={{ fontSize: 12 }}
+                  placeholder="Tìm điểm cầu trong danh bạ MCU..."
+                  value={memberSearch}
+                  onChange={(e) => setMemberSearch(e.target.value)}
+                />
+                {memberSearch && (
+                  <button type="button" className="ops-search-clear" onClick={() => setMemberSearch('')}>
+                    <X size={11} />
+                  </button>
+                )}
+              </div>
+
+              <div style={{ flex: 1, minHeight: 140, maxHeight: 260, overflowY: 'auto', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)', padding: 4, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                {filteredDir.length === 0 ? (
+                  <div style={{ padding: 16, textAlign: 'center', fontSize: 11.5, color: 'var(--text-muted)' }}>
+                    Không có mục danh bạ nào khớp. Bạn có thể nhập số trực tiếp ở ô bên dưới.
+                  </div>
+                ) : (
+                  filteredDir.map((d) => {
+                    const reason = branchMemberReasons.get(d.number);
+                    const already = Boolean(reason);
+                    const checked = already || pickedNumbers.includes(d.number);
+                    return (
+                      <label
+                        key={d.number}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          padding: '6px 8px',
+                          borderRadius: 'var(--radius-sm)',
+                          cursor: already ? 'default' : 'pointer',
+                          opacity: already ? 0.6 : 1,
+                          backgroundColor: checked && !already ? 'var(--surface-tab-active)' : 'transparent',
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={already}
+                          onChange={() =>
+                            setPickedNumbers((cur) =>
+                              cur.includes(d.number) ? cur.filter((x) => x !== d.number) : [...cur, d.number]
+                            )
+                          }
+                        />
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {d.name || d.number}
+                          </div>
+                          <div className="ops-mono" style={{ fontSize: 10.5, color: 'var(--text-dim)' }}>
+                            {d.number}{d.org ? ` · ${d.org}` : ''}
+                          </div>
+                        </div>
+                        {reason && <span className="ops-badge">{reason}</span>}
+                      </label>
+                    );
+                  })
+                )}
+              </div>
+
+              <input
+                className="ops-input ops-input--sm"
+                style={{ width: '100%', height: 32 }}
+                placeholder="Hoặc nhập thêm số điểm cầu thủ công (VD: 105, 106)..."
+                value={manualNumber}
+                onChange={(e) => setManualNumber(e.target.value)}
+              />
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button type="button" className="ops-btn ops-btn--sm" onClick={() => setAddTargetGroup(null)}>
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  className="ops-btn ops-btn--sm ops-btn--primary"
+                  disabled={pickedNumbers.length === 0 && !manualNumber.trim()}
+                  onClick={() => void handleSaveMembers()}
+                >
+                  <Plus size={12} /> Thêm vào nhóm
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {createParent.open && (
+        <PromptDialog
+          title={createParent.parentName ? `Tạo nhóm con trong "${createParent.parentName}"` : 'Tạo nhóm hội nghị mới'}
+          label="Tên nhóm"
+          placeholder="VD: Ban Giám đốc, Chi nhánh Miền Nam..."
+          onCancel={() => setCreateParent({ open: false, parentId: null })}
+          onSubmit={async (name) => {
+            const parentId = createParent.parentId;
+            setCreateParent({ open: false, parentId: null });
+            await run(parentId ? 'Tạo nhóm con' : 'Tạo nhóm', () => opsApi.createGroup(name, parentId));
+            if (parentId) setExpandedIds((cur) => ({ ...cur, [parentId]: true }));
+            await onGroupsChanged?.();
+          }}
+        />
+      )}
+
+      {renameTarget && (
+        <PromptDialog
+          title={`Đổi tên nhóm "${renameTarget.name}"`}
+          label="Tên mới"
+          initialValue={renameTarget.name}
+          submitLabel="Lưu tên"
+          onCancel={() => setRenameTarget(null)}
+          onSubmit={async (name) => {
+            const id = renameTarget.id;
+            setRenameTarget(null);
+            await run('Đổi tên nhóm', () => opsApi.updateGroup(id, { name }));
+            await onGroupsChanged?.();
+          }}
+        />
+      )}
+
+      {deleteTarget && (
+        <ConfirmDialog
+          title="Xóa nhóm hội nghị"
+          message={
+            (deleteTarget.children?.length || 0) > 0
+              ? `Xóa nhóm "${deleteTarget.name}" và toàn bộ ${deleteTarget.children?.length} nhóm con trực thuộc?`
+              : `Bạn có chắc muốn xóa nhóm "${deleteTarget.name}"?`
+          }
+          confirmLabel="Xóa nhóm"
+          danger
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={async () => {
+            const id = deleteTarget.id;
+            setDeleteTarget(null);
+            await run('Xóa nhóm', () => opsApi.deleteGroup(id));
+            if (selectedGroupId === id) setSelectedGroupId(null);
+            await onGroupsChanged?.();
+          }}
+        />
+      )}
+    </div>
+  );
+};
+
+const ctxItemStyle = {
+  width: '100%',
+  padding: '6px 9px',
+  border: 'none',
+  borderRadius: 'var(--radius-sm)',
+  background: 'transparent',
+  color: 'var(--text-primary)',
+  fontSize: 12,
+  fontWeight: 500,
+  textAlign: 'left' as const,
+  display: 'flex',
+  alignItems: 'center',
+  gap: 7,
+  cursor: 'pointer',
+};
+
+export const GroupsTreePanel = memo(GroupsTreePanelComponent);

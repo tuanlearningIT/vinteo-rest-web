@@ -1,0 +1,22 @@
+{
+  "name": "vinteo-rest-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev-all.mjs",
+    "start": "npm --prefix server start",
+    "build": "npm --prefix server run build && npm --prefix web run build",
+    "typecheck": "npm --prefix server run typecheck && npm --prefix web run typecheck",
+    "lint": "eslint .",
+    "install:all": "npm install && npm --prefix server install && npm --prefix web install",
+    "test": "npm --prefix server test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.14.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.7",
+    "globals": "^17.13.0",
+    "typescript-eslint": "^8.72.1"
+  }
+}

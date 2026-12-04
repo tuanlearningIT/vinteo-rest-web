@@ -1,0 +1,322 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  height: calc(100vh / var(--ui-zoom, 1));
+  overflow: hidden;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: 1.44;
+  letter-spacing: -0.005em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease,
+    box-shadow 0.14s ease,
+    opacity 0.14s ease;
+}
+
+button:focus-visible,
+input:not(.ops-bare-input):focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: none;
+  border-color: var(--text-accent);
+  box-shadow: 0 0 0 2px var(--accent-ring);
+}
+
+.ops-bare-input,
+.ops-bare-input:focus,
+.ops-bare-input:focus-visible,
+.ops-input-group input:focus,
+.ops-input-group input:focus-visible,
+.ops-search-box input:focus,
+.ops-search-box input:focus-visible {
+  outline: none;
+  border: none;
+  box-shadow: none;
+}
+
+button:not(:disabled):hover {
+  filter: brightness(1.06);
+}
+
+:root[data-theme='light'] button:not(:disabled):hover {
+  filter: brightness(0.97);
+}
+
+button:not(:disabled):active {
+  transform: translateY(0.5px);
+}
+
+button:disabled {
+  opacity: 0.44;
+  cursor: not-allowed;
+  filter: none;
+  transform: none;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-dim);
+}
+
+/* ============================================================================
+   3-Pane Mission-Control Cockpit Shell (Fixed 100vh on Desktop)
+   ============================================================================ */
+.ops-cockpit-shell {
+  height: calc(100vh / var(--ui-zoom, 1));
+  width: 100%;
+  overflow: hidden;
+  display: grid;
+  grid-template-rows: var(--topbar-h) minmax(0, 1fr) var(--footer-h);
+  background-color: var(--bg-canvas);
+}
+
+.cockpit-body {
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.cockpit-left {
+  width: var(--left-rail-w);
+  flex-shrink: 0;
+  background-color: var(--surface-rail);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  contain: layout style;
+}
+
+.cockpit-left--collapsed {
+  width: 48px;
+  border-right: 1px solid var(--border-subtle);
+}
+
+.cockpit-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.cockpit-workspace {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.cockpit-room-grid {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5px var(--right-rail-w);
+  overflow: hidden;
+}
+
+.cockpit-room-grid--solo {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cockpit-resizer {
+  width: 5px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  position: relative;
+  background-color: transparent;
+  user-select: none;
+  touch-action: none;
+}
+
+.cockpit-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 1px;
+  background-color: var(--border-subtle);
+  transition: background-color 0.12s ease, width 0.12s ease, left 0.12s ease;
+}
+
+.cockpit-resizer:hover::after,
+.cockpit-resizer:active::after {
+  left: 1px;
+  width: 3px;
+  background-color: var(--accent-primary);
+}
+
+.cockpit-center {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: 6px 8px 8px;
+  gap: 6px;
+  contain: layout style;
+}
+
+.cockpit-right {
+  min-width: 0;
+  min-height: 0;
+  background-color: var(--surface-rail);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+  contain: layout style;
+}
+
+.ops-panel {
+  background: var(--surface-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-panel), var(--highlight-inset);
+}
+
+.ops-subpanel {
+  background: var(--surface-sub);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+@media (max-width: 1024px) {
+  html,
+  body,
+  #root {
+    height: auto;
+    min-height: calc(100vh / var(--ui-zoom, 1));
+    overflow: visible;
+  }
+  .cockpit-resizer {
+    display: none;
+  }
+  .ops-cockpit-shell {
+    height: auto;
+    min-height: calc(100vh / var(--ui-zoom, 1));
+    overflow: visible;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  .cockpit-body {
+    flex-direction: column;
+    overflow: visible;
+  }
+  .cockpit-left,
+  .cockpit-left--collapsed {
+    width: 100%;
+    border-right: none;
+    border-bottom: 1px solid var(--border-subtle);
+    max-height: 220px;
+  }
+  .cockpit-room-grid {
+    grid-template-columns: 1fr;
+    overflow: visible;
+  }
+  .cockpit-center,
+  .cockpit-right {
+    overflow: visible;
+  }
+  .cockpit-right {
+    border-left: none;
+    border-top: 1px solid var(--border-subtle);
+  }
+}
+
+@keyframes speakingPulse {
+  0% {
+    box-shadow: 0 0 0 0 var(--status-success-ring), inset 0 0 0 1px var(--status-success);
+  }
+  50% {
+    box-shadow: 0 0 0 4px var(--status-success-ring), inset 0 0 0 1px var(--status-success);
+  }
+  100% {
+    box-shadow: 0 0 0 0 var(--status-success-ring), inset 0 0 0 1px var(--status-success);
+  }
+}
+
+.slot-speaking {
+  animation: speakingPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes liveDotPulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.82);
+  }
+}
+
+.ops-live-dot {
+  animation: liveDotPulse 1.6s ease-in-out infinite;
+}
+
+@keyframes opsSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ops-spin {
+  animation: opsSpin 0.95s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slot-speaking,
+  .ops-live-dot,
+  .ops-spin {
+    animation: none;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--scrollbar-track);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: var(--radius-full);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}

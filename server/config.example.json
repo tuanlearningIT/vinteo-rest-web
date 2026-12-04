@@ -1,0 +1,45 @@
+{
+  "port": 8080,
+  "host": "0.0.0.0",
+  "store": {
+    "type": "file",
+    "file": "./data/console.json"
+  },
+  "polling": {
+    "conferencesMs": 10000,
+    "participantsMs": 3000
+  },
+  "auth": {
+    "enabled": true,
+    "users": [
+      {
+        "username": "admin",
+        "password": "CHANGE_ME_OR_USE_SCRYPT_HASH",
+        "role": "admin",
+        "displayName": "Quản trị hệ thống"
+      },
+      {
+        "username": "operator",
+        "password": "CHANGE_ME_OR_USE_SCRYPT_HASH",
+        "role": "operator",
+        "displayName": "Vận hành hội nghị"
+      }
+    ]
+  },
+  "mcus": [
+    {
+      "id": "vinteo-hq",
+      "name": "Vinteo HQ",
+      "vendor": "vinteo",
+      "baseUrl": "https://10.0.0.10",
+      "username": "admin",
+      "password": "SET_VIA_VINTEO_VINTEO_HQ_PASSWORD",
+      "insecureTLS": false,
+      "timeoutMs": 10000,
+      "webhookToken": "CHANGE_ME_WEBHOOK_SECRET",
+      "monitor": {
+        "displayName": "Giám sát"
+      }
+    }
+  ]
+}

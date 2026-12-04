@@ -1,0 +1,26 @@
+{
+  "name": "mcu-console-server",
+  "version": "0.2.0",
+  "private": true,
+  "description": "TypeScript Backend of the Vinteo Meeting Operations Console",
+  "type": "module",
+  "engines": {
+    "node": ">=18.17"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server/src/index.js",
+    "dev": "tsc -p tsconfig.json && node --watch dist/server/src/index.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test test/*.test.js",
+    "hash-password": "node scripts/hash-password.js",
+    "check-vinteo": "node scripts/check-vinteo.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.2"
+  },
+  "optionalDependencies": {
+    "mysql2": "^3.11.0"
+  }
+}

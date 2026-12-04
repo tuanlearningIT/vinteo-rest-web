@@ -1,0 +1,394 @@
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { Loader2 } from 'lucide-react';
+import { PromptDialog } from '@/components/PromptDialog';
+import {
+  useConferenceDetail,
+  useConferencesForMcu,
+  useOpsAlerts,
+  useOpsAuth,
+  useOpsDirectory,
+  useOpsInfra,
+  useOpsRoomStore,
+} from '@/context';
+import { LoginScreen } from '@/features/auth';
+import { ClusterSidebar, ClusterStatusFooter } from '@/features/cluster';
+import { useResizableSidebars, useRoomTabs, useThemeMode, useTouchMode } from '@/hooks';
+import { AppHeader, RoomWorkspace, type RoomWorkspaceActions } from '@/pages/ops-cockpit';
+import { opsApi } from '@/services';
+import type { AdminModuleKey } from '@/types/vinteo';
+import { readStorage, writeStorage } from '@/utils/formatters';
+
+const AdminModalShell = lazy(() => import('@/pages/admin-console/AdminModalShell'));
+const PortalView = lazy(() => import('@/pages/portal/PortalView'));
+const ChangePasswordModal = lazy(() => import('@/features/auth').then((m) => ({ default: m.ChangePasswordModal })));
+
+const LEFT_COLLAPSED_KEY = 'vinteo_ops_left_collapsed_v1';
+
+export default function App() {
+  const { theme, toggleTheme } = useThemeMode();
+  const { touchMode, toggleTouch } = useTouchMode();
+  const { startResizeLeft, startResizeRight, resetLeftWidth, resetRightWidth } = useResizableSidebars();
+  const { openTabs, activeConfId, selectTab, closeTab, ensureDefaultTab, pruneTabs, resetTabs } = useRoomTabs();
+
+  const { booting, user, hasPerm, branding, setBrandingLocal, login, logout } = useOpsAuth();
+  const { mcus, selectedMcu, setSelectedMcu, activeMcu, busy, portUsed, portTotal, licenseSummary, refreshAll, refreshMcuData } = useOpsInfra();
+  const { online, alerts, unreadAlerts, say, run, markAlertsRead, clearAlerts } = useOpsAlerts();
+  const { directory, groups, sharedAb, templates, refreshGroups } = useOpsDirectory();
+  const roomStore = useOpsRoomStore();
+
+  const confs = useConferencesForMcu(selectedMcu);
+  const detail = useConferenceDetail(selectedMcu, activeConfId);
+
+  const [leftCollapsed, setLeftCollapsed] = useState(() => readStorage(LEFT_COLLAPSED_KEY) === '1');
+  const [rightOpen, setRightOpen] = useState(true);
+  const [activeModule, setActiveModule] = useState<AdminModuleKey | null>(null);
+  const [showChangePw, setShowChangePw] = useState(false);
+  const [showCreateConfPrompt, setShowCreateConfPrompt] = useState(false);
+  const [selState, setSelState] = useState<{ confId: string; ids: string[] }>({ confId: '', ids: [] });
+  const selParts = selState.confId === activeConfId ? selState.ids : [];
+  const setSelParts: Dispatch<SetStateAction<string[]>> = useCallback(
+    (updater) => {
+      setSelState((prev) => {
+        const cur = prev.confId === activeConfId ? prev.ids : [];
+        const next = typeof updater === 'function' ? updater(cur) : updater;
+        return { confId: activeConfId, ids: next };
+      });
+    },
+    [activeConfId]
+  );
+
+  const autoOpenedMcuRef = useRef('');
+  const detailRef = useRef(detail);
+  useEffect(() => {
+    detailRef.current = detail;
+  }, [detail]);
+
+  // Persist leftCollapsed cleanly in effect (no impure writeStorage inside setState updater)
+  useEffect(() => {
+    writeStorage(LEFT_COLLAPSED_KEY, leftCollapsed ? '1' : '0');
+  }, [leftCollapsed]);
+
+  // Reset room tabs when switching MCU
+  useEffect(() => {
+    autoOpenedMcuRef.current = '';
+    resetTabs();
+  }, [selectedMcu, resetTabs]);
+
+  // Prune zombie tabs when conferences list updates
+  useEffect(() => {
+    if (confs.length > 0) {
+      pruneTabs(new Set(confs.map((c) => String(c.id))));
+    }
+  }, [confs, pruneTabs]);
+
+  // Open first conference automatically once per MCU load (don't re-open after user closes last tab)
+  useEffect(() => {
+    if (selectedMcu && autoOpenedMcuRef.current !== selectedMcu && !activeConfId && confs.length > 0) {
+      autoOpenedMcuRef.current = selectedMcu;
+      ensureDefaultTab(String(confs[0].id));
+    }
+  }, [selectedMcu, activeConfId, confs, ensureDefaultTab]);
+
+  // Sync SSE watch target & fetch active conference detail
+  useEffect(() => {
+    roomStore.setWatch(selectedMcu, activeConfId);
+    if (selectedMcu && activeConfId) {
+      void roomStore.refreshDetail(selectedMcu, activeConfId);
+    }
+  }, [selectedMcu, activeConfId, roomStore]);
+
+  const activeConf = useMemo(
+    () => confs.find((c) => String(c.id) === String(activeConfId)) || null,
+    [confs, activeConfId]
+  );
+  const parts = detail?.participants || [];
+
+  const toggleLeft = useCallback(() => setLeftCollapsed((v) => !v), []);
+  const toggleRight = useCallback(() => setRightOpen((v) => !v), []);
+  const openCreateConf = useCallback(() => setShowCreateConfPrompt(true), []);
+  const handleRefreshMcu = useCallback(() => void refreshMcuData(true), [refreshMcuData]);
+
+  const resetLayout = useCallback(() => {
+    resetLeftWidth();
+    resetRightWidth();
+    setLeftCollapsed(false);
+    setRightOpen(true);
+  }, [resetLeftWidth, resetRightWidth]);
+
+  const actions: RoomWorkspaceActions = useMemo(
+    () => ({
+      startStop: async (on) => {
+        if (!selectedMcu || !activeConfId) return;
+        await run(on ? 'Bật phòng' : 'Tắt phòng', () =>
+          on ? opsApi.start(selectedMcu, activeConfId) : opsApi.stop(selectedMcu, activeConfId)
+        );
+        await Promise.all([refreshMcuData(true), roomStore.refreshDetail(selectedMcu, activeConfId)]);
+      },
+      recording: async (on) => {
+        if (!selectedMcu || !activeConfId) return;
+        await run(on ? 'Bắt đầu ghi hình' : 'Dừng ghi hình', () => opsApi.recording(selectedMcu, activeConfId, on));
+        await Promise.all([refreshMcuData(true), roomStore.refreshDetail(selectedMcu, activeConfId)]);
+      },
+      lecturerMode: async (on) => {
+        if (!selectedMcu || !activeConfId) return;
+        await run('Chế độ Giảng viên', () => opsApi.lecturerMode(selectedMcu, activeConfId, on));
+        await roomStore.refreshDetail(selectedMcu, activeConfId);
+      },
+      mosaic: async (code) => {
+        if (!selectedMcu || !activeConfId) return;
+        await run('Đổi bố cục', () => opsApi.mosaic(selectedMcu, activeConfId, code));
+        await roomStore.refreshDetail(selectedMcu, activeConfId);
+      },
+      place: async (idx, source) => {
+        if (!selectedMcu || !activeConfId) return;
+        await run(`Ghim vào ô #${idx + 1}`, () => opsApi.place(selectedMcu, activeConfId, idx, source));
+        await roomStore.refreshDetail(selectedMcu, activeConfId);
+      },
+      clear: async (idx) => {
+        if (!selectedMcu || !activeConfId) return;
+        await run(`Bỏ ghim ô #${idx + 1}`, () => opsApi.clear(selectedMcu, activeConfId, idx));
+        await roomStore.refreshDetail(selectedMcu, activeConfId);
+      },
+      clearAll: async () => {
+        if (!selectedMcu || !activeConfId) return;
+        const cells = detailRef.current?.layout?.cells || [];
+        const indices = cells.map((c, i) => (c ? i : -1)).filter((i) => i >= 0);
+        if (indices.length === 0) return;
+        await run('Bỏ ghim toàn bộ bố cục', async () => {
+          const results = await Promise.allSettled(
+            indices.map((i) => opsApi.clear(selectedMcu, activeConfId, i))
+          );
+          const failed = results.filter((r) => r.status === 'rejected').length;
+          if (failed > 0) throw new Error(`Không thể bỏ ghim ${failed}/${indices.length} ô`);
+        });
+        await roomStore.refreshDetail(selectedMcu, activeConfId);
+      },
+      swap: async (a, b) => {
+        if (!selectedMcu || !activeConfId) return;
+        await run('Hoán đổi ô', () => opsApi.swap(selectedMcu, activeConfId, a, b));
+        await roomStore.refreshDetail(selectedMcu, activeConfId);
+      },
+      participant: async (action, ids, on) => {
+        if (!selectedMcu || !activeConfId) return;
+        await run(`Thao tác ${action}`, () => opsApi.action(selectedMcu, activeConfId, action, ids, on));
+        await roomStore.refreshDetail(selectedMcu, activeConfId);
+      },
+      move: async (toConf, ids) => {
+        if (!selectedMcu || !activeConfId) return;
+        await run('Điều chuyển điểm cầu', () => opsApi.move(selectedMcu, toConf, activeConfId, ids));
+        setSelParts([]);
+        await roomStore.refreshDetail(selectedMcu, activeConfId);
+      },
+      invite: async (numbers) => {
+        if (!selectedMcu || !activeConfId) return;
+        await run('Mời điểm cầu', () => opsApi.invite(selectedMcu, activeConfId, numbers));
+        await roomStore.refreshDetail(selectedMcu, activeConfId);
+      },
+      inviteGroup: async (groupId, label) => {
+        if (!selectedMcu || !activeConfId) return;
+        await run(`Mời nhóm ${label || ''}`.trim(), () => opsApi.inviteGroup(groupId, selectedMcu, activeConfId));
+        await roomStore.refreshDetail(selectedMcu, activeConfId);
+      },
+      dial: async (addr, proto) => {
+        if (!selectedMcu || !activeConfId) return;
+        await run(`Gọi ${addr}`, () => opsApi.dial(selectedMcu, activeConfId, addr, proto));
+        await roomStore.refreshDetail(selectedMcu, activeConfId);
+      },
+      message: async (text, ids) => {
+        if (!selectedMcu || !activeConfId) return;
+        await run('Gửi Banner', () => opsApi.message(selectedMcu, activeConfId, text, ids));
+        say('Đã gửi thông báo lên màn hình hội nghị');
+      },
+      runTemplate: async (tpl) => {
+        const m = tpl.mcu || selectedMcu;
+        const c = tpl.conf || activeConfId;
+        if (!m || !c) {
+          say('Mẫu họp chưa gán phòng hội nghị', 'warn');
+          return;
+        }
+        const ok = await run(`Chạy mẫu ${tpl.name}`, async () => {
+          await opsApi.start(m, c);
+          if (tpl.mosaic) await opsApi.mosaic(m, c, tpl.mosaic);
+          if (tpl.banner) await opsApi.message(m, c, tpl.banner);
+          if (tpl.autoRecord) await opsApi.recording(m, c, true);
+          return true;
+        });
+        if (ok) say(`Đã khởi chạy mẫu "${tpl.name}"`);
+        await Promise.all([refreshMcuData(true), roomStore.refreshDetail(m, c)]);
+      },
+    }),
+    [selectedMcu, activeConfId, run, say, refreshMcuData, roomStore, setSelParts]
+  );
+
+  if (booting) {
+    return (
+      <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, color: 'var(--text-muted)', fontSize: 13 }}>
+        <Loader2 size={16} className="ops-spin" />
+        Đang khởi tạo hệ thống điều hành...
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <LoginScreen branding={branding} onLogin={login} />;
+  }
+
+  // Non-console roles (user / auditor) -> PortalView
+  if (!hasPerm('console')) {
+    return (
+      <Suspense fallback={null}>
+        <PortalView
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onOpenChangePassword={() => setShowChangePw(true)}
+        />
+        {showChangePw && (
+          <ChangePasswordModal
+            onClose={() => setShowChangePw(false)}
+            onSuccess={(m) => say(m)}
+          />
+        )}
+      </Suspense>
+    );
+  }
+
+  return (
+    <div className="ops-cockpit-shell">
+      <AppHeader
+        branding={branding}
+        user={user}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        touchMode={touchMode}
+        onToggleTouch={toggleTouch}
+        leftCollapsed={leftCollapsed}
+        onToggleLeft={toggleLeft}
+        onResetLayout={resetLayout}
+        onOpenModule={setActiveModule}
+        onOpenChangePassword={() => setShowChangePw(true)}
+        activeMcuHost={activeMcu?.host}
+        onLogout={async () => {
+          setActiveModule(null);
+          await logout();
+        }}
+      />
+
+      <div className="cockpit-body">
+        <ClusterSidebar
+          collapsed={leftCollapsed}
+          onToggleCollapse={toggleLeft}
+          mcus={mcus}
+          selectedMcu={selectedMcu}
+          onSelectMcu={setSelectedMcu}
+          conferences={confs}
+          selectedConf={activeConfId}
+          onSelectConf={selectTab}
+          onCreateConf={openCreateConf}
+          onRefresh={handleRefreshMcu}
+          busy={busy}
+        />
+
+        {!leftCollapsed && (
+          <div
+            className="cockpit-resizer"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Điều chỉnh độ rộng thanh bên trái"
+            onMouseDown={startResizeLeft}
+            onDoubleClick={resetLeftWidth}
+            title="Kéo để thay đổi độ rộng · Nhấp đúp để khôi phục mặc định"
+          />
+        )}
+
+        <main className="cockpit-main">
+          <RoomWorkspace
+            mcuId={selectedMcu}
+            confs={confs}
+            openTabs={openTabs}
+            activeConfId={activeConfId}
+            onSelectTab={selectTab}
+            onCloseTab={closeTab}
+            onCreateConf={openCreateConf}
+            conf={activeConf}
+            detail={detail}
+            parts={parts}
+            selParts={selParts}
+            setSelParts={setSelParts}
+            directory={directory}
+            groups={groups}
+            onGroupsChanged={refreshGroups}
+            sharedAddressbook={sharedAb}
+            templates={templates}
+            touchMode={touchMode}
+            rightOpen={rightOpen}
+            onToggleRight={toggleRight}
+            onResizeRightStart={startResizeRight}
+            onResetRightWidth={resetRightWidth}
+            actions={actions}
+            run={run}
+            say={say}
+          />
+        </main>
+      </div>
+
+      <ClusterStatusFooter
+        online={online}
+        alerts={alerts}
+        unreadAlerts={unreadAlerts}
+        onMarkAlertsRead={markAlertsRead}
+        onClearAlerts={clearAlerts}
+        portUsed={portUsed}
+        portTotal={portTotal}
+        licenseSummary={licenseSummary}
+        mcuOk={activeMcu ? !!activeMcu.status?.ok : true}
+      />
+
+      {activeModule && (
+        <Suspense fallback={null}>
+          <AdminModalShell
+            moduleKey={activeModule}
+            onSelectModule={setActiveModule}
+            onClose={() => setActiveModule(null)}
+            mcuId={selectedMcu}
+            confs={confs}
+            user={user}
+            branding={branding}
+            onBrandingChange={setBrandingLocal}
+            onRefreshData={() => {
+              void refreshAll();
+              void refreshMcuData(true);
+            }}
+            say={say}
+          />
+        </Suspense>
+      )}
+
+      {showChangePw && (
+        <Suspense fallback={null}>
+          <ChangePasswordModal
+            onClose={() => setShowChangePw(false)}
+            onSuccess={(m) => say(m)}
+          />
+        </Suspense>
+      )}
+
+      {showCreateConfPrompt && selectedMcu && (
+        <PromptDialog
+          title="Tạo phòng hội nghị mới"
+          label="Tên phòng hội nghị"
+          placeholder="VD: Phòng họp Giao ban tuần"
+          onCancel={() => setShowCreateConfPrompt(false)}
+          onSubmit={async (name) => {
+            setShowCreateConfPrompt(false);
+            const created = await run('Tạo phòng hội nghị', () => opsApi.createConference(selectedMcu, name));
+            if (created?.id) {
+              say(`Đã tạo phòng hội nghị "${name}"`);
+              await refreshMcuData(true);
+              selectTab(String(created.id));
+            }
+          }}
+        />
+      )}
+    </div>
+  );
+}

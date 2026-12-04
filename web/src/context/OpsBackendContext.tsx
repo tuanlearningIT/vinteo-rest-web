@@ -1,0 +1,531 @@
+// OpsBackendProvider: Split Contexts + 60ms coalesced useSyncExternalStore + SSE + 401 auto-logout
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { openEvents, opsApi } from '@/services';
+import {
+  DEFAULT_BRANDING,
+  type AlertItem,
+  type AuthUser,
+  type BrandingConfig,
+  type ConferenceDetail,
+  type ConferenceGroupNode,
+  type ConferenceSummary,
+  type DirectoryEntry,
+  type McuInfo,
+  type Permission,
+  type SharedAddressbook,
+  type TemplateItem,
+  type VinteoLicenseBucket,
+  type VinteoLicenseSummary,
+} from '@/types/vinteo';
+import { getErrorMessage } from '@/utils/formatters';
+import {
+  OpsAlertsContext,
+  OpsAuthContext,
+  OpsDirectoryContext,
+  OpsInfraContext,
+  OpsRoomStoreContext,
+  type OpsRoomStore,
+  type RoomStoreSnapshot,
+} from './opsRoomSelectors';
+
+const LICENSE_BUCKET_META: Array<{ key: VinteoLicenseBucket['key']; label: string }> = [
+  { key: 'fullHd', label: 'FullHD' },
+  { key: 'hd', label: 'HD' },
+  { key: 'sd', label: 'SD' },
+  { key: 'webRtc720', label: 'WebRTC' },
+  { key: 'spectator', label: 'Khán giả' },
+];
+
+function parseVinteoLicenses(
+  raw: Record<string, unknown> | null,
+  onlineParticipants: number
+): VinteoLicenseSummary | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const buckets: VinteoLicenseBucket[] = [];
+  for (const meta of LICENSE_BUCKET_META) {
+    const val = raw[meta.key];
+    if (val && typeof val === 'object') {
+      const rec = val as { used?: unknown; total?: unknown };
+      const used = Number(rec.used ?? 0);
+      const total = Number(rec.total ?? 0);
+      if (Number.isFinite(used) && Number.isFinite(total)) {
+        buckets.push({ key: meta.key, label: meta.label, used, total });
+      }
+    }
+  }
+  const totalUsed = buckets.reduce((s, b) => s + b.used, 0);
+  const totalLimit = buckets.reduce((s, b) => s + b.total, 0);
+  return {
+    type: String(raw.type || 'static'),
+    buckets,
+    totalUsed,
+    totalLimit,
+    onlineParticipants,
+    updatedAt: Date.now(),
+  };
+}
+
+export function OpsBackendProvider({ children }: { children: ReactNode }) {
+  // 1. Auth & Branding
+  const [booting, setBooting] = useState(true);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const userRef = useRef<AuthUser | null>(null);
+  const [branding, setBranding] = useState<BrandingConfig>({ ...DEFAULT_BRANDING });
+
+  // 2. Infra
+  const [mcus, setMcus] = useState<McuInfo[]>([]);
+  const [selectedMcu, setSelectedMcu] = useState('');
+  const selectedMcuRef = useRef('');
+  const didAutoSelectMcuRef = useRef(false);
+  const mcuReqSeqRef = useRef(0);
+  const licReqSeqRef = useRef(0);
+  const detailReqSeqRef = useRef<Record<string, number>>({});
+  const [busy, setBusy] = useState(false);
+  const [portUsed, setPortUsed] = useState(0);
+  const [portTotal, setPortTotal] = useState(0);
+  const [licenseSummary, setLicenseSummary] = useState<VinteoLicenseSummary | null>(null);
+  const lastOnlineSumRef = useRef<number>(-1);
+
+  // 3. Alerts & SSE
+  const [online, setOnline] = useState(true);
+  const [alerts, setAlerts] = useState<AlertItem[]>([]);
+  const [unreadAlerts, setUnreadAlerts] = useState(0);
+
+  // 4. Directory, Groups, Shared Addressbook, Templates
+  const [directory, setDirectory] = useState<DirectoryEntry[]>([]);
+  const [groups, setGroups] = useState<ConferenceGroupNode[]>([]);
+  const [sharedAb, setSharedAb] = useState<SharedAddressbook>({ groups: [], entries: [] });
+  const [templates, setTemplates] = useState<TemplateItem[]>([]);
+
+  // 5. External Room Store with 60ms coalescing
+  const [watchKey, setWatchKey] = useState<string | null>(null);
+  const roomSnapRef = useRef<RoomStoreSnapshot>({ confsByMcu: {}, detailByKey: {} });
+  const listenersRef = useRef<Set<() => void>>(new Set());
+  const emitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flushEmit = useCallback(() => {
+    if (emitTimerRef.current) {
+      clearTimeout(emitTimerRef.current);
+      emitTimerRef.current = null;
+    }
+    for (const fn of listenersRef.current) fn();
+  }, []);
+
+  const scheduleEmit = useCallback(() => {
+    if (emitTimerRef.current) return;
+    emitTimerRef.current = setTimeout(flushEmit, 60);
+  }, [flushEmit]);
+
+  const setConfsForMcu = useCallback(
+    (mcuId: string, items: ConferenceSummary[], immediate = false) => {
+      roomSnapRef.current = {
+        ...roomSnapRef.current,
+        confsByMcu: { ...roomSnapRef.current.confsByMcu, [mcuId]: items },
+      };
+      if (immediate) flushEmit();
+      else scheduleEmit();
+    },
+    [flushEmit, scheduleEmit]
+  );
+
+  const setDetailForKey = useCallback(
+    (key: string, detail: ConferenceDetail | null, immediate = false) => {
+      roomSnapRef.current = {
+        ...roomSnapRef.current,
+        detailByKey: { ...roomSnapRef.current.detailByKey, [key]: detail },
+      };
+      if (immediate) flushEmit();
+      else scheduleEmit();
+    },
+    [flushEmit, scheduleEmit]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (emitTimerRef.current) clearTimeout(emitTimerRef.current);
+    };
+  }, []);
+
+  const say = useCallback((text: string, level: 'info' | 'warn' | 'error' = 'info') => {
+    setAlerts((cur) => [{ id: `${Date.now()}_${Math.random()}`, ts: Date.now(), level, text }, ...cur].slice(0, 80));
+    if (level === 'error' || level === 'warn') setUnreadAlerts((n) => n + 1);
+  }, []);
+
+  const run = useCallback(
+    async <T,>(label: string, fn: () => Promise<T>): Promise<T | null> => {
+      try {
+        return await fn();
+      } catch (err) {
+        say(`${label}: ${getErrorMessage(err)}`, 'error');
+        return null;
+      }
+    },
+    [say]
+  );
+
+  const hasPerm = useCallback(
+    (perm: Permission) => {
+      if (!user) return false;
+      return user.perms.includes(perm);
+    },
+    [user]
+  );
+
+  // Keep refs synced for async guards & SSE without triggering reconnects
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+
+  useEffect(() => {
+    selectedMcuRef.current = selectedMcu;
+  }, [selectedMcu]);
+
+  // Sync branding accent & document title
+  useEffect(() => {
+    if (branding.accent && /^#[0-9a-fA-F]{3,8}$/.test(branding.accent)) {
+      document.documentElement.style.setProperty('--brand-accent', branding.accent);
+    }
+    if (branding.appName) document.title = branding.appName;
+  }, [branding]);
+
+  // Parallel bootstrap: authConfig + authMe (no 2-RTT waterfall)
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const [cfgRes, meRes] = await Promise.allSettled([opsApi.authConfig(), opsApi.authMe()]);
+      if (cancelled) return;
+      if (cfgRes.status === 'fulfilled' && cfgRes.value.branding) {
+        setBranding((prev) => ({ ...prev, ...cfgRes.value.branding }));
+      } else if (cfgRes.status === 'rejected') {
+        setOnline(false);
+      }
+      if (meRes.status === 'fulfilled' && meRes.value.authenticated && meRes.value.user) {
+        setUser(meRes.value.user);
+      }
+      setBooting(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const clearSessionState = useCallback(() => {
+    setUser(null);
+    userRef.current = null;
+    setMcus([]);
+    setSelectedMcu('');
+    selectedMcuRef.current = '';
+    didAutoSelectMcuRef.current = false;
+    setDirectory([]);
+    setGroups([]);
+    setSharedAb({ groups: [], entries: [] });
+    setTemplates([]);
+    setLicenseSummary(null);
+    setPortTotal(0);
+    setPortUsed(0);
+    lastOnlineSumRef.current = -1;
+    setWatchKey(null);
+    roomSnapRef.current = { confsByMcu: {}, detailByKey: {} };
+    flushEmit();
+  }, [flushEmit]);
+
+  // Global 401 session-expiry listener (deduplicated across parallel 401s)
+  useEffect(() => {
+    const onUnauthorized = () => {
+      if (!userRef.current) return;
+      clearSessionState();
+      setAlerts([]);
+      setUnreadAlerts(0);
+      say('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại', 'warn');
+    };
+    window.addEventListener('ops:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('ops:unauthorized', onUnauthorized);
+  }, [clearSessionState, say]);
+
+  const login = useCallback(async (username: string, password: string) => {
+    const res = await opsApi.login(username, password);
+    if (res.user) {
+      userRef.current = res.user;
+      setUser(res.user);
+    }
+  }, []);
+
+  const logout = useCallback(async () => {
+    await opsApi.logout().catch(() => {});
+    clearSessionState();
+    setAlerts([]);
+    setUnreadAlerts(0);
+  }, [clearSessionState]);
+
+  const canConsole = !!user && user.perms.includes('console');
+
+  const refreshAll = useCallback(async () => {
+    if (!user) return;
+    setBusy(true);
+    try {
+      const mcuList = await opsApi.mcus().catch(() => [] as McuInfo[]);
+      setMcus(mcuList);
+      if (!didAutoSelectMcuRef.current && mcuList[0]?.id) {
+        didAutoSelectMcuRef.current = true;
+        setSelectedMcu(mcuList[0].id);
+      }
+
+      if (canConsole) {
+        const [abData, tplList, grpTree] = await Promise.all([
+          opsApi.addressbook().catch(() => ({ groups: [], entries: [] })),
+          opsApi.templates().catch(() => [] as TemplateItem[]),
+          opsApi.groups().catch(() => [] as ConferenceGroupNode[]),
+        ]);
+        setSharedAb(abData);
+        setTemplates(tplList);
+        setGroups(grpTree);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }, [user, canConsole]);
+
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) void refreshAll();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, refreshAll]);
+
+  const refreshLicenses = useCallback(
+    async (mcuId: string, onlineOverride?: number) => {
+      if (!canConsole || !mcuId) return;
+      const seq = ++licReqSeqRef.current;
+      const lic = await opsApi.licenses(mcuId).catch(() => null);
+      if (seq !== licReqSeqRef.current || selectedMcuRef.current !== mcuId) return;
+      const currentConfs = roomSnapRef.current.confsByMcu[mcuId] || [];
+      const onlineCount =
+        onlineOverride !== undefined
+          ? onlineOverride
+          : currentConfs.reduce((s, c) => s + (c.onlineCount || 0), 0);
+      const parsed = parseVinteoLicenses(lic, onlineCount);
+      if (parsed) {
+        setLicenseSummary(parsed);
+        setPortTotal(parsed.totalLimit);
+        setPortUsed(parsed.totalUsed);
+      }
+    },
+    [canConsole]
+  );
+
+  const refreshMcuData = useCallback(
+    async (force = false) => {
+      if (!canConsole || !selectedMcu) return;
+      const targetMcu = selectedMcu;
+      const seq = ++mcuReqSeqRef.current;
+      setBusy(true);
+      try {
+        const [confList, dirList, lic] = await Promise.all([
+          opsApi.conferences(targetMcu, force).catch(() => null),
+          opsApi.directory(targetMcu, force).catch(() => null),
+          opsApi.licenses(targetMcu).catch(() => null),
+        ]);
+        if (seq !== mcuReqSeqRef.current || selectedMcuRef.current !== targetMcu) return;
+        if (confList !== null) setConfsForMcu(targetMcu, confList, true);
+        if (dirList !== null) setDirectory(dirList);
+        const effectiveConfs = confList ?? roomSnapRef.current.confsByMcu[targetMcu] ?? [];
+        const onlineCount = effectiveConfs.reduce((s, c) => s + (c.onlineCount || 0), 0);
+        lastOnlineSumRef.current = onlineCount;
+        const parsed = parseVinteoLicenses(lic, onlineCount);
+        if (parsed) {
+          setLicenseSummary(parsed);
+          setPortTotal(parsed.totalLimit);
+          setPortUsed(parsed.totalUsed);
+        } else if (lic !== null) {
+          setLicenseSummary(null);
+          setPortTotal(0);
+          setPortUsed(onlineCount);
+        }
+      } finally {
+        if (seq === mcuReqSeqRef.current) setBusy(false);
+      }
+    },
+    [canConsole, selectedMcu, setConfsForMcu]
+  );
+
+  useEffect(() => {
+    if (!canConsole || !selectedMcu) return;
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) void refreshMcuData(false);
+    });
+    const timer = setInterval(() => {
+      if (!cancelled) void refreshLicenses(selectedMcu);
+    }, 15_000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [canConsole, selectedMcu, refreshMcuData, refreshLicenses]);
+
+  const refreshDetail = useCallback(
+    async (mcuId: string, confId: string) => {
+      if (!canConsole || !mcuId || !confId) return;
+      const key = `${mcuId}:${confId}`;
+      const seq = (detailReqSeqRef.current[key] || 0) + 1;
+      detailReqSeqRef.current[key] = seq;
+      try {
+        const data = await opsApi.conference(mcuId, confId);
+        if (detailReqSeqRef.current[key] !== seq) return;
+        setDetailForKey(key, data, true);
+      } catch {
+        /* surfaced via SSE or explicit action */
+      }
+    },
+    [canConsole, setDetailForKey]
+  );
+
+  const refreshGroups = useCallback(async () => {
+    if (!canConsole) return;
+    const tree = await opsApi.groups().catch(() => null);
+    if (tree) setGroups(tree);
+  }, [canConsole]);
+
+  const refreshDirectory = useCallback(
+    async (force = true) => {
+      if (!canConsole || !selectedMcu) return;
+      const list = await opsApi.directory(selectedMcu, force).catch(() => null);
+      if (list) setDirectory(list);
+    },
+    [canConsole, selectedMcu]
+  );
+
+  // Live SSE Subscription (only for console-permitted roles; uses selectedMcuRef to avoid reconnect storms)
+  useEffect(() => {
+    if (!canConsole) return;
+    return openEvents(watchKey, {
+      online: (ok) => setOnline(ok),
+      conferences: (msg) => {
+        if (msg?.mcu && Array.isArray(msg.items)) {
+          setConfsForMcu(msg.mcu, msg.items);
+          if (msg.mcu === selectedMcuRef.current) {
+            const onlineSum = msg.items.reduce((s, c) => s + (c.onlineCount || 0), 0);
+            setLicenseSummary((prev) => (prev ? { ...prev, onlineParticipants: onlineSum } : prev));
+            if (onlineSum !== lastOnlineSumRef.current) {
+              lastOnlineSumRef.current = onlineSum;
+              void refreshLicenses(msg.mcu, onlineSum);
+            }
+          }
+        }
+      },
+      conference: (msg) => {
+        if (msg?.mcu && msg?.conf && msg.detail) {
+          setDetailForKey(`${msg.mcu}:${msg.conf}`, { ...msg.detail, conference: msg.conference });
+        }
+      },
+      mcuStatus: (msg) => {
+        if (msg?.mcu) {
+          setMcus((cur) => cur.map((m) => (m.id === msg.mcu ? { ...m, status: msg.status } : m)));
+        }
+      },
+      groups: (tree) => {
+        if (Array.isArray(tree)) setGroups(tree);
+      },
+      mcuError: (msg) => {
+        const text = msg?.message || msg?.error;
+        if (text) say(`[${msg.mcu}] ${text}`, 'error');
+      },
+    });
+  }, [canConsole, watchKey, say, setConfsForMcu, setDetailForKey, refreshLicenses]);
+
+  const roomStore = useMemo<OpsRoomStore>(
+    () => ({
+      subscribe: (listener) => {
+        listenersRef.current.add(listener);
+        return () => {
+          listenersRef.current.delete(listener);
+        };
+      },
+      getSnapshot: () => roomSnapRef.current,
+      setWatch: (mcuId, confId) => {
+        const next = mcuId && confId ? `${mcuId}:${confId}` : null;
+        setWatchKey((prev) => (prev === next ? prev : next));
+      },
+      refreshDetail,
+    }),
+    [refreshDetail]
+  );
+
+  const authValue = useMemo(
+    () => ({
+      booting,
+      user,
+      hasPerm,
+      branding,
+      setBrandingLocal: setBranding,
+      login,
+      logout,
+    }),
+    [booting, user, hasPerm, branding, login, logout]
+  );
+
+  const activeMcu = useMemo(() => mcus.find((m) => m.id === selectedMcu) ?? null, [mcus, selectedMcu]);
+
+  const infraValue = useMemo(
+    () => ({
+      mcus,
+      selectedMcu,
+      setSelectedMcu,
+      activeMcu,
+      busy,
+      portUsed,
+      portTotal,
+      licenseSummary,
+      refreshAll,
+      refreshMcuData,
+    }),
+    [mcus, selectedMcu, activeMcu, busy, portUsed, portTotal, licenseSummary, refreshAll, refreshMcuData]
+  );
+
+  const markAlertsRead = useCallback(() => setUnreadAlerts(0), []);
+  const clearAlerts = useCallback(() => {
+    setAlerts([]);
+    setUnreadAlerts(0);
+  }, []);
+
+  const alertsValue = useMemo(
+    () => ({
+      online,
+      alerts,
+      unreadAlerts,
+      say,
+      run,
+      markAlertsRead,
+      clearAlerts,
+    }),
+    [online, alerts, unreadAlerts, say, run, markAlertsRead, clearAlerts]
+  );
+
+  const dirValue = useMemo(
+    () => ({
+      directory,
+      groups,
+      sharedAb,
+      templates,
+      refreshGroups,
+      refreshDirectory,
+    }),
+    [directory, groups, sharedAb, templates, refreshGroups, refreshDirectory]
+  );
+
+  return (
+    <OpsAuthContext.Provider value={authValue}>
+      <OpsInfraContext.Provider value={infraValue}>
+        <OpsAlertsContext.Provider value={alertsValue}>
+          <OpsDirectoryContext.Provider value={dirValue}>
+            <OpsRoomStoreContext.Provider value={roomStore}>{children}</OpsRoomStoreContext.Provider>
+          </OpsDirectoryContext.Provider>
+        </OpsAlertsContext.Provider>
+      </OpsInfraContext.Provider>
+    </OpsAuthContext.Provider>
+  );
+}
