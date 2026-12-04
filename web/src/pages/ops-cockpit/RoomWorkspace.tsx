@@ -14,7 +14,6 @@ import {
   type SetStateAction,
 } from 'react';
 import {
-  Disc,
   Hand,
   LayoutTemplate,
   PanelRight,
@@ -23,7 +22,6 @@ import {
   Play,
   Plus,
   SlidersHorizontal,
-  Star,
   UserPlus,
   Users,
   X,
@@ -134,7 +132,6 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
     (payload: DragPayload | null) => setTouchPickState({ confId: activeConfId, payload }),
     [activeConfId]
   );
-  const [lecturerOverride, setLecturerOverride] = useState<{ confId: string; on: boolean } | null>(null);
   const [callingMap, setCallingMap] = useState<
     Record<string, { confId: string; id: string; name: string; protocol: string }>
   >({});
@@ -149,6 +146,18 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
     };
   }, []);
 
+  const dirMap = useMemo(() => {
+    const m = new Map<string, DirectoryEntry>();
+    for (const d of directory) m.set(d.number, d);
+    return m;
+  }, [directory]);
+
+  const abMap = useMemo(() => {
+    const m = new Map<string, (typeof sharedAddressbook.entries)[number]>();
+    for (const e of sharedAddressbook.entries) m.set(e.address, e);
+    return m;
+  }, [sharedAddressbook]);
+
   const markCalling = useCallback(
     (targets: Array<{ id: string; name?: string; protocol?: string }>) => {
       if (!activeConfId || targets.length === 0) return;
@@ -157,13 +166,15 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
         const id = String(t.id).trim();
         if (!id) continue;
         const key = `${activeConfId}:${id}`;
+        const dirHit = dirMap.get(id);
+        const abHit = abMap.get(id);
         entries.push({
           key,
           entry: {
             confId: activeConfId,
             id,
-            name: t.name || directory.find((d) => d.number === id)?.name || id,
-            protocol: t.protocol || directory.find((d) => d.number === id)?.protocol || 'SIP',
+            name: t.name || dirHit?.name || abHit?.name || id,
+            protocol: t.protocol || dirHit?.protocol || abHit?.protocol || 'SIP',
           },
         });
       }
@@ -188,7 +199,7 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
         }, 22_000);
       }
     },
-    [activeConfId, directory]
+    [activeConfId, dirMap, abMap]
   );
 
   const activeCallingTargets = useMemo(() => {
@@ -202,11 +213,6 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
     () => new Set(activeCallingTargets.map((t) => t.id)),
     [activeCallingTargets]
   );
-
-  // Đồng bộ trạng thái Giảng viên & Ghi hình theo GET /api/v1/conference/{id} (vì list API không trả về các trường này)
-  const serverLecturer = detail?.conference?.lecturerMode ?? conf?.lecturerMode ?? false;
-  const lecturerOn = lecturerOverride && lecturerOverride.confId === activeConfId ? lecturerOverride.on : serverLecturer;
-  const isRecording = detail?.conference?.recording ?? conf?.recording ?? false;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -239,6 +245,32 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
     [markCalling, actions]
   );
 
+  const handleInviteGroup = useCallback(
+    (groupId: string, label?: string) => {
+      const findGroup = (nodes: ConferenceGroupNode[]): ConferenceGroupNode | null => {
+        for (const n of nodes) {
+          if (n.id === groupId) return n;
+          if (n.children?.length) {
+            const sub = findGroup(n.children);
+            if (sub) return sub;
+          }
+        }
+        return null;
+      };
+      const collectMembers = (node: ConferenceGroupNode, out: Array<{ id: string }> = []) => {
+        for (const m of node.members || []) {
+          if (!m.mcu || m.mcu === mcuId) out.push({ id: m.number });
+        }
+        for (const ch of node.children || []) collectMembers(ch, out);
+        return out;
+      };
+      const gNode = findGroup(groups);
+      if (gNode) markCalling(collectMembers(gNode));
+      void actions.inviteGroup(groupId, label);
+    },
+    [groups, mcuId, markCalling, actions]
+  );
+
   const handleDialAddress = useCallback(
     (addr: string, proto: string) => {
       markCalling([{ id: addr, name: addr, protocol: proto }]);
@@ -264,13 +296,15 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
     const d = getDrag(e);
     if (!d || !conf?.active) return;
     if (d.kind === 'account') {
+      if (activeCallingIds.has(String(d.number))) return;
       markCalling([{ id: d.number, name: d.label }]);
       void actions.invite([d.number]);
     } else if (d.kind === 'address') {
+      if (activeCallingIds.has(String(d.address))) return;
       markCalling([{ id: d.address, name: d.label || d.address, protocol: d.protocol || 'SIP' }]);
       void actions.dial(d.address, d.protocol || 'SIP');
     } else if (d.kind === 'group') {
-      void actions.inviteGroup(d.id, d.label);
+      handleInviteGroup(d.id, d.label);
     }
   };
 
@@ -324,31 +358,6 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
             </button>
           ) : (
             <>
-              <button
-                type="button"
-                className={`ops-btn ops-btn--sm${lecturerOn ? ' ops-btn--amber' : ''}`}
-                onClick={async () => {
-                  const next = !lecturerOn;
-                  setLecturerOverride({ confId: activeConfId, on: next });
-                  try {
-                    await actions.lecturerMode(next);
-                  } finally {
-                    setLecturerOverride(null);
-                  }
-                }}
-              >
-                <Star size={12} /> {lecturerOn ? 'Đang Giảng viên' : 'Giảng viên'}
-              </button>
-
-              <button
-                type="button"
-                className={`ops-btn ops-btn--sm${isRecording ? ' ops-btn--danger' : ''}`}
-                onClick={() => void actions.recording(!isRecording)}
-              >
-                <Disc size={12} color={isRecording ? '#ffffff' : 'var(--status-danger)'} />
-                {isRecording ? 'Dừng REC' : 'REC'}
-              </button>
-
               {!confirmEnd ? (
                 <button type="button" className="ops-btn ops-btn--sm ops-btn--red-soft" onClick={() => setConfirmEnd(true)}>
                   <PhoneOff size={12} /> Kết thúc
@@ -546,6 +555,7 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
               touchPick={touchPick}
               onTouchPick={setTouchPick}
               onInviteNumber={handleInviteNumber}
+              onInviteGroup={handleInviteGroup}
               onDialAddress={handleDialAddress}
               onRunTemplate={handleRunTemplate}
               onCloseRightRail={onToggleRight}

@@ -5,7 +5,6 @@ import {
   ChevronDown,
   FileClock,
   FileText,
-  Film,
   Hand,
   HelpCircle,
   History,
@@ -190,11 +189,6 @@ export const AppHeader: FC<AppHeaderProps> = ({
           </button>
           {openMenu === 'admin' && (
             <div className="ops-popover" style={styles.dropdown}>
-              {hasPerm('recordings.view') && (
-                <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('recordings')}>
-                  <Film size={13} color="var(--text-accent)" /> Bản ghi hội nghị
-                </button>
-              )}
               {hasPerm('console') && (
                 <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('schedule')}>
                   <CalendarClock size={13} color="var(--text-accent)" /> Lịch họp tự động
@@ -287,19 +281,13 @@ export const AppHeader: FC<AppHeaderProps> = ({
           type="button"
           className={`ops-btn ops-btn--xs${touchMode ? ' ops-btn--amber' : ''}`}
           style={{ height: 24, gap: 5 }}
+          aria-pressed={touchMode}
           onClick={onToggleTouch}
           title="Chế độ cảm ứng: nút lớn, chạm để chọn, giữ tay để mở thao tác, chạm ô để đặt người"
         >
           <Hand size={12} color={touchMode ? '#ffffff' : 'var(--status-warning-end)'} />
           <span>Cảm ứng: {touchMode ? 'Bật' : 'Tắt'}</span>
         </button>
-
-        {hasPerm('recordings.view') && (
-          <button type="button" className="rmx-menu-trigger" style={{ opacity: 1 }} onClick={() => openAdmin('recordings')}>
-            <Film size={13} color="var(--text-accent)" />
-            <span>Bản ghi</span>
-          </button>
-        )}
 
         <span style={styles.divider} />
 

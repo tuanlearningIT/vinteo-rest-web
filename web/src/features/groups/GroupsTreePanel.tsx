@@ -27,8 +27,10 @@ export interface GroupsTreePanelProps {
   confId: string;
   conf: ConferenceSummary | null;
   groups: ConferenceGroupNode[];
+  callingIds?: Set<string>;
   directory?: DirectoryEntry[];
   onGroupsChanged?: () => Promise<void>;
+  onInviteGroup?: (groupId: string, label?: string) => void;
   run: <T>(label: string, fn: () => Promise<T>) => Promise<T | null>;
 }
 
@@ -108,8 +110,10 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
   confId,
   conf,
   groups,
+  callingIds,
   directory = [],
   onGroupsChanged,
+  onInviteGroup,
   run,
 }) => {
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
@@ -237,7 +241,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
       <div key={node.id}>
         <div
           className="rmx-entry-row"
-          draggable
+          draggable={!(callingIds && (node.members || []).some((m) => callingIds.has(m.number)))}
           style={{
             paddingLeft: 6 + depth * 14,
             cursor: 'pointer',
@@ -344,10 +348,14 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
               onClick={async (e) => {
                 e.stopPropagation();
                 if (!mcuId || !confId || totalCount === 0) return;
+                if (onInviteGroup) {
+                  onInviteGroup(node.id, node.name);
+                  return;
+                }
                 await run(`Mời nhóm ${node.name}`, () => opsApi.inviteGroup(node.id, mcuId, confId));
               }}
             >
-              <Phone size={10} /> Mời
+              <Phone size={10} /> {callingIds && (node.members || []).some((m) => callingIds.has(m.number)) ? 'Đang gọi…' : 'Mời'}
             </button>
           </div>
         </div>

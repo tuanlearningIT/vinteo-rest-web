@@ -30,6 +30,7 @@ export interface RightStudioRailProps {
   touchPick?: DragPayload | null;
   onTouchPick?: (payload: DragPayload | null) => void;
   onInviteNumber?: (num: string) => void;
+  onInviteGroup?: (groupId: string, label?: string) => void;
   onDialAddress?: (addr: string, proto: string) => void;
   onRunTemplate?: (tpl: TemplateItem) => void;
   onCloseRightRail?: () => void;
@@ -52,6 +53,7 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
   touchPick = null,
   onTouchPick,
   onInviteNumber,
+  onInviteGroup,
   onDialAddress,
   onRunTemplate,
   onCloseRightRail,
@@ -131,8 +133,10 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
             confId={confId}
             conf={conf}
             groups={groups}
+            callingIds={callingIds}
             directory={directory}
             onGroupsChanged={onGroupsChanged}
+            onInviteGroup={onInviteGroup}
             run={run}
           />
         )}

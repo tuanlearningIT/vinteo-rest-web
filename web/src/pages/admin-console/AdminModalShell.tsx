@@ -4,7 +4,6 @@ import {
   CalendarClock,
   FileClock,
   FileText,
-  Film,
   History,
   Loader2,
   Palette,
@@ -48,7 +47,6 @@ interface NavDef {
 }
 
 const NAV_ITEMS: NavDef[] = [
-  { key: 'recordings', label: 'Bản ghi hình', title: 'Thư viện Bản ghi hình Hội nghị (Vinteo)', perm: 'recordings.view', Icon: Film },
   { key: 'schedule', label: 'Lịch họp tự động', title: 'Đăng ký Lịch họp & Tự động Mở phòng (Scheduler)', perm: 'console', Icon: CalendarClock },
   { key: 'addressbook', label: 'Danh bạ dùng chung', title: 'Quản trị Danh bạ Điểm cầu Dùng chung', perm: 'console', Icon: BookUser },
   { key: 'templates', label: 'Mẫu cuộc họp', title: 'Quản trị Mẫu cuộc họp Dùng chung', perm: 'console', Icon: FileText },
