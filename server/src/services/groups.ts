@@ -49,7 +49,10 @@ export function orgRows(directories: Array<{ mcu: string; items: any[] }>): any[
 
 export function collectMembers(rows: any[], id: string): Array<{ mcu: string; number: string }> {
   const out = new Map<string, { mcu: string; number: string }>();
+  const visited = new Set<string>();
   const walk = (gid: string) => {
+    if (visited.has(gid)) return;
+    visited.add(gid);
     const g = rows.find((r) => r.id === gid);
     if (!g) return;
     for (const m of g.members) out.set(`${m.mcu}:${m.number}`, m);

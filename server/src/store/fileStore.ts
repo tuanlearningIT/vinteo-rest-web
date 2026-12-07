@@ -25,7 +25,15 @@ export async function createFileStore({ file = null, auditLimit = 5000 }: { file
   const byId = (id: string) => data.groups.find((g) => g.id === id);
   const descendants = (id: string) => {
     const out: string[] = [];
-    const walk = (p: string) => data.groups.filter((g) => g.parentId === p).forEach((g) => { out.push(g.id); walk(g.id); });
+    const visited = new Set<string>([id]);
+    const walk = (p: string) =>
+      data.groups
+        .filter((g) => g.parentId === p && !visited.has(g.id))
+        .forEach((g) => {
+          visited.add(g.id);
+          out.push(g.id);
+          walk(g.id);
+        });
     walk(id);
     return out;
   };

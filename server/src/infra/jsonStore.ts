@@ -73,7 +73,8 @@ export async function createJsonStore(dataDir: string) {
       branding: { ...DEFAULT_DATA.branding, ...(parsed.branding || {}) },
       settings: { ...DEFAULT_DATA.settings, ...(parsed.settings || {}) },
     };
-  } catch {
+  } catch (err: any) {
+    if (err?.code !== 'ENOENT') throw err;
     await atomicWriteJson(storePath, data);
   }
 

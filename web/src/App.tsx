@@ -58,10 +58,6 @@ export default function App() {
   );
 
   const autoOpenedMcuRef = useRef('');
-  const detailRef = useRef(detail);
-  useEffect(() => {
-    detailRef.current = detail;
-  }, [detail]);
 
   // Persist leftCollapsed cleanly in effect (no impure writeStorage inside setState updater)
   useEffect(() => {
@@ -151,16 +147,7 @@ export default function App() {
       },
       clearAll: async () => {
         if (!selectedMcu || !activeConfId) return;
-        const cells = detailRef.current?.layout?.cells || [];
-        const indices = cells.map((c, i) => (c ? i : -1)).filter((i) => i >= 0);
-        if (indices.length === 0) return;
-        await run('Bỏ ghim toàn bộ bố cục', async () => {
-          const results = await Promise.allSettled(
-            indices.map((i) => opsApi.clear(selectedMcu, activeConfId, i))
-          );
-          const failed = results.filter((r) => r.status === 'rejected').length;
-          if (failed > 0) throw new Error(`Không thể bỏ ghim ${failed}/${indices.length} ô`);
-        });
+        await run('Bỏ ghim toàn bộ bố cục', () => opsApi.clearAll(selectedMcu, activeConfId));
         await roomStore.refreshDetail(selectedMcu, activeConfId);
       },
       swap: async (a, b) => {
@@ -169,8 +156,17 @@ export default function App() {
         await roomStore.refreshDetail(selectedMcu, activeConfId);
       },
       participant: async (action, ids, on) => {
-        if (!selectedMcu || !activeConfId) return;
-        await run(`Thao tác ${action}`, () => opsApi.action(selectedMcu, activeConfId, action, ids, on));
+        if (!selectedMcu || !activeConfId || !ids.length) return;
+        const CHUNK = 200;
+        await run(`Thao tác ${action}${ids.length > 1 ? ` (${ids.length})` : ''}`, async () => {
+          if (ids.length <= CHUNK) {
+            await opsApi.action(selectedMcu, activeConfId, action, ids, on);
+            return;
+          }
+          for (let i = 0; i < ids.length; i += CHUNK) {
+            await opsApi.action(selectedMcu, activeConfId, action, ids.slice(i, i + CHUNK), on);
+          }
+        });
         await roomStore.refreshDetail(selectedMcu, activeConfId);
       },
       move: async (toConf, ids) => {
@@ -180,24 +176,27 @@ export default function App() {
         await roomStore.refreshDetail(selectedMcu, activeConfId);
       },
       invite: async (numbers) => {
-        if (!selectedMcu || !activeConfId) return;
-        await run('Mời điểm cầu', () => opsApi.invite(selectedMcu, activeConfId, numbers));
-        await roomStore.refreshDetail(selectedMcu, activeConfId);
+        if (!selectedMcu || !activeConfId) return false;
+        const ok = await run('Mời điểm cầu', () => opsApi.invite(selectedMcu, activeConfId, numbers));
+        if (ok !== null) await roomStore.refreshDetail(selectedMcu, activeConfId);
+        return ok !== null;
       },
       inviteGroup: async (groupId, label) => {
         if (!selectedMcu || !activeConfId) return;
-        await run(`Mời nhóm ${label || ''}`.trim(), () => opsApi.inviteGroup(groupId, selectedMcu, activeConfId));
-        await roomStore.refreshDetail(selectedMcu, activeConfId);
+        const ok = await run(`Mời nhóm ${label || ''}`.trim(), () => opsApi.inviteGroup(groupId, selectedMcu, activeConfId));
+        if (ok !== null) await roomStore.refreshDetail(selectedMcu, activeConfId);
       },
       dial: async (addr, proto) => {
-        if (!selectedMcu || !activeConfId) return;
-        await run(`Gọi ${addr}`, () => opsApi.dial(selectedMcu, activeConfId, addr, proto));
-        await roomStore.refreshDetail(selectedMcu, activeConfId);
+        if (!selectedMcu || !activeConfId) return false;
+        const ok = await run(`Gọi ${addr}`, () => opsApi.dial(selectedMcu, activeConfId, addr, proto));
+        if (ok !== null) await roomStore.refreshDetail(selectedMcu, activeConfId);
+        return ok !== null;
       },
-      message: async (text, ids) => {
-        if (!selectedMcu || !activeConfId) return;
-        await run('Gửi Banner', () => opsApi.message(selectedMcu, activeConfId, text, ids));
-        say('Đã gửi thông báo lên màn hình hội nghị');
+      message: async (text, ids, style) => {
+        if (!selectedMcu || !activeConfId) return false;
+        const ok = await run(style?.clear ? 'Tắt Banner' : 'Gửi Banner', () => opsApi.message(selectedMcu, activeConfId, text, ids, style));
+        if (ok !== null) say(style?.clear ? 'Đã tắt thông báo trên màn hình hội nghị' : 'Đã gửi thông báo lên màn hình hội nghị');
+        return ok !== null;
       },
       runTemplate: async (tpl) => {
         const m = tpl.mcu || selectedMcu;
@@ -222,7 +221,7 @@ export default function App() {
 
   if (booting) {
     return (
-      <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, color: 'var(--text-muted)', fontSize: 13 }}>
+      <div style={{ height: 'calc(100vh / var(--ui-zoom, 1))', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, color: 'var(--text-muted)', fontSize: 13 }}>
         <Loader2 size={16} className="ops-spin" />
         Đang khởi tạo hệ thống điều hành...
       </div>
@@ -294,7 +293,8 @@ export default function App() {
             role="separator"
             aria-orientation="vertical"
             aria-label="Điều chỉnh độ rộng thanh bên trái"
-            onMouseDown={startResizeLeft}
+            onPointerDown={startResizeLeft}
+            style={{ touchAction: 'none' }}
             onDoubleClick={resetLeftWidth}
             title="Kéo để thay đổi độ rộng · Nhấp đúp để khôi phục mặc định"
           />
@@ -379,9 +379,9 @@ export default function App() {
           placeholder="VD: Phòng họp Giao ban tuần"
           onCancel={() => setShowCreateConfPrompt(false)}
           onSubmit={async (name) => {
-            setShowCreateConfPrompt(false);
             const created = await run('Tạo phòng hội nghị', () => opsApi.createConference(selectedMcu, name));
             if (created?.id) {
+              setShowCreateConfPrompt(false);
               say(`Đã tạo phòng hội nghị "${name}"`);
               await refreshMcuData(true);
               selectTab(String(created.id));

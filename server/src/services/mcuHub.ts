@@ -8,6 +8,13 @@ const strip = <T extends Record<string, any>>(item: T): Omit<T, 'raw'> => {
   return rest;
 };
 
+const EPHEMERAL_WEBRTC_ID_RE = /^SIP\/[^/]+-0x[0-9a-f]+$/i;
+const EPHEMERAL_INCOMING_IP_ID_RE = /^(?:H323|SIP)\/(?:\d{1,3}\.){3}\d{1,3}-\d+$/i;
+const isEphemeralParticipantId = (id: unknown): boolean => {
+  const s = String(id ?? '');
+  return EPHEMERAL_WEBRTC_ID_RE.test(s) || EPHEMERAL_INCOMING_IP_ID_RE.test(s);
+};
+
 type AuditWriteFn = (
   user: string | null,
   action: string,
@@ -25,6 +32,9 @@ export class McuHub {
   mcus: Map<string, any>;
   timers: Set<ReturnType<typeof setTimeout>>;
   pending: Map<string, ReturnType<typeof setTimeout>>;
+  dismissedParticipants: Map<string, Set<string>>;
+  private inFlightList: Map<string, Promise<any>>;
+  private inFlightConf: Map<string, Promise<any>>;
   private stopped = false;
 
   constructor({
@@ -63,6 +73,9 @@ export class McuHub {
     }
     this.timers = new Set();
     this.pending = new Map();
+    this.dismissedParticipants = new Map();
+    this.inFlightList = new Map();
+    this.inFlightConf = new Map();
   }
 
   async start(): Promise<void> {
@@ -124,66 +137,126 @@ export class McuHub {
   snapshotConference(mcuId: string, confId: string) { return this.get(mcuId).confs.get(confId)?.data ?? null; }
 
   async refreshConferences(mcuId: string) {
-    const m = this.get(mcuId);
-    try {
-      const [{ items }, version] = await Promise.all([
-        m.adapter.listConferences({ limit: 500 }),
-        m.status.version ? Promise.resolve(m.status.version) : m.adapter.getVersion().catch(() => null),
-      ]);
-      m.conferences = items.map(strip);
-      this.#setStatus(m, { ok: true, error: null, version });
-      const hash = JSON.stringify(m.conferences);
-      if (hash !== m.confsHash) { m.confsHash = hash; this.sse.send('conferences', { mcu: mcuId, items: m.conferences }, (c: any) => c.hasPerm('console')); }
-    } catch (e: any) {
-      this.#setStatus(m, { ok: false, error: e.message });
+    const existing = this.inFlightList.get(mcuId);
+    if (existing) return existing;
+    const task = (async () => {
+      const m = this.get(mcuId);
+      try {
+        const [{ items }, version] = await Promise.all([
+          m.adapter.listConferences({ limit: 500 }),
+          m.status.version ? Promise.resolve(m.status.version) : m.adapter.getVersion().catch(() => null),
+        ]);
+        m.conferences = items.map(strip);
+        const liveIds = new Set(m.conferences.map((c: any) => String(c.id)));
+        for (const cid of [...m.confs.keys()]) {
+          if (!liveIds.has(String(cid))) {
+            m.confs.delete(cid);
+            this.dismissedParticipants.delete(`${mcuId}:${cid}`);
+          }
+        }
+        this.#setStatus(m, { ok: true, error: null, version });
+        const hash = JSON.stringify(m.conferences);
+        if (hash !== m.confsHash) { m.confsHash = hash; this.sse.send('conferences', { mcu: mcuId, items: m.conferences }, (c: any) => c.hasPerm('console')); }
+      } catch (e: any) {
+        this.#setStatus(m, { ok: false, error: e.message });
+      }
+      return m.conferences;
+    })().finally(() => {
+      this.inFlightList.delete(mcuId);
+    });
+    this.inFlightList.set(mcuId, task);
+    return task;
+  }
+
+  dismissParticipants(mcuId: string, confId: string, ids: string[]): void {
+    if (!ids.length) return;
+    const key = `${mcuId}:${confId}`;
+    let set = this.dismissedParticipants.get(key);
+    if (!set) {
+      set = new Set();
+      this.dismissedParticipants.set(key, set);
     }
-    return m.conferences;
+    for (const id of ids) set.add(String(id));
   }
 
   async refreshConference(mcuId: string, confId: string) {
-    const m = this.get(mcuId);
-    const [conference, parts, layout] = await Promise.all([
-      m.adapter.getConference(confId),
-      m.adapter.listParticipants(confId, { limit: 500 }),
-      m.adapter.getLayout(confId).catch(() => null),
-    ]);
-    const n = Math.max(panelCount(layout?.layout), lastSet(layout?.cells) + 1);
-    const data = {
-      mcu: mcuId,
-      conf: confId,
-      conference: strip(conference),
-      participants: parts.items.map(strip),
-      layout: layout ? { mosaic: layout.layout, cells: layout.cells.slice(0, n), onScreen: layout.onScreen ?? null } : null,
-      detail: {
-        id: confId,
-        participants: parts.items.map(strip),
-        layout: layout ? { mosaic: layout.layout, cells: layout.cells.slice(0, n), onScreen: layout.onScreen ?? null } : null,
-      },
-    };
-    const prev = m.confs.get(confId);
-    const hash = JSON.stringify(data);
-    m.confs.set(confId, { data, hash, at: Date.now() });
-    if (!prev || prev.hash !== hash) this.sse.send('conference', data, (c: any) => c.hasPerm('console') && c.watch === `${mcuId}:${confId}`);
-    const row = m.conferences.find((c: any) => c.id === confId);
-    if (row) {
-      let rowChanged = false;
-      if (row.recording !== data.conference.recording) {
-        row.recording = data.conference.recording;
-        rowChanged = true;
+    const key = `${mcuId}:${confId}`;
+    const existing = this.inFlightConf.get(key);
+    if (existing) return existing;
+    const task = (async () => {
+      const m = this.get(mcuId);
+      const [conference, parts, layout] = await Promise.all([
+        m.adapter.getConference(confId),
+        m.adapter.listAllParticipants(confId),
+        m.adapter.getLayout(confId).catch(() => null),
+      ]);
+      const dismissed = this.dismissedParticipants.get(key);
+      if (dismissed) {
+        const present = new Map<string, boolean>(parts.items.map((p: any) => [String(p.id), !!p.online]));
+        for (const id of [...dismissed]) {
+          if (!present.has(id) || present.get(id) === true) dismissed.delete(id);
+        }
+        if (dismissed.size === 0) this.dismissedParticipants.delete(key);
       }
-      if (row.lecturerMode !== data.conference.lecturerMode) {
-        row.lecturerMode = data.conference.lecturerMode;
-        rowChanged = true;
+      const visibleParticipants = parts.items
+        .filter((p: any) => p.online || (!isEphemeralParticipantId(p.id) && !dismissed?.has(String(p.id))))
+        .map(strip);
+      const hasExplicitSpeaker = visibleParticipants.some((p: any) => p.speaking);
+      const mainOnScreenId = Array.isArray(layout?.onScreen) ? layout.onScreen[0] : null;
+      if (!hasExplicitSpeaker && mainOnScreenId && !layout?.cells?.[0]) {
+        const mainPart = visibleParticipants.find(
+          (p: any) => String(p.id) === String(mainOnScreenId) && p.online && p.media?.mic !== false
+        );
+        if (mainPart) mainPart.speaking = true;
       }
-      if (rowChanged) {
-        m.confsHash = JSON.stringify(m.conferences);
-        this.sse.send('conferences', { mcu: mcuId, items: m.conferences }, (c: any) => c.hasPerm('console'));
+      const n = Math.max(panelCount(layout?.layout), lastSet(layout?.cells) + 1);
+      const onScreen = Array.isArray(layout?.onScreen)
+        ? (n > 0 ? layout.onScreen.slice(0, n) : layout.onScreen)
+        : null;
+      const data = {
+        mcu: mcuId,
+        conf: confId,
+        conference: strip(conference),
+        participants: visibleParticipants,
+        layout: layout ? { mosaic: layout.layout, cells: layout.cells.slice(0, n), onScreen } : null,
+        detail: {
+          id: confId,
+          participants: visibleParticipants,
+          layout: layout ? { mosaic: layout.layout, cells: layout.cells.slice(0, n), onScreen } : null,
+        },
+      };
+      const prev = m.confs.get(confId);
+      const hash = JSON.stringify(data, (k, v) => (k === 'duration' || k === 'durationSec' ? undefined : v));
+      const now = Date.now();
+      const periodicSync = !prev || now - prev.at >= 30_000;
+      const changed = !prev || prev.hash !== hash;
+      m.confs.set(confId, { data, hash, at: changed || periodicSync ? now : prev.at });
+      if (changed || periodicSync) this.sse.send('conference', data, (c: any) => c.hasPerm('console') && c.watch === key);
+      const row = m.conferences.find((c: any) => c.id === confId);
+      if (row) {
+        let rowChanged = false;
+        if (row.recording !== data.conference.recording) {
+          row.recording = data.conference.recording;
+          rowChanged = true;
+        }
+        if (row.lecturerMode !== data.conference.lecturerMode) {
+          row.lecturerMode = data.conference.lecturerMode;
+          rowChanged = true;
+        }
+        if (rowChanged) {
+          m.confsHash = JSON.stringify(m.conferences);
+          this.sse.send('conferences', { mcu: mcuId, items: m.conferences }, (c: any) => c.hasPerm('console'));
+        }
+        if (row.active !== data.conference.active || row.participantsOnline !== data.participants.filter((p: any) => p.online).length) {
+          this.scheduleListRefresh(mcuId);
+        }
       }
-      if (row.active !== data.conference.active || row.participantsOnline !== data.participants.filter((p: any) => p.online).length) {
-        this.scheduleListRefresh(mcuId);
-      }
-    }
-    return data;
+      return data;
+    })().finally(() => {
+      this.inFlightConf.delete(key);
+    });
+    this.inFlightConf.set(key, task);
+    return task;
   }
 
   async refreshWatched(): Promise<void> {

@@ -108,18 +108,35 @@ export const opsApi = {
     req('POST', `${C(m, c)}/dial`, { address, protocol }),
   move: (m: string, toConf: string, from: string, ids: string[]) =>
     req('POST', `${C(m, toConf)}/move`, { from, ids }),
-  message: (m: string, c: string, text: string, ids?: string[]) =>
-    req('POST', `${C(m, c)}/message`, { text, ids }),
+  message: (
+    m: string,
+    c: string,
+    text: string,
+    ids?: string[],
+    style?: {
+      size?: number;
+      position?: number;
+      speed?: number;
+      repeat?: number;
+      opacity?: number;
+      color?: string;
+      background?: string;
+      clear?: boolean;
+    }
+  ) => req('POST', `${C(m, c)}/message`, { text, ids, ...style }),
   mosaic: (m: string, c: string, mosaic: string) => req('PUT', `${C(m, c)}/mosaic`, { mosaic }),
   place: (m: string, c: string, cell: number, source: Record<string, unknown>) =>
     req('POST', `${C(m, c)}/layout/place`, { cell, source }),
   clear: (m: string, c: string, cell: number) => req('POST', `${C(m, c)}/layout/clear`, { cell }),
+  clearAll: (m: string, c: string) => req('POST', `${C(m, c)}/layout/clear-all`),
   swap: (m: string, c: string, a: number, b: number) => req('POST', `${C(m, c)}/layout/swap`, { a, b }),
   monitor: (m: string, c: string, name?: string) =>
     req<{ url: string; conference: string; hasPin: boolean }>(
       'GET',
       `${C(m, c)}/monitor${name ? `?name=${e(name)}` : ''}`
     ),
+  stopMonitor: (m: string, c: string) =>
+    req<{ stopped: string[] }>('POST', `${C(m, c)}/monitor/stop`),
 
   // Directory, Licenses, CDR, Recordings
   directory: (m: string, refresh?: boolean) =>

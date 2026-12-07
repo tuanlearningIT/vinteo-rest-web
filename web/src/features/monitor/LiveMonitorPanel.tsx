@@ -22,15 +22,51 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
   });
   const [monKey, setMonKey] = useState(0);
   const reqSeqRef = useRef(0);
+  const activeMonRef = useRef<{ mcu: string; conf: string } | null>(null);
 
   const currentTarget = `${mcuId}:${confId}`;
   const loading = loadingTarget === currentTarget;
   const isLive = mon.status === 'on' && !!mon.url && mon.mcu === mcuId && mon.conf === confId && !!conf?.active;
 
-  // Invalidate in-flight requests when switching MCU or conference (ref-only, no setState)
+  useEffect(() => {
+    activeMonRef.current = mon.status === 'on' && mon.mcu && mon.conf ? { mcu: mon.mcu, conf: mon.conf } : null;
+  }, [mon]);
+
+  // Invalidate in-flight requests and clean up previous monitor session when switching MCU/conference
   useEffect(() => {
     reqSeqRef.current += 1;
+    const prev = activeMonRef.current;
+    if (prev && (prev.mcu !== mcuId || prev.conf !== confId)) {
+      activeMonRef.current = null;
+      setMon({ status: 'off', url: null, mcu: null, conf: null });
+      void opsApi.stopMonitor(prev.mcu, prev.conf).catch(() => {});
+    }
   }, [mcuId, confId]);
+
+  // Reset monitor state if conference stops while monitoring
+  useEffect(() => {
+    if (!conf?.active && activeMonRef.current && activeMonRef.current.conf === confId) {
+      activeMonRef.current = null;
+      setMon({ status: 'off', url: null, mcu: null, conf: null });
+    }
+  }, [conf?.active, confId]);
+
+  useEffect(() => {
+    return () => {
+      const prev = activeMonRef.current;
+      if (prev) {
+        activeMonRef.current = null;
+        void opsApi.stopMonitor(prev.mcu, prev.conf).catch(() => {});
+      }
+    };
+  }, []);
+
+  const stopMonitor = () => {
+    const prev = activeMonRef.current ?? (mon.mcu && mon.conf ? { mcu: mon.mcu, conf: mon.conf } : null);
+    activeMonRef.current = null;
+    setMon({ status: 'off', url: null, mcu: null, conf: null });
+    if (prev) void opsApi.stopMonitor(prev.mcu, prev.conf).catch(() => {});
+  };
 
   const startMonitor = async () => {
     if (loading || !mcuId || !confId) return;
@@ -61,7 +97,9 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
                 type="button"
                 className="ops-btn ops-btn--xs ops-btn--ghost"
                 style={{ width: 20, height: 20, padding: 0 }}
-                onClick={() => setMonKey((k) => k + 1)}
+                onClick={() => {
+                  void opsApi.stopMonitor(mcuId, confId).catch(() => {}).finally(() => setMonKey((k) => k + 1));
+                }}
                 title="Tải lại luồng giám sát"
                 aria-label="Tải lại luồng giám sát"
               >
@@ -125,7 +163,7 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
                 type="button"
                 className="ops-btn ops-btn--xs ops-btn--danger"
                 disabled={!isLive}
-                onClick={() => setMon({ status: 'off', url: null, mcu: null, conf: null })}
+                onClick={stopMonitor}
               >
                 <Square size={10} /> Dừng
               </button>

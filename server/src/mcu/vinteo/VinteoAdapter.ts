@@ -74,6 +74,20 @@ export class VinteoAdapter extends McuAdapter {
     return { items: rows.map(mapParticipant), total: total ?? num(data?.total) ?? rows.length };
   }
 
+  async listAllParticipants(confId: string, { pageSize = 500, maxTotal = 5000 } = {}) {
+    const first = await this.listParticipants(confId, { limit: pageSize, offset: 0 });
+    const items = [...first.items];
+    const total = Math.min(Number.isFinite(first.total) ? first.total : items.length, maxTotal);
+    let offset = items.length;
+    while (items.length < total && first.items.length > 0) {
+      const page = await this.listParticipants(confId, { limit: pageSize, offset });
+      if (!page.items.length) break;
+      items.push(...page.items);
+      offset += page.items.length;
+    }
+    return { items, total: Math.max(Number.isFinite(first.total) ? first.total : 0, items.length) };
+  }
+
   async getParticipant(confId: string, participantId: string) {
     const { data } = await this.client.v1('GET', `/participant/${enc(confId)}/${enc(participantId)}`);
     return mapParticipant(data?.participant ?? data);
@@ -88,9 +102,38 @@ export class VinteoAdapter extends McuAdapter {
   }
 
   async removeParticipants(confId: string, ids: string | string[]) {
-    for (const id of (Array.isArray(ids) ? ids : [ids])) {
-      await this.client.v1('DELETE', `/participant/${enc(confId)}/${enc(id)}`);
+    const removed: string[] = [];
+    const notFound: string[] = [];
+    for (const rawId of (Array.isArray(ids) ? ids : [ids])) {
+      const id = String(rawId);
+      try {
+        await this.client.v1('DELETE', `/participant/${enc(confId)}/${enc(id)}`);
+        removed.push(id);
+      } catch (e: any) {
+        if (e?.httpStatus === 404 && id.includes('/')) {
+          const segs = id.split('/');
+          if (segs.every((s) => s !== '' && s !== '.' && s !== '..')) {
+            try {
+              await this.client.v1('DELETE', `/participant/${enc(confId)}/${segs.map(enc).join('/')}`);
+              removed.push(id);
+              continue;
+            } catch (e2: any) {
+              if (e2?.httpStatus === 404) {
+                notFound.push(id);
+                continue;
+              }
+              throw e2;
+            }
+          }
+        }
+        if (e?.httpStatus === 404) {
+          notFound.push(id);
+          continue;
+        }
+        throw e;
+      }
     }
+    return { removed, notFound };
   }
 
   async dialOut(confId: string, participantIds: string[]) { await this.#bulk('/call', confId, participantIds); }
@@ -191,6 +234,16 @@ export class VinteoAdapter extends McuAdapter {
     await this.setLayout(confId, { layout: current.layout, cells, lecturerFlags: current.lecturerFlags });
   }
 
+  async clearAllCells(confId: string) {
+    const current = await this.getLayout(confId);
+    if (current.layout == null) return;
+    await this.setLayout(confId, {
+      layout: current.layout,
+      cells: current.cells.map(() => null),
+      lecturerFlags: current.lecturerFlags,
+    });
+  }
+
   async setMosaic(confId: string, layout: string) {
     await this.client.v1('POST', '/mosaic', { body: { conference: confNum(confId), mosaic: String(layout) } });
   }
@@ -243,9 +296,17 @@ export class VinteoAdapter extends McuAdapter {
   }
 
   async sendScreenMessage(confId: string, text: string, { participantIds, ...style }: any = {}) {
-    await this.client.v1('POST', '/message', {
-      body: clean({ conference: confNum(confId), message: String(text), participants: participantIds?.map(String), ...style }),
-    });
+    const base = clean({ conference: confNum(confId), message: String(text), participants: participantIds?.map(String) });
+    const styled = clean({ ...base, ...style });
+    try {
+      await this.client.v1('POST', '/message', { body: styled });
+    } catch (e: any) {
+      if ((e?.httpStatus === 400 || e?.httpStatus === 422) && Object.keys(styled).length > Object.keys(base).length) {
+        await this.client.v1('POST', '/message', { body: base });
+        return;
+      }
+      throw e;
+    }
   }
 
   async listAccounts({ limit = 1000, offset = 0, search }: any = {}) {
@@ -285,14 +346,30 @@ export class VinteoAdapter extends McuAdapter {
 
   #mapLayout(raw: any) {
     const positions = Array.isArray(raw?.positions) ? raw.positions : [];
+    const rawOnScreen = Array.isArray(raw?.nowOnScreen?.positions)
+      ? raw.nowOnScreen.positions
+      : Array.isArray(raw?.nowOnScreen)
+        ? raw.nowOnScreen
+        : [];
+    const normSlot = (p: any): string | null => {
+      const v = typeof p === 'object' && p !== null ? (p.participant ?? p.number ?? p.id) : p;
+      return v == null || v === '' || v === this.autoCellValue ? null : String(v);
+    };
+    const normOnScreenSlot = (p: any): string | null => {
+      const rawVal = normSlot(p);
+      if (!rawVal) return null;
+      const bracket = /\[([^\]]*)\]\s*$/.exec(rawVal);
+      if (bracket) {
+        const inside = bracket[1].trim();
+        return inside && inside !== this.autoCellValue ? inside : null;
+      }
+      return rawVal;
+    };
     return {
       layout: raw?.mosaic != null ? String(raw.mosaic) : null,
-      cells: positions.map((p: any) => {
-        const v = typeof p === 'object' && p !== null ? (p.participant ?? p.number ?? p.id) : p;
-        return v == null || v === '' || v === this.autoCellValue ? null : String(v);
-      }),
+      cells: positions.map(normSlot),
       lecturerFlags: Array.isArray(raw?.positionsCanBecomeLecturer) ? raw.positionsCanBecomeLecturer : undefined,
-      onScreen: raw?.nowOnScreen ?? null,
+      onScreen: rawOnScreen.length ? rawOnScreen.map(normOnScreenSlot) : null,
       raw,
     };
   }
@@ -325,14 +402,36 @@ export function mapParticipant(p: any = {}) {
   const hasStats = Object.keys(prm).length > 0;
   const has = (v: any) => v != null && !/^(0x0|-|none|)$/i.test(String(v).trim());
   const presenting = toBool(p.isOnline) && (has(prm.txH239Resolution) || (num(prm.txH239Bitrate) || 0) > 0);
+  const micOn = toBool(prm.mic, true);
+  const speaking =
+    toBool(p.isOnline) &&
+    micOn &&
+    (toBool(p.isLead) ||
+      toBool(p.isSpeaking) ||
+      toBool(p.speaking) ||
+      toBool(p.activeSpeaker) ||
+      toBool(prm.isSpeaking) ||
+      toBool(prm.speaking) ||
+      toBool(prm.activeSpeaker) ||
+      toBool(prm.voiceActivity) ||
+      (num(prm.vad) ?? 0) > 0);
+  const onlineDur = num(prm.onlineDuration);
+  const durationMin = num(prm.duration);
+  const durationSec =
+    onlineDur != null && onlineDur >= 0
+      ? Math.round(onlineDur)
+      : durationMin != null
+        ? Math.round(durationMin * 60)
+        : null;
   return {
     id: String(p.number ?? p.id ?? ''),
     name: p.displayName || p.watermark || String(p.number ?? ''),
     protocol: p.type ?? null,
     online: toBool(p.isOnline),
-    duration: num(prm.duration),
+    duration: durationSec,
+    speaking,
     media: {
-      mic: toBool(prm.mic, true),
+      mic: micOn,
       camera: toBool(prm.camera, true),
       audioOut: toBool(prm.audio, true),
       videoOut: toBool(prm.video, true),
@@ -355,7 +454,7 @@ export function mapParticipant(p: any = {}) {
       txFPS: num(prm.txFPS),
       rxFPS: num(prm.rxFPS),
       fps: num(prm.rxFPS) ?? num(prm.txFPS),
-      durationSec: num(prm.duration),
+      durationSec,
       rxLossPct: pct(prm.rxLostPercent),
       txLossPct: pct(prm.txLostPercent),
       jitterBuffer: prm.jBLen ?? null,

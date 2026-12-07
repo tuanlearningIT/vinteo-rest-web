@@ -1,7 +1,7 @@
 import { HttpError, need, type ApiRouter } from '../router.ts';
 import type { ApiDeps } from './types.ts';
 
-export function registerAuthRoutes(r: ApiRouter, { hub, store, jsonStore, userStore, verifyPassword, authService, auditService, userOf }: ApiDeps) {
+export function registerAuthRoutes(r: ApiRouter, { hub, store, jsonStore, userStore, verifyPassword, authService, auditService, sse, userOf }: ApiDeps) {
   r.get('/api/health', () => ({
     ok: true,
     mcus: hub.listMcus().map((m) => ({ id: m.id, ok: m.status.ok })),
@@ -35,7 +35,9 @@ export function registerAuthRoutes(r: ApiRouter, { hub, store, jsonStore, userSt
 
   r.post('/api/auth/logout', async ({ req, res }) => {
     const uname = req.authUser?.username || null;
+    const uid = req.authUser?.id || null;
     authService.logout(req, res);
+    if (uid) sse.closeForUser(uid);
     if (uname) await auditService.write(uname, 'auth.logout', { username: uname });
     return { ok: true };
   });

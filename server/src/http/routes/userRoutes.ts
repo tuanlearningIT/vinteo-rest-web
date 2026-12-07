@@ -1,7 +1,7 @@
 import { HttpError, need, type ApiRouter } from '../router.ts';
 import type { ApiDeps } from './types.ts';
 
-export function registerUserRoutes(r: ApiRouter, { userStore, authService, auditService, userOf }: ApiDeps) {
+export function registerUserRoutes(r: ApiRouter, { userStore, authService, auditService, sse, userOf }: ApiDeps) {
   r.get('/api/users', { perm: 'admin' }, () => userStore.list());
 
   r.post('/api/users', { perm: 'admin' }, async ({ req, body }) => {
@@ -23,8 +23,9 @@ export function registerUserRoutes(r: ApiRouter, { userStore, authService, audit
     try {
       const u = await userStore.update(params.id, body || {});
       if (!u) throw new HttpError(404, 'Không tìm thấy người dùng');
-      if (body?.password || body?.disabled === true) {
+      if (body?.password || body?.disabled === true || body?.role !== undefined) {
         authService.revokeUserSessions(params.id);
+        sse.closeForUser(params.id);
       }
       await auditService.write(userOf(req), 'user.update', { id: params.id, role: u.role, disabled: u.disabled });
       return u;
@@ -41,6 +42,7 @@ export function registerUserRoutes(r: ApiRouter, { userStore, authService, audit
       const ok = await userStore.remove(params.id);
       if (!ok) throw new HttpError(404, 'Không tìm thấy người dùng');
       authService.revokeUserSessions(params.id);
+      sse.closeForUser(params.id);
       await auditService.write(userOf(req), 'user.delete', { id: params.id });
       return { ok: true };
     } catch (e: any) {

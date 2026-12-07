@@ -34,13 +34,9 @@ export function verifyPasswordHash(plain: string, stored: string): boolean {
   const p = String(plain);
   if (p.length > MAX_PASSWORD_LEN) return false;
   const m = /^scrypt\$([^$]+)\$([0-9a-f]+)$/.exec(stored);
-  if (m) {
-    const a = scryptSync(p, m[1], 32);
-    const b = Buffer.from(m[2], 'hex');
-    return a.length === b.length && timingSafeEqual(a, b);
-  }
-  const a = Buffer.from(p);
-  const b = Buffer.from(stored);
+  if (!m) return false;
+  const a = scryptSync(p, m[1], 32);
+  const b = Buffer.from(m[2], 'hex');
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
@@ -49,13 +45,9 @@ export async function verifyPasswordHashAsync(plain: string, stored: string): Pr
   const p = String(plain);
   if (p.length > MAX_PASSWORD_LEN) return false;
   const m = /^scrypt\$([^$]+)\$([0-9a-f]+)$/.exec(stored);
-  if (m) {
-    const a = await scryptAsync(p, m[1], 32);
-    const b = Buffer.from(m[2], 'hex');
-    return a.length === b.length && timingSafeEqual(a, b);
-  }
-  const a = Buffer.from(p);
-  const b = Buffer.from(stored);
+  if (!m) return false;
+  const a = await scryptAsync(p, m[1], 32);
+  const b = Buffer.from(m[2], 'hex');
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
@@ -91,8 +83,10 @@ export async function createUserStore(
   try {
     const raw = await readFile(filePath, 'utf8');
     const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.length) users = parsed;
-  } catch {
+    if (!Array.isArray(parsed)) throw new Error('users.json must contain a JSON array');
+    users = parsed;
+  } catch (err: any) {
+    if (err?.code !== 'ENOENT') throw err;
     if (seedUsers.length) {
       users = seedUsers.map((u, idx) => ({
         id: `usr_${idx + 1}`,
@@ -125,8 +119,11 @@ export async function createUserStore(
   let writeChain = Promise.resolve();
   const persist = () => {
     const snap = structuredClone(users);
-    writeChain = writeChain.then(() => atomicWriteJson(filePath, snap));
-    return writeChain;
+    const next = writeChain.then(() => atomicWriteJson(filePath, snap));
+    writeChain = next.catch((e: any) => {
+      console.error('[userStore] persist failed:', e?.message || e);
+    });
+    return next;
   };
 
   return {

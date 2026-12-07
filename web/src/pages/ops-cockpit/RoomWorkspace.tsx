@@ -10,18 +10,21 @@ import {
   type Dispatch,
   type DragEvent,
   type FC,
-  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
   type SetStateAction,
 } from 'react';
 import {
   Hand,
   LayoutTemplate,
+  List,
   PanelRight,
   PhoneOff,
   PhoneOutgoing,
   Play,
   Plus,
+  Rows2,
   SlidersHorizontal,
+  Star,
   UserPlus,
   Users,
   X,
@@ -30,18 +33,18 @@ import { StatusDot } from '@/components/StatusDot';
 import { BannerPanel } from '@/features/operations';
 import { ParticipantGroupPanel } from '@/features/participants';
 import { SlotStageView } from '@/features/stage';
-import { SmartLayoutPicker } from '@/features/workspace';
-import type {
-  ConferenceDetail,
-  ConferenceGroupNode,
-  ConferenceSummary,
-  DirectoryEntry,
-  DragPayload,
-  ParticipantInfo,
-  SharedAddressbook,
-  TemplateItem,
+import {
+  MOSAICS,
+  type ConferenceDetail,
+  type ConferenceGroupNode,
+  type ConferenceSummary,
+  type DirectoryEntry,
+  type DragPayload,
+  type ParticipantInfo,
+  type SharedAddressbook,
+  type TemplateItem,
 } from '@/types/vinteo';
-import { allowDrop, getDrag, hasDragPayload } from '@/utils/dnd';
+import { allowDrop, getDrag, hasInviteDragPayload } from '@/utils/dnd';
 import { RightStudioRail } from './RightStudioRail';
 
 const InviteDialog = lazy(() => import('@/features/operations').then((m) => ({ default: m.InviteDialog })));
@@ -57,10 +60,23 @@ export interface RoomWorkspaceActions {
   swap: (a: number, b: number) => Promise<void>;
   participant: (action: string, ids: string[], on?: boolean) => Promise<void>;
   move: (toConf: string, ids: string[]) => Promise<void>;
-  invite: (numbers: string[]) => Promise<void>;
+  invite: (numbers: string[]) => Promise<boolean | void>;
   inviteGroup: (groupId: string, label?: string) => Promise<void>;
-  dial: (addr: string, proto: string) => Promise<void>;
-  message: (text: string, ids?: string[]) => Promise<void>;
+  dial: (addr: string, proto: string) => Promise<boolean | void>;
+  message: (
+    text: string,
+    ids?: string[],
+    style?: {
+      size?: number;
+      position?: number;
+      speed?: number;
+      repeat?: number;
+      opacity?: number;
+      color?: string;
+      background?: string;
+      clear?: boolean;
+    }
+  ) => Promise<boolean | void>;
   runTemplate: (tpl: TemplateItem) => Promise<void>;
 }
 
@@ -85,7 +101,7 @@ export interface RoomWorkspaceProps {
   touchMode?: boolean;
   rightOpen: boolean;
   onToggleRight: () => void;
-  onResizeRightStart: (e: ReactMouseEvent) => void;
+  onResizeRightStart: (e: ReactPointerEvent) => void;
   onResetRightWidth: () => void;
   actions: RoomWorkspaceActions;
   run: <T>(label: string, fn: () => Promise<T>) => Promise<T | null>;
@@ -119,7 +135,7 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
   run,
   say,
 }) => {
-  const [stageVisible, setStageVisible] = useState(true);
+  const [workspaceMode, setWorkspaceMode] = useState<'list' | 'balanced' | 'stage'>('balanced');
   const [workbenchTab, setWorkbenchTab] = useState<'participants' | 'ops'>('participants');
   const [confirmEndConf, setConfirmEndConf] = useState<string | null>(null);
   const confirmEnd = confirmEndConf === activeConfId;
@@ -220,6 +236,7 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
         if (hasOpenDialog) return;
         e.preventDefault();
+        setWorkspaceMode((m) => (m === 'stage' ? 'balanced' : m));
         setWorkbenchTab('participants');
         requestAnimationFrame(() => searchInputRef.current?.focus());
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'i') {
@@ -282,6 +299,12 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
   const handleRunTemplate = useCallback((tpl: TemplateItem) => actions.runTemplate(tpl), [actions]);
 
   useEffect(() => {
+    const clearDrop = () => setDropActive(false);
+    window.addEventListener('dragend', clearDrop);
+    return () => window.removeEventListener('dragend', clearDrop);
+  }, []);
+
+  useEffect(() => {
     if (!confirmEnd) return;
     const t = setTimeout(() => setConfirmEndConf(null), 6000);
     return () => clearTimeout(t);
@@ -289,6 +312,59 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
 
   const connectedCount = parts.filter((p) => p.online).length;
   const disconnectedCount = parts.length - connectedCount;
+  const raisedHands = useMemo(() => parts.filter((p) => p.online && p.requestingFloor), [parts]);
+
+  const effectiveCells = useMemo(() => {
+    const pinned = detail?.layout?.cells || [];
+    const onScr = detail?.layout?.onScreen || [];
+    const len = Math.max(pinned.length, onScr.length);
+    return Array.from({ length: len }, (_, i) => pinned[i] || onScr[i] || null);
+  }, [detail?.layout?.cells, detail?.layout?.onScreen]);
+
+  const totalSlots = useMemo(() => {
+    const code = detail?.layout?.mosaic ?? '';
+    return code && MOSAICS[code] && !MOSAICS[code].auto ? MOSAICS[code].cells.length : 0;
+  }, [detail?.layout?.mosaic]);
+
+  const handleQuickPlace = useCallback(
+    (idx: number, pid: string, label?: string) => {
+      void actions.place(idx, { kind: 'participant', id: pid }, label);
+    },
+    [actions]
+  );
+
+  const handleStagePlace = useCallback((idx: number, src: Record<string, unknown>, lbl?: string) => {
+    void actions.place(idx, src, lbl);
+  }, [actions]);
+  const handleStageClear = useCallback((idx: number) => {
+    void actions.clear(idx);
+  }, [actions]);
+  const handleStageSwap = useCallback((a: number, b: number) => {
+    void actions.swap(a, b);
+  }, [actions]);
+  const handleStageClearAll = useCallback(() => {
+    void actions.clearAll();
+  }, [actions]);
+  const handleStageMosaic = useCallback((code: string) => {
+    void actions.mosaic(code);
+  }, [actions]);
+  const handlePartAction = useCallback(
+    (a: string, ids: string[], on?: boolean) => {
+      if (a === 'call') {
+        markCalling(
+          ids.map((id) => {
+            const found = parts.find((p) => p.id === id);
+            return { id, name: found?.name || id, protocol: found?.protocol || 'SIP' };
+          })
+        );
+      }
+      void actions.participant(a, ids, on);
+    },
+    [actions, markCalling, parts]
+  );
+  const handlePartMove = useCallback((to: string, ids: string[]) => {
+    void actions.move(to, ids);
+  }, [actions]);
 
   const handleCenterDrop = (e: DragEvent) => {
     e.preventDefault();
@@ -347,9 +423,19 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
 
         <div style={styles.actionsZone}>
           {conf?.active && (
-            <button type="button" className="ops-btn ops-btn--sm ops-btn--primary" onClick={() => setInviteOpen(true)} title="Mời điểm cầu (Ctrl+I)">
-              <UserPlus size={13} /> Mời
-            </button>
+            <>
+              <button type="button" className="ops-btn ops-btn--sm ops-btn--primary" onClick={() => setInviteOpen(true)} title="Mời điểm cầu (Ctrl+I)">
+                <UserPlus size={13} /> Mời
+              </button>
+              <button
+                type="button"
+                className={`ops-btn ops-btn--sm${conf.lecturerMode ? ' ops-btn--amber' : ''}`}
+                onClick={() => void actions.lecturerMode(!conf.lecturerMode)}
+                title={conf.lecturerMode ? 'Đang bật chế độ Giảng viên — bấm để tắt' : 'Bật chế độ Giảng viên toàn phòng'}
+              >
+                <Star size={12} /> {conf.lecturerMode ? 'Giảng viên: Bật' : 'Giảng viên'}
+              </button>
+            </>
           )}
 
           {!conf?.active ? (
@@ -382,18 +468,35 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
 
           <span className="ops-divider-v" />
 
-          {!stageVisible && (
-            <SmartLayoutPicker currentCode={detail?.layout?.mosaic ?? null} disabled={!conf} onSelect={(code) => void actions.mosaic(code)} />
-          )}
-
-          <button
-            type="button"
-            className={`ops-icon-btn${stageVisible ? ' ops-icon-btn--active' : ''}`}
-            onClick={() => setStageVisible((v) => !v)}
-            title={stageVisible ? 'Ẩn sơ đồ bố cục' : 'Hiện sơ đồ bố cục'}
-          >
-            <LayoutTemplate size={13} />
-          </button>
+          <div style={{ display: 'inline-flex', alignItems: 'center', border: '1px solid var(--border-default)', borderRadius: 'var(--radius-sm)', overflow: 'hidden' }} role="group" aria-label="Chế độ hiển thị phòng họp">
+            <button
+              type="button"
+              className={`ops-btn ops-btn--xs${workspaceMode === 'list' ? ' ops-btn--sky-soft' : ' ops-btn--ghost'}`}
+              style={{ border: 'none', borderRadius: 0 }}
+              onClick={() => setWorkspaceMode('list')}
+              title="Tập trung danh sách điểm cầu (thu gọn Sân khấu thành 1 dòng — phù hợp 100+ điểm cầu)"
+            >
+              <List size={12} /> Danh sách
+            </button>
+            <button
+              type="button"
+              className={`ops-btn ops-btn--xs${workspaceMode === 'balanced' ? ' ops-btn--sky-soft' : ' ops-btn--ghost'}`}
+              style={{ border: 'none', borderLeft: '1px solid var(--border-subtle)', borderRadius: 0 }}
+              onClick={() => setWorkspaceMode('balanced')}
+              title="Cân bằng: Sân khấu + Bảng điểm cầu"
+            >
+              <Rows2 size={12} /> Cân bằng
+            </button>
+            <button
+              type="button"
+              className={`ops-btn ops-btn--xs${workspaceMode === 'stage' ? ' ops-btn--sky-soft' : ' ops-btn--ghost'}`}
+              style={{ border: 'none', borderLeft: '1px solid var(--border-subtle)', borderRadius: 0 }}
+              onClick={() => setWorkspaceMode('stage')}
+              title="Tập trung Sân khấu bố cục"
+            >
+              <LayoutTemplate size={12} /> Sân khấu
+            </button>
+          </div>
 
           <button
             type="button"
@@ -412,7 +515,7 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
           style={dropActive ? { outline: '2px dashed var(--accent-primary)', outlineOffset: -2 } : undefined}
           onDragOver={(e) => {
             if (!conf?.active) return;
-            if (hasDragPayload(e)) {
+            if (hasInviteDragPayload(e)) {
               allowDrop(e);
               if (!dropActive) setDropActive(true);
             }
@@ -455,23 +558,54 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
             </div>
           ) : (
             <>
-              {stageVisible && (
-                <SlotStageView
-                  conf={conf}
-                  detail={detail}
-                  parts={parts}
-                  touchMode={touchMode}
-                  touchPick={touchPick}
-                  onTouchPick={setTouchPick}
-                  onPlace={(idx, src, lbl) => void actions.place(idx, src, lbl)}
-                  onClear={(idx) => void actions.clear(idx)}
-                  onSwap={(a, b) => void actions.swap(a, b)}
-                  onClearAll={() => void actions.clearAll()}
-                  onMosaic={(code) => void actions.mosaic(code)}
-                  say={say}
-                />
+              {raisedHands.length > 0 && (
+                <div
+                  className="ops-panel"
+                  style={{
+                    padding: '6px 10px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 6,
+                    backgroundColor: 'var(--badge-amber-bg)',
+                    borderColor: 'var(--badge-amber-border)',
+                  }}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, fontWeight: 700, color: 'var(--badge-amber-text)' }}>
+                    <Hand size={13} /> Xin phát biểu ({raisedHands.length}):
+                  </span>
+                  {raisedHands.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className="ops-btn ops-btn--xs ops-btn--amber"
+                      title={`Cho ${p.name || p.id} phát biểu (bật mic + Giảng viên)`}
+                      onClick={() => void actions.participant('giveFloor', [p.id], true)}
+                    >
+                      <Hand size={10} /> {p.name || p.id} · Cho phát biểu
+                    </button>
+                  ))}
+                </div>
               )}
 
+              <SlotStageView
+                conf={conf}
+                detail={detail}
+                parts={parts}
+                compact={workspaceMode === 'list'}
+                expanded={workspaceMode === 'stage'}
+                touchMode={touchMode}
+                touchPick={touchPick}
+                onTouchPick={setTouchPick}
+                onPlace={handleStagePlace}
+                onClear={handleStageClear}
+                onSwap={handleStageSwap}
+                onClearAll={handleStageClearAll}
+                onMosaic={handleStageMosaic}
+                say={say}
+              />
+
+              {workspaceMode !== 'stage' && (
               <section className="ops-panel" style={styles.workbench}>
                 <div className="ops-workbench-tabs">
                   <button
@@ -502,24 +636,16 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
                       confs={confs}
                       parts={parts}
                       callingTargets={activeCallingTargets}
-                      cells={detail?.layout?.cells || []}
+                      cells={effectiveCells}
+                      totalSlots={totalSlots}
                       selParts={selParts}
                       setSelParts={setSelParts}
                       touchMode={touchMode}
                       touchPick={touchPick}
                       onTouchPick={setTouchPick}
-                      onAction={(a, ids, on) => {
-                        if (a === 'call') {
-                          markCalling(
-                            ids.map((id) => {
-                              const found = parts.find((p) => p.id === id);
-                              return { id, name: found?.name || id, protocol: found?.protocol || 'SIP' };
-                            })
-                          );
-                        }
-                        void actions.participant(a, ids, on);
-                      }}
-                      onMove={(to, ids) => void actions.move(to, ids)}
+                      onQuickPlace={handleQuickPlace}
+                      onAction={handlePartAction}
+                      onMove={handlePartMove}
                       searchInputRef={searchInputRef}
                     />
                   ) : (
@@ -527,6 +653,7 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
                   )}
                 </div>
               </section>
+              )}
             </>
           )}
         </div>
@@ -535,8 +662,12 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
           <>
             <div
               className="cockpit-resizer"
-              onMouseDown={onResizeRightStart}
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Điều chỉnh độ rộng thanh bên phải"
+              onPointerDown={onResizeRightStart}
               onDoubleClick={onResetRightWidth}
+              style={{ touchAction: 'none' }}
               title="Kéo để thay đổi độ rộng · Nhấp đúp để khôi phục mặc định"
             />
             <RightStudioRail
@@ -572,11 +703,11 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
             directory={directory}
             onInvite={async (nums) => {
               markCalling(nums.map((id) => ({ id })));
-              await actions.invite(nums);
+              return actions.invite(nums);
             }}
             onDial={async (addr, proto) => {
               markCalling([{ id: addr, name: addr, protocol: proto }]);
-              await actions.dial(addr, proto);
+              return actions.dial(addr, proto);
             }}
             onClose={() => setInviteOpen(false)}
           />

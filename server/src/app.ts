@@ -41,7 +41,21 @@ export async function createApp(config: ServerConfig, { logger = console }: { lo
   const authService = createAuthService({ userStore, authEnabled: config.auth?.enabled !== false });
   const auditLogger = await createAuditLogger(dataDir);
 
-  const sse = createSseHub({ onWatchChange: () => hub.refreshWatched().catch(() => {}) });
+  let lastWatched = new Set<string>();
+  const sse = createSseHub({
+    onWatchChange: () => {
+      const cur = sse.watched();
+      let hasNew = false;
+      for (const k of cur) {
+        if (!lastWatched.has(k)) {
+          hasNew = true;
+          break;
+        }
+      }
+      lastWatched = cur;
+      if (hasNew) hub.refreshWatched().catch(() => {});
+    },
+  });
   const auditService = createAuditService({
     auditLogger,
     store,
@@ -118,7 +132,7 @@ export async function createApp(config: ServerConfig, { logger = console }: { lo
       }
 
       if (url.pathname === '/api/events') {
-        return sse.connect(areq, res, Object.fromEntries(url.searchParams), authUser?.perms || []);
+        return sse.connect(areq, res, Object.fromEntries(url.searchParams), authUser?.perms || [], authUser?.id ?? null);
       }
       if (await router.handle(areq, res)) return;
       if (serveStatic && (await serveStatic(areq, res))) return;

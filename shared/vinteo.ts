@@ -22,9 +22,10 @@ export interface BrandingConfig {
 }
 
 export interface McuStatus {
-  ok?: boolean;
-  version?: string;
-  error?: string;
+  ok?: boolean | null;
+  version?: string | null;
+  error?: string | null;
+  at?: string | null;
   ts?: number;
 }
 
@@ -36,6 +37,7 @@ export interface McuInfo {
   kind?: string;
   capabilities?: Record<string, boolean>;
   status?: McuStatus;
+  monitor?: { displayName: string };
 }
 
 export interface ConferenceSummary {
@@ -44,10 +46,15 @@ export interface ConferenceSummary {
   name?: string;
   active?: boolean;
   recording?: boolean;
+  webcast?: boolean;
+  presentation?: boolean;
   lecturerMode?: boolean;
+  layout?: string | null;
   onlineCount?: number;
   totalCount?: number;
-  pin?: string;
+  participantsOnline?: number;
+  participantsTotal?: number;
+  pin?: string | null;
 }
 
 export interface ParticipantMedia {
@@ -58,8 +65,8 @@ export interface ParticipantMedia {
 }
 
 export interface ParticipantStats {
-  videoRx?: string;
-  videoTx?: string;
+  videoRx?: string | null;
+  videoTx?: string | null;
   rxResolution?: string | null;
   txResolution?: string | null;
   rxFPS?: number | null;
@@ -69,45 +76,57 @@ export interface ParticipantStats {
   rxLossPct?: number | null;
   txLossPct?: number | null;
   durationSec?: number | null;
-  fps?: number;
+  jitterBuffer?: unknown;
+  fps?: number | null;
   bitrate?: number;
   loss?: number;
-  content?: { resolution?: string; bitrate?: number };
+  content?: { resolution?: string | null; bitrate?: number | null; fps?: number | null; codec?: string | null } | null;
 }
 
 export interface ParticipantInfo {
   id: string;
   name?: string;
   online?: boolean;
-  protocol?: string;
+  protocol?: string | null;
   duration?: number | null;
   speaking?: boolean;
   isLecturer?: boolean;
+  isModerator?: boolean;
+  isAnonymous?: boolean;
+  spectator?: boolean;
+  clientType?: string | null;
   presenting?: boolean;
   requestingFloor?: boolean;
+  screenshots?: string[];
   media?: ParticipantMedia;
-  stats?: ParticipantStats;
+  stats?: ParticipantStats | null;
 }
 
 export interface ConferenceLayout {
   mosaic?: string | null;
   cells?: Array<string | null>;
   positions?: Array<string | null>;
+  onScreen?: Array<string | null> | null;
 }
 
 export interface ConferenceDetail {
   id?: string;
   conference?: ConferenceSummary;
-  layout?: ConferenceLayout;
+  layout?: ConferenceLayout | null;
   participants?: ParticipantInfo[];
 }
 
 export interface DirectoryEntry {
   number: string;
   name?: string;
-  protocol?: string;
+  protocol?: string | null;
   online?: boolean;
   org?: string;
+  email?: string | null;
+  source?: string | null;
+  ldapInfo?: string | null;
+  groups?: unknown[];
+  status?: string | number | null;
 }
 
 export interface AddressGroup {

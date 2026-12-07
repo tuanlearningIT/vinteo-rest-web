@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 export interface SseClient {
   id: string;
+  userId: string | null;
   res: ServerResponse;
   watch: string | null;
   perms: Set<string>;
@@ -39,7 +40,13 @@ export function createSseHub({ onWatchChange = () => {}, pingMs = 25_000 }: { on
     watched(): Set<string> {
       return new Set([...clients.values()].map((c) => c.watch).filter((w): w is string => !!w));
     },
-    connect(req: IncomingMessage, res: ServerResponse, query: Record<string, string>, perms: readonly string[] = []): string {
+    connect(
+      req: IncomingMessage,
+      res: ServerResponse,
+      query: Record<string, string>,
+      perms: readonly string[] = [],
+      userId: string | null = null
+    ): string {
       const id = randomUUID();
       const permSet = new Set(perms);
       const hasPerm = (p: string) => permSet.has(p);
@@ -50,9 +57,9 @@ export function createSseHub({ onWatchChange = () => {}, pingMs = 25_000 }: { on
         'X-Accel-Buffering': 'no',
         'X-Content-Type-Options': 'nosniff',
       });
-      const canConsole = permSet.size === 0 || hasPerm('console');
+      const canConsole = hasPerm('console');
       const watch = canConsole && query.watch && /^[^:]+:[^:]+$/.test(query.watch) ? query.watch : null;
-      const client: SseClient = { id, res, watch, perms: permSet, hasPerm };
+      const client: SseClient = { id, userId, res, watch, perms: permSet, hasPerm };
       clients.set(id, client);
       res.on('close', () => removeClient(id));
       res.on('error', () => removeClient(id));
@@ -62,9 +69,18 @@ export function createSseHub({ onWatchChange = () => {}, pingMs = 25_000 }: { on
       return id;
     },
     send(event: string, data: unknown, filter?: (c: SseClient) => boolean): void {
+      const recipients = filter ? [...clients.values()].filter(filter) : [...clients.values()];
+      if (recipients.length === 0) return;
       const frame = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+      for (const c of recipients) safeWrite(c, frame);
+    },
+    closeForUser(userId: string | null | undefined): void {
+      if (!userId) return;
       for (const c of [...clients.values()]) {
-        if (!filter || filter(c)) safeWrite(c, frame);
+        if (c.userId === userId) {
+          removeClient(c.id);
+          try { c.res.end(); } catch { /* ignore */ }
+        }
       }
     },
     close(): void {

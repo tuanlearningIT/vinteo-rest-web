@@ -5,8 +5,8 @@ import type { DirectoryEntry } from '@/types/vinteo';
 export interface InviteDialogProps {
   roomLabel: string;
   directory: DirectoryEntry[];
-  onInvite: (numbers: string[]) => Promise<void>;
-  onDial: (address: string, protocol: 'SIP' | 'H323') => Promise<void>;
+  onInvite: (numbers: string[]) => Promise<boolean | void>;
+  onDial: (address: string, protocol: 'SIP' | 'H323') => Promise<boolean | void>;
   onClose: () => void;
 }
 
@@ -35,14 +35,18 @@ export const InviteDialog: FC<InviteDialogProps> = ({ roomLabel, directory, onIn
     e.preventDefault();
     if (invTab === 'mcu') {
       if (!invPicked.length) return;
-      await onInvite(invPicked);
-      setInvPicked([]);
-      onClose();
+      const ok = await onInvite(invPicked);
+      if (ok !== false) {
+        setInvPicked([]);
+        onClose();
+      }
     } else {
       if (!directAddr.trim()) return;
-      await onDial(directAddr.trim(), directProto);
-      setDirectAddr('');
-      onClose();
+      const ok = await onDial(directAddr.trim(), directProto);
+      if (ok !== false) {
+        setDirectAddr('');
+        onClose();
+      }
     }
   };
 

@@ -96,13 +96,17 @@ export class VinteoClient {
       }
     }
 
+    const usedToken = this._access?.token ?? null;
     const headers = { Accept: 'application/json', ...(await this._authHeaders()) };
+    const sentToken = this._access?.token ?? usedToken;
     const res = await this._send(method, url, headers, body, path);
 
     if (res.status === 401 && !this.apiKey && !_retried) {
       this.log('debug', 'vinteo: 401, re-authenticating', { path });
-      this._access = null;
-      await this._ensureAuth({ forceRefresh: true });
+      if (!sentToken || this._access?.token === sentToken) {
+        this._access = null;
+        await this._ensureAuth({ forceRefresh: true });
+      }
       return this.request(method, path, { body, query }, true);
     }
 
@@ -118,19 +122,24 @@ export class VinteoClient {
     }
 
     const totalHeader = res.headers['x-total-count'];
+    const parsedTotal = totalHeader != null && String(totalHeader).trim() !== '' ? Number(totalHeader) : NaN;
     return {
       data: json && typeof json === 'object' && 'status' in json ? json.data : json,
-      total: totalHeader != null ? Number(totalHeader) : undefined,
+      total: Number.isFinite(parsedTotal) ? parsedTotal : undefined,
       httpStatus: res.status,
     };
   }
 
   async binary(path: string, _retried = false): Promise<{ contentType: string; buffer: Buffer }> {
+    const usedToken = this._access?.token ?? null;
     const headers = { Accept: 'image/*,*/*', ...(await this._authHeaders()) };
+    const sentToken = this._access?.token ?? usedToken;
     const res = await this._send('GET', new URL(this.baseUrl + path), headers, undefined, path, { asBinary: true });
     if (res.status === 401 && !this.apiKey && !_retried) {
-      this._access = null;
-      await this._ensureAuth({ forceRefresh: true });
+      if (!sentToken || this._access?.token === sentToken) {
+        this._access = null;
+        await this._ensureAuth({ forceRefresh: true });
+      }
       return this.binary(path, true);
     }
     if (res.status < 200 || res.status >= 300) {

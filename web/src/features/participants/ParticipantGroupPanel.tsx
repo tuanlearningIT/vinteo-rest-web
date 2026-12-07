@@ -14,6 +14,7 @@ import {
 import { createPortal } from 'react-dom';
 import {
   ArrowRightLeft,
+  AudioLines,
   ChevronDown,
   Hand,
   LayoutGrid,
@@ -24,6 +25,7 @@ import {
   MonitorOff,
   Phone,
   PhoneOff,
+  Pin,
   RefreshCw,
   Search,
   Star,
@@ -41,6 +43,7 @@ import { Z_INDEX } from '@/styles/zIndex';
 import type { ConferenceSummary, DragPayload, ParticipantInfo } from '@/types/vinteo';
 import { setDrag } from '@/utils/dnd';
 import { formatDuration } from '@/utils/formatters';
+import { useSharedSecondClock } from '@/hooks/useSharedSecondClock';
 
 const VIRTUAL_THRESHOLD = 50;
 const VIRTUAL_ROW_HEIGHT = 31;
@@ -58,6 +61,53 @@ const lossColor = (v?: number | null): string => {
   return 'var(--badge-red-text)';
 };
 
+const durationAnchors = new Map<string, { baseSec: number; anchorAt: number }>();
+const MAX_DURATION_ANCHORS = 500;
+
+const ParticipantDurationCell: FC<{
+  anchorKey: string;
+  online: boolean;
+  durationSec?: number | null;
+}> = memo(({ anchorKey, online, durationSec }) => {
+  const active = online && durationSec != null && Number.isFinite(durationSec) && durationSec >= 0;
+  const nowSec = useSharedSecondClock(!active);
+
+  useEffect(() => {
+    if (!active) {
+      durationAnchors.delete(anchorKey);
+      return;
+    }
+    const baseSec = Math.floor(durationSec);
+    const prev = durationAnchors.get(anchorKey);
+    if (!prev || prev.baseSec !== baseSec) {
+      if (durationAnchors.size >= MAX_DURATION_ANCHORS) {
+        const firstKey = durationAnchors.keys().next().value;
+        if (firstKey !== undefined) durationAnchors.delete(firstKey);
+      }
+      durationAnchors.set(anchorKey, { baseSec, anchorAt: Math.floor(Date.now() / 1000) });
+    }
+  }, [anchorKey, active, durationSec]);
+
+  if (!active) {
+    return (
+      <td className="ops-mono ops-tabular" style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+        —
+      </td>
+    );
+  }
+
+  const baseSec = Math.floor(durationSec);
+  const anchor = durationAnchors.get(anchorKey);
+  const elapsed = anchor && anchor.baseSec === baseSec ? Math.max(0, nowSec - anchor.anchorAt) : 0;
+  const displaySec = baseSec + elapsed;
+
+  return (
+    <td className="ops-mono ops-tabular" style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+      {formatDuration(displaySec)}
+    </td>
+  );
+});
+
 export interface CallingTargetInfo {
   id: string;
   name: string;
@@ -70,11 +120,13 @@ export interface ParticipantGroupPanelProps {
   parts: ParticipantInfo[];
   callingTargets?: CallingTargetInfo[];
   cells?: Array<string | null>;
+  totalSlots?: number;
   selParts: string[];
   setSelParts: Dispatch<SetStateAction<string[]>>;
   touchMode?: boolean;
   touchPick?: DragPayload | null;
   onTouchPick?: (payload: DragPayload | null) => void;
+  onQuickPlace?: (idx: number, pid: string, label?: string) => void;
   onAction?: (action: string, ids: string[], on?: boolean) => void;
   onMove?: (toConf: string, ids: string[]) => void;
   searchInputRef?: RefObject<HTMLInputElement | null>;
@@ -86,22 +138,28 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
   parts,
   callingTargets = [],
   cells = [],
+  totalSlots = 0,
   selParts,
   setSelParts,
   touchMode = false,
   touchPick = null,
   onTouchPick,
+  onQuickPlace,
   onAction,
   onMove,
   searchInputRef,
 }) => {
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<'all' | 'connected' | 'disconnected' | 'muted' | 'selected'>('all');
+  const [filter, setFilter] = useState<
+    'all' | 'connected' | 'onstage' | 'speaking' | 'unmuted' | 'weak' | 'muted' | 'disconnected' | 'selected'
+  >('all');
   const [selectMenuOpen, setSelectMenuOpen] = useState(false);
   const [selectMenuPos, setSelectMenuPos] = useState<{ left: number; top?: number; bottom?: number }>({ left: 0, top: 0 });
-  const [targetConf, setTargetConf] = useState('');
+  const [pinMenu, setPinMenu] = useState<{ confId: string; pid: string; label: string; left: number; top: number } | null>(null);
+  const [targetConf, setTargetConf] = useState<{ confId: string; targetId: string } | null>(null);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [touchSheetPartId, setTouchSheetPartId] = useState<string | null>(null);
+  const lastClickedIdRef = useRef<string | null>(null);
   const touchSheetPart = useMemo(
     () => (touchSheetPartId ? parts.find((p) => p.id === touchSheetPartId) ?? null : null),
     [parts, touchSheetPartId]
@@ -206,28 +264,73 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
     return callingTargets.filter((t) => !existingIds.has(String(t.id)));
   }, [callingTargets, parts]);
 
+  const selSet = useMemo(() => new Set(selParts), [selParts]);
+  const cellIdxMap = useMemo(() => {
+    const m = new Map<string, number>();
+    cells.forEach((cid, i) => {
+      if (cid && !m.has(cid)) m.set(cid, i);
+    });
+    return m;
+  }, [cells]);
+
   const stats = useMemo(() => {
-    const connected = parts.filter((p) => p.online).length;
-    const disconnected = parts.length - connected;
-    const muted = parts.filter((p) => p.online && !p.media?.mic).length;
-    const unmuted = parts.filter((p) => p.online && p.media?.mic).length;
-    return { all: parts.length, connected, disconnected, muted, unmuted };
-  }, [parts]);
+    let connected = 0;
+    let muted = 0;
+    let unmuted = 0;
+    let speaking = 0;
+    let weak = 0;
+    let onstage = 0;
+    for (const p of parts) {
+      if (p.online) {
+        connected++;
+        if (p.media?.mic) unmuted++;
+        else muted++;
+        if (p.speaking) speaking++;
+        const st = p.stats;
+        if (st && ((st.rxLossPct ?? 0) >= 1 || (st.txLossPct ?? 0) >= 1)) weak++;
+        if (cellIdxMap.has(p.id)) onstage++;
+      }
+    }
+    return { all: parts.length, connected, disconnected: parts.length - connected, muted, unmuted, speaking, weak, onstage };
+  }, [parts, cellIdxMap]);
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return parts.filter((p) => {
+    const filtered = parts.filter((p) => {
       if (effectiveFilter === 'connected' && !p.online) return false;
       if (effectiveFilter === 'disconnected' && p.online) return false;
       if (effectiveFilter === 'muted' && !(p.online && !p.media?.mic)) return false;
-      if (effectiveFilter === 'selected' && !selParts.includes(p.id)) return false;
+      if (effectiveFilter === 'unmuted' && !(p.online && p.media?.mic)) return false;
+      if (effectiveFilter === 'speaking' && !(p.online && p.speaking)) return false;
+      if (effectiveFilter === 'onstage' && !(p.online && cellIdxMap.has(p.id))) return false;
+      if (effectiveFilter === 'weak') {
+        const st = p.stats;
+        const isWeak = p.online && st && ((st.rxLossPct ?? 0) >= 1 || (st.txLossPct ?? 0) >= 1);
+        if (!isWeak) return false;
+      }
+      if (effectiveFilter === 'selected' && !selSet.has(p.id)) return false;
       if (!q) return true;
       return `${p.name || ''} ${p.id || ''} ${p.protocol || ''}`.toLowerCase().includes(q);
     });
-  }, [parts, effectiveFilter, search, selParts]);
+    // Smart Priority Sort: Raised Hand -> Lecturer -> Speaking -> On-Stage (#1..#N) -> Online -> Disconnected
+    return filtered.sort((a, b) => {
+      const rank = (p: ParticipantInfo) => {
+        if (!p.online) return 1000;
+        if (p.requestingFloor) return 0;
+        if (p.isLecturer) return 1;
+        if (p.speaking) return 2;
+        const idx = cellIdxMap.get(p.id);
+        if (idx !== undefined) return 10 + idx;
+        return 500;
+      };
+      const diff = rank(a) - rank(b);
+      if (diff !== 0) return diff;
+      return (a.name || a.id).localeCompare(b.name || b.id, 'vi');
+    });
+  }, [parts, effectiveFilter, search, selSet, cellIdxMap]);
 
-  const selSet = useMemo(() => new Set(selParts), [selParts]);
   const visibleIds = useMemo(() => visible.map((p) => p.id), [visible]);
+  const visibleIdSet = useMemo(() => new Set(visibleIds), [visibleIds]);
   const allChecked = visibleIds.length > 0 && visibleIds.every((id) => selSet.has(id));
   const someChecked = visibleIds.some((id) => selSet.has(id));
 
@@ -235,18 +338,59 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
     if (headCheckRef.current) headCheckRef.current.indeterminate = someChecked && !allChecked;
   }, [someChecked, allChecked]);
 
+  const currentConfId = String(conf?.id ?? '');
+  const activePinMenu = pinMenu && pinMenu.confId === currentConfId ? pinMenu : null;
+
+  useEffect(() => {
+    lastClickedIdRef.current = null;
+  }, [conf?.id]);
+
+  useEffect(() => {
+    if (!activePinMenu) return;
+    const close = () => setPinMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    window.addEventListener('mousedown', close);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', close);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [activePinMenu]);
+
   const toggleAll = () => {
-    if (allChecked) setSelParts((cur) => cur.filter((id) => !visibleIds.includes(id)));
+    if (allChecked) setSelParts((cur) => cur.filter((id) => !visibleIdSet.has(id)));
     else setSelParts((cur) => [...new Set([...cur, ...visibleIds])]);
   };
 
-  const toggleOne = (id: string) => {
+  const toggleOne = (id: string, shiftKey = false) => {
+    if (shiftKey && lastClickedIdRef.current && lastClickedIdRef.current !== id) {
+      const a = visibleIds.indexOf(lastClickedIdRef.current);
+      const b = visibleIds.indexOf(id);
+      if (a >= 0 && b >= 0) {
+        const [lo, hi] = a < b ? [a, b] : [b, a];
+        const range = visibleIds.slice(lo, hi + 1);
+        setSelParts((cur) => [...new Set([...cur, ...range])]);
+        lastClickedIdRef.current = id;
+        return;
+      }
+    }
+    lastClickedIdRef.current = id;
     setSelParts((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
   };
 
   const hasSel = selParts.length > 0;
   const disconnectedIds = useMemo(() => parts.filter((p) => !p.online).map((p) => p.id), [parts]);
   const otherConfs = useMemo(() => confs.filter((c) => String(c.id) !== String(conf?.id)), [confs, conf?.id]);
+  const activeTargetConf =
+    targetConf && targetConf.confId === currentConfId && otherConfs.some((o) => String(o.id) === targetConf.targetId)
+      ? targetConf.targetId
+      : '';
 
   const batchAct = (action: string, on: boolean) => {
     if (!hasSel) return;
@@ -264,7 +408,7 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
     else if (mode === 'disconnected') setSelParts(parts.filter((p) => !p.online).map((p) => p.id));
     else if (mode === 'muted') setSelParts(parts.filter((p) => p.online && !p.media?.mic).map((p) => p.id));
     else if (mode === 'unmuted') setSelParts(parts.filter((p) => p.online && p.media?.mic).map((p) => p.id));
-    else if (mode === 'invert') setSelParts(parts.filter((p) => !selParts.includes(p.id)).map((p) => p.id));
+    else if (mode === 'invert') setSelParts(parts.filter((p) => !selSet.has(p.id)).map((p) => p.id));
     else if (mode === 'clear') setSelParts([]);
   };
 
@@ -286,10 +430,11 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
     setSelectMenuOpen(true);
   };
 
-  // Virtualization window for >50 rows (density-aware for Touch Mode)
+  // Virtualization window for >50 rows (density-aware for Touch Mode, preserves zebra-stripe parity)
   const rowHeight = touchMode ? 46 : VIRTUAL_ROW_HEIGHT;
   const isVirtualized = visible.length > VIRTUAL_THRESHOLD;
-  const startIdx = isVirtualized ? Math.max(0, Math.floor(scrollTop / rowHeight) - VIRTUAL_OVERSCAN) : 0;
+  const rawStart = isVirtualized ? Math.max(0, Math.floor(scrollTop / rowHeight) - VIRTUAL_OVERSCAN) : 0;
+  const startIdx = isVirtualized && rawStart > 0 && rawStart % 2 === 1 ? rawStart - 1 : rawStart;
   const endIdx = isVirtualized
     ? Math.min(visible.length, Math.ceil((scrollTop + viewportH) / rowHeight) + VIRTUAL_OVERSCAN)
     : visible.length;
@@ -416,11 +561,23 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
           )}
         </div>
 
-        <div className="ops-segmented" style={{ marginLeft: 'auto' }}>
+        <div className="ops-segmented" style={{ marginLeft: 'auto', flexWrap: 'wrap' }}>
           <button type="button" className={`ops-segmented__btn${effectiveFilter === 'all' ? ' ops-segmented__btn--active' : ''}`} onClick={() => setFilter('all')}>Tất cả {stats.all}</button>
           <button type="button" className={`ops-segmented__btn${effectiveFilter === 'connected' ? ' ops-segmented__btn--active' : ''}`} onClick={() => setFilter('connected')}>Kết nối {stats.connected}</button>
-          <button type="button" className={`ops-segmented__btn${effectiveFilter === 'disconnected' ? ' ops-segmented__btn--active' : ''}`} onClick={() => setFilter('disconnected')}>Ngắt {stats.disconnected}</button>
+          {stats.onstage > 0 && (
+            <button type="button" className={`ops-segmented__btn${effectiveFilter === 'onstage' ? ' ops-segmented__btn--active' : ''}`} onClick={() => setFilter('onstage')}>Sân khấu {stats.onstage}</button>
+          )}
+          {stats.speaking > 0 && (
+            <button type="button" className={`ops-segmented__btn${effectiveFilter === 'speaking' ? ' ops-segmented__btn--active' : ''}`} onClick={() => setFilter('speaking')}>Đang nói {stats.speaking}</button>
+          )}
+          {stats.unmuted > 0 && (
+            <button type="button" className={`ops-segmented__btn${effectiveFilter === 'unmuted' ? ' ops-segmented__btn--active' : ''}`} onClick={() => setFilter('unmuted')}>Bật mic {stats.unmuted}</button>
+          )}
+          {stats.weak > 0 && (
+            <button type="button" className={`ops-segmented__btn${effectiveFilter === 'weak' ? ' ops-segmented__btn--active' : ''}`} style={{ color: 'var(--badge-amber-text)' }} onClick={() => setFilter('weak')}>Mạng yếu {stats.weak}</button>
+          )}
           <button type="button" className={`ops-segmented__btn${effectiveFilter === 'muted' ? ' ops-segmented__btn--active' : ''}`} onClick={() => setFilter('muted')}>Tắt mic {stats.muted}</button>
+          <button type="button" className={`ops-segmented__btn${effectiveFilter === 'disconnected' ? ' ops-segmented__btn--active' : ''}`} onClick={() => setFilter('disconnected')}>Ngắt {stats.disconnected}</button>
           {hasSel && (
             <button type="button" className={`ops-segmented__btn${effectiveFilter === 'selected' ? ' ops-segmented__btn--active' : ''}`} onClick={() => setFilter('selected')}>Đã chọn {selParts.length}</button>
           )}
@@ -433,7 +590,12 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
             <ArrowRightLeft size={13} color="var(--text-accent)" />
             Điều chuyển nhóm sang phòng khác:
           </span>
-          <select className="ops-select ops-select--sm" style={{ minWidth: 210 }} value={targetConf} onChange={(e) => setTargetConf(e.target.value)}>
+          <select
+            className="ops-select ops-select--sm"
+            style={{ minWidth: 210 }}
+            value={activeTargetConf}
+            onChange={(e) => setTargetConf(e.target.value ? { confId: currentConfId, targetId: e.target.value } : null)}
+          >
             <option value="">-- Chọn phòng hội nghị đích --</option>
             {otherConfs.map((o) => (
               <option key={o.id} value={o.id}>
@@ -444,10 +606,10 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
           <button
             type="button"
             className="ops-btn ops-btn--sm ops-btn--primary"
-            disabled={!targetConf}
+            disabled={!activeTargetConf}
             onClick={() => {
-              onMove?.(targetConf, selParts);
-              setTargetConf('');
+              onMove?.(activeTargetConf, selParts);
+              setTargetConf(null);
             }}
           >
             Chuyển ({selParts.length})
@@ -495,10 +657,10 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
                   </tr>
                 )}
                 {sliced.map((p) => {
-                  const isSel = selParts.includes(p.id);
+                  const isSel = selSet.has(p.id);
                   const m = p.media || {};
                   const st = p.stats;
-                  const cellIdx = cells.findIndex((cid) => cid === p.id);
+                  const cellIdx = cellIdxMap.get(p.id) ?? -1;
                   const rxRes = st?.rxResolution || st?.videoRx || null;
                   const txRes = st?.txResolution || st?.videoTx || null;
                   const resText = rxRes || txRes ? `${rxRes || '–'} / ${txRes || '–'}` : '—';
@@ -523,8 +685,7 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
                   const dur = st?.durationSec ?? p.duration;
 
                   const rowCls = [
-                    isSel ? 'rmx-row--selected' : '',
-                    p.speaking ? 'rmx-row--speaking' : '',
+                    isSel ? 'rmx-row--selected' : p.speaking ? 'rmx-row--speaking' : '',
                     !p.online ? 'rmx-row--disconnected' : '',
                   ]
                     .filter(Boolean)
@@ -607,11 +768,25 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
                       }}
                     >
                       <td style={{ textAlign: 'center' }}>
-                        <input type="checkbox" checked={isSel} onChange={() => toggleOne(p.id)} />
+                        <input
+                          type="checkbox"
+                          checked={isSel}
+                          onChange={() => {}}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleOne(p.id, e.shiftKey);
+                          }}
+                          title="Chọn (giữ Shift + click để chọn dải)"
+                        />
                       </td>
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
                           <span style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name || p.id}</span>
+                          {p.speaking && (
+                            <span title="Đang nói" style={{ display: 'inline-flex', color: 'var(--badge-emerald-text)', flexShrink: 0 }}>
+                              <AudioLines size={12} />
+                            </span>
+                          )}
                           {p.isLecturer && <span className="ops-badge ops-badge--amber">Giảng viên</span>}
                           {p.presenting && <span className="ops-badge ops-badge--sky">Trình chiếu</span>}
                           {p.requestingFloor && (
@@ -641,16 +816,34 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
                         )}
                       </td>
                       <td className="ops-mono" style={{ color: 'var(--text-muted)', textTransform: 'uppercase', whiteSpace: 'nowrap' }}>{p.protocol || '—'}</td>
-                      <td className="ops-mono" style={{ color: 'var(--text-secondary)', maxWidth: 130, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.id}</td>
+                      <td className="ops-mono" style={{ color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{p.id}</td>
                       <td className="ops-mono ops-tabular" style={{ fontSize: 10.5, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{p.online ? resText : '—'}</td>
                       <td className="ops-mono ops-tabular" style={{ fontSize: 10.5, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{p.online ? fpsText : '—'}</td>
                       <td className="ops-mono ops-tabular" style={{ fontSize: 10.5, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{p.online ? brText : '—'}</td>
                       <td className="ops-mono ops-tabular" style={{ fontSize: 10.5, fontWeight: maxLoss != null && maxLoss >= 1 ? 700 : 500, color: p.online ? lossColor(maxLoss) : 'var(--text-muted)', whiteSpace: 'nowrap' }}>
                         {p.online ? lossText : '—'}
                       </td>
-                      <td className="ops-mono ops-tabular" style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{p.online ? formatDuration(dur) : '—'}</td>
+                      <ParticipantDurationCell anchorKey={`${conf?.id ?? ''}:${p.id}`} online={!!p.online} durationSec={dur} />
                       <td style={{ textAlign: 'center' }}>
-                        {cellIdx >= 0 ? <span className="ops-badge ops-badge--sky">#{cellIdx + 1}</span> : <span style={{ color: 'var(--text-dim)' }}>—</span>}
+                        {p.online && totalSlots > 0 && onQuickPlace ? (
+                          <button
+                            type="button"
+                            className={cellIdx >= 0 ? 'ops-badge ops-badge--sky' : 'ops-btn ops-btn--xs ops-btn--ghost'}
+                            style={{ cursor: 'pointer', padding: cellIdx >= 0 ? '1px 5px' : '0 4px', height: 20, fontSize: 10 }}
+                            title="Ghim nhanh vào ô trên sân khấu"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              setPinMenu({ confId: currentConfId, pid: p.id, label: p.name || p.id, left: Math.max(8, rect.left - 90), top: rect.bottom + 4 });
+                            }}
+                          >
+                            {cellIdx >= 0 ? `#${cellIdx + 1}` : <Pin size={10} />}
+                          </button>
+                        ) : cellIdx >= 0 ? (
+                          <span className="ops-badge ops-badge--sky">#{cellIdx + 1}</span>
+                        ) : (
+                          <span style={{ color: 'var(--text-dim)' }}>—</span>
+                        )}
                       </td>
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
@@ -865,6 +1058,47 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
           </div>
         </div>
       )}
+
+      {activePinMenu &&
+        totalSlots > 0 &&
+        createPortal(
+          <div
+            className="ops-panel"
+            style={{
+              position: 'fixed',
+              left: Math.min(activePinMenu.left, window.innerWidth - 210),
+              top: Math.min(activePinMenu.top, window.innerHeight - 230),
+              width: 200,
+              maxHeight: 220,
+              overflowY: 'auto',
+              padding: 8,
+              zIndex: Z_INDEX.popover,
+              boxShadow: 'var(--shadow-popover)',
+            }}
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 6, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              Ghim {activePinMenu.label} vào ô:
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
+              {Array.from({ length: totalSlots }, (_, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  className={`ops-btn ops-btn--xs${idx === 0 ? ' ops-btn--sky-soft' : ''}`}
+                  style={{ justifyContent: 'center', fontWeight: 700 }}
+                  onClick={() => {
+                    onQuickPlace?.(idx, activePinMenu.pid, activePinMenu.label);
+                    setPinMenu(null);
+                  }}
+                >
+                  #{idx + 1}
+                </button>
+              ))}
+            </div>
+          </div>,
+          document.body
+        )}
 
       {confirmDisconnect && (
         <ConfirmDialog

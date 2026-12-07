@@ -399,11 +399,45 @@ export function OpsBackendProvider({ children }: { children: ReactNode }) {
     [canConsole, selectedMcu]
   );
 
-  // Live SSE Subscription (only for console-permitted roles; uses selectedMcuRef to avoid reconnect storms)
+  // Live SSE Subscription (only for console-permitted roles; resyncs on reconnect & detects expired sessions)
   useEffect(() => {
     if (!canConsole) return;
-    return openEvents(watchKey, {
-      online: (ok) => setOnline(ok),
+    let wasDisconnected = false;
+    let authCheckTimer: ReturnType<typeof setTimeout> | null = null;
+    const clearAuthCheck = () => {
+      if (authCheckTimer) {
+        clearTimeout(authCheckTimer);
+        authCheckTimer = null;
+      }
+    };
+    const stop = openEvents(watchKey, {
+      online: (ok) => {
+        setOnline(ok);
+        if (ok) {
+          clearAuthCheck();
+          if (wasDisconnected) {
+            wasDisconnected = false;
+            void refreshMcuData(false);
+            if (watchKey) {
+              const [m, c] = watchKey.split(':');
+              if (m && c) void refreshDetail(m, c);
+            }
+          }
+        } else {
+          wasDisconnected = true;
+          if (!authCheckTimer) {
+            authCheckTimer = setTimeout(() => {
+              authCheckTimer = null;
+              void opsApi
+                .authMe()
+                .then((res) => {
+                  if (!res?.authenticated) clearSessionState();
+                })
+                .catch(() => {});
+            }, 3000);
+          }
+        }
+      },
       conferences: (msg) => {
         if (msg?.mcu && Array.isArray(msg.items)) {
           setConfsForMcu(msg.mcu, msg.items);
@@ -435,7 +469,11 @@ export function OpsBackendProvider({ children }: { children: ReactNode }) {
         if (text) say(`[${msg.mcu}] ${text}`, 'error');
       },
     });
-  }, [canConsole, watchKey, say, setConfsForMcu, setDetailForKey, refreshLicenses]);
+    return () => {
+      clearAuthCheck();
+      stop();
+    };
+  }, [canConsole, watchKey, say, setConfsForMcu, setDetailForKey, refreshLicenses, refreshMcuData, refreshDetail, clearSessionState]);
 
   const roomStore = useMemo<OpsRoomStore>(
     () => ({

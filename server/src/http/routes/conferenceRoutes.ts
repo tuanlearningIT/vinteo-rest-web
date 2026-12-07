@@ -100,8 +100,11 @@ export function registerConferenceRoutes(r: ApiRouter, { hub, userOf }: ApiDeps)
           return a.disconnect(c, list);
         case 'call':
           return a.dialOut(c, list);
-        case 'remove':
-          return a.removeParticipants(c, list);
+        case 'remove': {
+          const res = await a.removeParticipants(c, list);
+          if (res?.notFound?.length) hub.dismissParticipants(params.mcu, c, res.notFound);
+          return res;
+        }
         case 'lecturer':
           return a.setLecturer(c, list[0], on);
         case 'giveFloor':
@@ -153,9 +156,38 @@ export function registerConferenceRoutes(r: ApiRouter, { hub, userOf }: ApiDeps)
   });
 
   r.post('/api/mcus/:mcu/conferences/:conf/message', { perm: 'console' }, ({ req, params, body }) => {
-    need(body, 'text');
-    return hub.act(actCtx(req, params, 'conference.message', { text: body.text }), (a) =>
-      a.sendScreenMessage(params.conf, body.text, { participantIds: body.ids })
+    const clear = body?.clear === true;
+    const text = clear ? String(body?.text || ' ') : String(body?.text ?? '').trim();
+    if (!clear && !text) throw new HttpError(400, 'Thiếu trường bắt buộc: text');
+    const style: Record<string, unknown> = {};
+    if (clear) {
+      style.clear = true;
+    } else {
+      if (body.size != null && Number.isFinite(Number(body.size))) {
+        style.size = Math.max(1, Math.min(10, Math.round(Number(body.size))));
+      }
+      if (body.position != null && Number.isFinite(Number(body.position))) {
+        style.position = Math.max(1, Math.min(10, Math.round(Number(body.position))));
+      }
+      if (body.speed != null && Number.isFinite(Number(body.speed))) {
+        style.speed = Math.max(0, Math.min(5, Math.round(Number(body.speed))));
+      }
+      if (body.repeat != null && Number.isFinite(Number(body.repeat))) {
+        style.repeat = Math.max(0, Math.min(10, Math.round(Number(body.repeat))));
+      }
+      if (body.opacity != null && Number.isFinite(Number(body.opacity))) {
+        style.opacity = Math.max(0, Math.min(100, Math.round(Number(body.opacity))));
+      }
+      if (typeof body.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.color)) {
+        style.color = body.color;
+      }
+      if (typeof body.background === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.background)) {
+        style.background = body.background;
+      }
+    }
+    const ids = Array.isArray(body?.ids) && body.ids.length > 0 ? body.ids : undefined;
+    return hub.act(actCtx(req, params, 'conference.message', { text, ...style }), (a) =>
+      a.sendScreenMessage(params.conf, text, { participantIds: ids, ...style })
     );
   });
 
@@ -173,7 +205,7 @@ export function registerConferenceRoutes(r: ApiRouter, { hub, userOf }: ApiDeps)
 
   r.post('/api/mcus/:mcu/conferences/:conf/layout/place', { perm: 'console' }, ({ req, params, body }) => {
     const cell = Number(body?.cell);
-    if (!Number.isInteger(cell) || cell < 0) throw new HttpError(400, 'Số ô không hợp lệ');
+    if (!Number.isInteger(cell) || cell < 0 || cell >= 150) throw new HttpError(400, 'Số ô không hợp lệ');
     const src = body?.source || {};
     let source: any;
     if (src.kind === 'participant') {
@@ -199,14 +231,18 @@ export function registerConferenceRoutes(r: ApiRouter, { hub, userOf }: ApiDeps)
 
   r.post('/api/mcus/:mcu/conferences/:conf/layout/clear', { perm: 'console' }, ({ req, params, body }) => {
     const cell = Number(body?.cell);
-    if (!Number.isInteger(cell) || cell < 0) throw new HttpError(400, 'Số ô không hợp lệ');
+    if (!Number.isInteger(cell) || cell < 0 || cell >= 150) throw new HttpError(400, 'Số ô không hợp lệ');
     return hub.act(actCtx(req, params, 'layout.clear', { cell }), (a) => a.clearCell(params.conf, cell));
   });
+
+  r.post('/api/mcus/:mcu/conferences/:conf/layout/clear-all', { perm: 'console' }, ({ req, params }) =>
+    hub.act(actCtx(req, params, 'layout.clearAll'), (a) => a.clearAllCells(params.conf))
+  );
 
   r.post('/api/mcus/:mcu/conferences/:conf/layout/swap', { perm: 'console' }, ({ req, params, body }) => {
     const x = Number(body?.a);
     const y = Number(body?.b);
-    if (![x, y].every((v) => Number.isInteger(v) && v >= 0) || x === y) throw new HttpError(400, 'Cặp ô không hợp lệ');
+    if (![x, y].every((v) => Number.isInteger(v) && v >= 0 && v < 150) || x === y) throw new HttpError(400, 'Cặp ô không hợp lệ');
     return hub.act(actCtx(req, params, 'layout.swap', { a: x, b: y }), async (a) => {
       const cur = await a.getLayout(params.conf);
       const cells = [...cur.cells];
@@ -231,6 +267,30 @@ export function registerConferenceRoutes(r: ApiRouter, { hub, userOf }: ApiDeps)
     );
     if (conf.pin) u.searchParams.set('pin', Buffer.from(String(conf.pin)).toString('base64'));
     return { url: u.toString(), conference: params.conf, hasPin: !!conf.pin };
+  });
+
+  r.post('/api/mcus/:mcu/conferences/:conf/monitor/stop', { perm: 'console' }, async ({ req, params }) => {
+    const m = mcuOf(hub, params);
+    const monitorName = (m.cfg.monitor?.displayName || 'Giám sát').trim().toLowerCase();
+    return hub.act(actCtx(req, params, 'monitor.stop'), async (a) => {
+      const { items } = await a.listParticipants(params.conf, { limit: 500 });
+      const targets = items.filter((p: any) => {
+        const proto = String(p.protocol ?? '').toUpperCase();
+        const name = String(p.name ?? '').trim().toLowerCase();
+        const isEphemeral = /^SIP\/[^/]+-0x[0-9a-f]+$/i.test(String(p.id ?? ''));
+        return (proto === 'WS' && name === monitorName) || (!p.online && isEphemeral);
+      });
+      const onlineIds = targets.filter((p: any) => p.online).map((p: any) => String(p.id));
+      const allIds = targets.map((p: any) => String(p.id));
+      if (onlineIds.length) {
+        await a.disconnect(params.conf, onlineIds).catch(() => null);
+      }
+      if (allIds.length) {
+        const res = await a.removeParticipants(params.conf, allIds).catch(() => ({ removed: [], notFound: allIds }));
+        if (res?.notFound?.length) hub.dismissParticipants(params.mcu, params.conf, res.notFound);
+      }
+      return { stopped: allIds };
+    });
   });
 
   r.post('/api/mcus/:mcu/conferences/:conf/purgatory/:pid', { perm: 'console' }, ({ req, params }) =>
