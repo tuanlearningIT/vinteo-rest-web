@@ -27,29 +27,38 @@ const MiniLayoutGlyph: FC<{ m: MosaicDefinition; active: boolean }> = ({ m, acti
       </div>
     );
   }
+  const maxArea = Math.max(...m.cells.map((c) => c.w * c.h));
   return (
-    <svg width="44" height="25" viewBox="0 0 44 25" style={{ display: 'block', flexShrink: 0 }}>
-      <rect
-        x="0.5"
-        y="0.5"
-        width="43"
-        height="24"
-        fill="var(--surface-stage)"
-        stroke={active ? 'var(--accent-primary)' : 'var(--border-default)'}
-        strokeWidth="1"
-      />
+    <svg
+      width="44"
+      height="25"
+      viewBox="0 0 44 25"
+      style={{
+        display: 'block',
+        backgroundColor: 'var(--surface-stage)',
+        border: '1px solid var(--border-default)',
+        flexShrink: 0,
+      }}
+      aria-hidden="true"
+    >
       {m.cells.map((c, i) => {
-        const isMain = i === 0 && m.cells.length > 1 && c.w * c.h > m.cells[1].w * m.cells[1].h * 1.4;
+        const isMainTile = c.w * c.h >= maxArea * 0.92;
         return (
           <rect
             key={i}
             x={c.x * 42 + 1.5}
             y={c.y * 23 + 1.5}
-            width={Math.max(2, c.w * 42 - 1)}
-            height={Math.max(2, c.h * 23 - 1)}
-            fill={isMain ? 'var(--accent-primary)' : active ? 'var(--badge-sky-border)' : 'var(--surface-panel)'}
-            stroke="var(--border-default)"
-            strokeWidth="0.6"
+            width={Math.max(1.5, c.w * 42 - 1.2)}
+            height={Math.max(1.5, c.h * 23 - 1.2)}
+            fill={
+              active
+                ? isMainTile
+                  ? 'var(--accent-primary)'
+                  : 'color-mix(in srgb, var(--accent-primary) 42%, var(--surface-panel))'
+                : isMainTile
+                  ? 'var(--text-muted)'
+                  : 'var(--border-strong)'
+            }
           />
         );
       })}
