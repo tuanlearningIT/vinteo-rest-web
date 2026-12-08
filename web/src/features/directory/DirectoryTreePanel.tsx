@@ -1,7 +1,6 @@
-import { memo, useCallback, useMemo, useState, type FC } from 'react';
-import { ChevronDown, ChevronRight, Folder, FolderOpen, GripVertical, Loader2, Pencil, Phone, RefreshCw, Search, Trash2, X } from 'lucide-react';
+import { memo, useMemo, useState, type FC } from 'react';
+import { ChevronDown, ChevronRight, Folder, FolderOpen, GripVertical, Loader2, Phone, RefreshCw, Search, X } from 'lucide-react';
 import { StatusDot } from '@/components/StatusDot';
-import { opsApi } from '@/services/opsApi';
 import type { ConferenceSummary, DirectoryEntry, DragPayload, ParticipantInfo, SharedAddressbook } from '@/types/vinteo';
 import { setDrag } from '@/utils/dnd';
 
@@ -10,13 +9,10 @@ const stripProtoPrefix = (s: string): string => s.replace(/^(?:SIP|H323)\//i, ''
 interface FolderItem {
   key: string;
   kind: 'account' | 'address';
-  entryId?: string;
-  groupId?: string | null;
   name: string;
   number?: string;
   address: string;
   protocol: string;
-  note?: string;
   online: boolean | null;
 }
 
@@ -26,7 +22,6 @@ export interface DirectoryTreePanelProps {
   callingIds?: Set<string>;
   directory: DirectoryEntry[];
   sharedAddressbook: SharedAddressbook;
-  onAddressbookChanged?: () => Promise<void>;
   touchMode?: boolean;
   touchPick?: DragPayload | null;
   onTouchPick?: (payload: DragPayload | null) => void;
@@ -41,7 +36,6 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
   callingIds,
   directory,
   sharedAddressbook,
-  onAddressbookChanged,
   touchMode = false,
   touchPick = null,
   onTouchPick,
@@ -53,66 +47,6 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
   const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
   const [quickAddr, setQuickAddr] = useState('');
   const [quickProto, setQuickProto] = useState<'SIP' | 'H323'>('SIP');
-  const [editingEntry, setEditingEntry] = useState<{ id: string; groupId: string | null; note?: string } | null>(null);
-  const [editName, setEditName] = useState('');
-  const [editAddress, setEditAddress] = useState('');
-  const [editProto, setEditProto] = useState<'SIP' | 'H323'>('SIP');
-  const [editBusy, setEditBusy] = useState(false);
-  const [editError, setEditError] = useState<string | null>(null);
-
-  const handleStartEdit = useCallback((item: FolderItem) => {
-    if (!item.entryId) return;
-    setEditError(null);
-    setEditingEntry({ id: item.entryId, groupId: item.groupId ?? null, note: item.note });
-    setEditName(item.name);
-    setEditAddress(item.address);
-    setEditProto(item.protocol === 'H323' ? 'H323' : 'SIP');
-  }, []);
-
-  const handleSaveEdit = useCallback(async () => {
-    if (!editingEntry) return;
-    const name = editName.trim();
-    const address = editAddress.trim();
-    if (!name || !address) {
-      setEditError('Tên và Địa chỉ/IP không được để trống.');
-      return;
-    }
-    setEditBusy(true);
-    setEditError(null);
-    try {
-      await opsApi.saveAddressEntry({
-        id: editingEntry.id,
-        groupId: editingEntry.groupId,
-        name,
-        address,
-        protocol: editProto,
-        note: editingEntry.note,
-      });
-      setEditingEntry(null);
-      await onAddressbookChanged?.();
-    } catch (err) {
-      setEditError(err instanceof Error ? err.message : 'Lỗi lưu danh bạ');
-    } finally {
-      setEditBusy(false);
-    }
-  }, [editAddress, editName, editProto, editingEntry, onAddressbookChanged]);
-
-  const handleDeleteEntry = useCallback(
-    async (entryId: string) => {
-      setEditBusy(true);
-      setEditError(null);
-      try {
-        await opsApi.deleteAddressEntry(entryId);
-        setEditingEntry((cur) => (cur?.id === entryId ? null : cur));
-        await onAddressbookChanged?.();
-      } catch (err) {
-        setEditError(err instanceof Error ? err.message : 'Lỗi xóa danh bạ');
-      } finally {
-        setEditBusy(false);
-      }
-    },
-    [onAddressbookChanged]
-  );
 
   const partMap = useMemo(() => {
     const m = new Map<string, ParticipantInfo>();
@@ -138,12 +72,9 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
       const item: FolderItem = {
         key: `ab:${e.id}`,
         kind: 'address',
-        entryId: e.id,
-        groupId: e.groupId ?? null,
         name: e.name,
         address: e.address,
         protocol: e.protocol || 'SIP',
-        note: e.note,
         online: null,
       };
       if (e.groupId) {
@@ -183,9 +114,9 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
   };
 
   return (
-    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-      <div className="rmx-pane-toolbar" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 5 }}>
-        <div className="ops-search-box" style={{ height: 26 }}>
+    <div style={{ flex: 1, minHeight: 0, minWidth: 0, width: '100%', display: 'flex', flexDirection: 'column' }}>
+      <div className="rmx-pane-toolbar" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 5, minWidth: 0 }}>
+        <div className="ops-search-box" style={{ height: 26, width: '100%', minWidth: 0 }}>
           <Search size={12} color="var(--text-dim)" />
           <input
             className="ops-bare-input"
@@ -202,7 +133,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
         </div>
 
         <form
-          style={{ display: 'flex', gap: 4 }}
+          style={{ display: 'flex', alignItems: 'center', gap: 4, width: '100%', minWidth: 0 }}
           onSubmit={(e) => {
             e.preventDefault();
             if (!conf?.active || !quickAddr.trim()) return;
@@ -212,7 +143,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
         >
           <input
             className="ops-input ops-input--sm"
-            style={{ flex: 1, minWidth: 0 }}
+            style={{ flex: '1 1 0', minWidth: 0, width: 0 }}
             aria-label="Địa chỉ IP hoặc SIP URI"
             placeholder="Gọi IP / SIP URI..."
             value={quickAddr}
@@ -220,7 +151,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
           />
           <select
             className="ops-select ops-select--sm"
-            style={{ width: 62, padding: '0 4px' }}
+            style={{ width: 58, flexShrink: 0, padding: '0 4px' }}
             aria-label="Giao thức gọi ngoài"
             value={quickProto}
             onChange={(e) => setQuickProto(e.target.value as 'SIP' | 'H323')}
@@ -228,13 +159,18 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
             <option value="SIP">SIP</option>
             <option value="H323">H.323</option>
           </select>
-          <button type="submit" className="ops-btn ops-btn--xs ops-btn--primary" disabled={!conf?.active || !quickAddr.trim()}>
+          <button
+            type="submit"
+            className="ops-btn ops-btn--xs ops-btn--primary"
+            style={{ flexShrink: 0, height: 'var(--ctrl-sm)' }}
+            disabled={!conf?.active || !quickAddr.trim()}
+          >
             Gọi
           </button>
         </form>
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 10.5, color: 'var(--text-muted)' }}>
-          <span>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4, minWidth: 0, fontSize: 10.5, color: 'var(--text-muted)' }}>
+          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {!conf?.active
               ? 'Bật phòng để gọi hoặc kéo thả'
               : touchMode
@@ -244,89 +180,12 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
           <button
             type="button"
             className="ops-btn ops-btn--xs ops-btn--ghost"
-            style={{ height: 18, padding: '0 4px', fontSize: 10.5 }}
+            style={{ height: 18, padding: '0 4px', fontSize: 10.5, flexShrink: 0 }}
             onClick={toggleAllFolders}
           >
             {allCollapsed ? 'Mở tất cả' : 'Thu gọn'}
           </button>
         </div>
-
-        {editError && (
-          <div style={{ fontSize: 11, color: 'var(--status-danger)' }}>{editError}</div>
-        )}
-
-        {editingEntry && (
-          <div
-            style={{
-              padding: 6,
-              borderRadius: 'var(--radius-sm)',
-              border: '1px solid var(--border-subtle)',
-              backgroundColor: 'var(--surface-sub)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 4,
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, fontWeight: 600 }}>
-              <span>Sửa danh bạ</span>
-              <button
-                type="button"
-                className="ops-icon-btn"
-                style={{ width: 18, height: 18, border: 'none' }}
-                onClick={() => setEditingEntry(null)}
-                title="Đóng"
-              >
-                <X size={11} />
-              </button>
-            </div>
-            <input
-              className="ops-input ops-input--sm"
-              style={{ height: 24, fontSize: 11.5, padding: '0 6px' }}
-              value={editName}
-              onChange={(e) => setEditName(e.target.value)}
-              placeholder="Tên hiển thị"
-              disabled={editBusy}
-            />
-            <div style={{ display: 'flex', gap: 4 }}>
-              <input
-                className="ops-input ops-input--sm ops-mono"
-                style={{ flex: 1, minWidth: 0, height: 24, fontSize: 11.5, padding: '0 6px' }}
-                value={editAddress}
-                onChange={(e) => setEditAddress(e.target.value)}
-                placeholder="Alias / IP"
-                disabled={editBusy}
-              />
-              <select
-                className="ops-select ops-select--sm"
-                style={{ width: 64, height: 24, fontSize: 11, padding: '0 4px' }}
-                value={editProto}
-                onChange={(e) => setEditProto(e.target.value as 'SIP' | 'H323')}
-                disabled={editBusy}
-              >
-                <option value="SIP">SIP</option>
-                <option value="H323">H.323</option>
-              </select>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 4 }}>
-              <button
-                type="button"
-                className="ops-btn ops-btn--xs ops-btn--ghost"
-                onClick={() => setEditingEntry(null)}
-                disabled={editBusy}
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                className="ops-btn ops-btn--xs ops-btn--primary"
-                onClick={() => void handleSaveEdit()}
-                disabled={editBusy}
-              >
-                {editBusy ? 'Đang lưu...' : 'Lưu'}
-              </button>
-            </div>
-          </div>
-        )}
       </div>
 
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
@@ -450,37 +309,6 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                           </div>
 
                           <div style={{ display: 'flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
-                            {item.entryId && (
-                              <>
-                                <button
-                                  type="button"
-                                  disabled={editBusy}
-                                  className="ops-icon-btn"
-                                  style={{ width: 20, height: 20, border: 'none' }}
-                                  title={`Sửa "${item.name}"`}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleStartEdit(item);
-                                  }}
-                                >
-                                  <Pencil size={10} />
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={editBusy}
-                                  className="ops-icon-btn"
-                                  style={{ width: 20, height: 20, border: 'none', color: 'var(--status-danger)' }}
-                                  title={`Xóa "${item.name}"`}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    void handleDeleteEntry(item.entryId!);
-                                  }}
-                                >
-                                  <Trash2 size={10} />
-                                </button>
-                              </>
-                            )}
-
                             {isOnlineInRoom ? (
                               <span className="ops-badge ops-badge--emerald">Trong phòng</span>
                             ) : isCalling ? (

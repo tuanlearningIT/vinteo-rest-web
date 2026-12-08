@@ -33,7 +33,7 @@ export default function App() {
   const { booting, user, hasPerm, branding, setBrandingLocal, login, logout } = useOpsAuth();
   const { mcus, selectedMcu, setSelectedMcu, activeMcu, busy, portUsed, portTotal, licenseSummary, refreshAll, refreshMcuData } = useOpsInfra();
   const { online, alerts, unreadAlerts, say, run, markAlertsRead, clearAlerts } = useOpsAlerts();
-  const { directory, groups, sharedAb, templates, refreshGroups, refreshAddressbook } = useOpsDirectory();
+  const { directory, groups, sharedAb, templates, refreshGroups } = useOpsDirectory();
   const roomStore = useOpsRoomStore();
 
   const confs = useConferencesForMcu(selectedMcu);
@@ -51,6 +51,7 @@ export default function App() {
       setSelState((prev) => {
         const cur = prev.confId === activeConfId ? prev.ids : [];
         const next = typeof updater === 'function' ? updater(cur) : updater;
+        if (prev.confId === activeConfId && next === prev.ids) return prev;
         return { confId: activeConfId, ids: next };
       });
     },
@@ -191,30 +192,32 @@ export default function App() {
         if (!selectedMcu || !activeConfId || !ids.length) return;
         const idSet = new Set(ids.map(String));
         const val = on !== false;
-        roomStore.patchDetail(selectedMcu, activeConfId, (cur) => {
-          if (action === 'remove') {
-            return { ...cur, participants: cur.participants.filter((p) => !idSet.has(String(p.id))) };
-          }
-          return {
-            ...cur,
-            participants: cur.participants.map((p) => {
-              if (!idSet.has(String(p.id))) {
-                if ((action === 'lecturer' || action === 'giveFloor') && val && p.isLecturer) {
-                  return { ...p, isLecturer: false };
+        if (action !== 'call') {
+          roomStore.patchDetail(selectedMcu, activeConfId, (cur) => {
+            if (action === 'remove') {
+              return { ...cur, participants: cur.participants.filter((p) => !idSet.has(String(p.id))) };
+            }
+            return {
+              ...cur,
+              participants: cur.participants.map((p) => {
+                if (!idSet.has(String(p.id))) {
+                  if ((action === 'lecturer' || action === 'giveFloor') && val && p.isLecturer) {
+                    return { ...p, isLecturer: false };
+                  }
+                  return p;
                 }
+                if (action === 'mic') return { ...p, media: { ...p.media, mic: val } };
+                if (action === 'camera') return { ...p, media: { ...p.media, camera: val } };
+                if (action === 'audioOut') return { ...p, media: { ...p.media, audioOut: val } };
+                if (action === 'videoOut') return { ...p, media: { ...p.media, videoOut: val } };
+                if (action === 'lecturer') return { ...p, isLecturer: val };
+                if (action === 'giveFloor') return { ...p, isLecturer: true, requestingFloor: false, media: { ...p.media, mic: true } };
+                if (action === 'disconnect') return { ...p, online: false, speaking: false };
                 return p;
-              }
-              if (action === 'mic') return { ...p, media: { ...p.media, mic: val } };
-              if (action === 'camera') return { ...p, media: { ...p.media, camera: val } };
-              if (action === 'audioOut') return { ...p, media: { ...p.media, audioOut: val } };
-              if (action === 'videoOut') return { ...p, media: { ...p.media, videoOut: val } };
-              if (action === 'lecturer') return { ...p, isLecturer: val };
-              if (action === 'giveFloor') return { ...p, isLecturer: true, requestingFloor: false, media: { ...p.media, mic: true } };
-              if (action === 'disconnect') return { ...p, online: false, speaking: false };
-              return p;
-            }),
-          };
-        });
+              }),
+            };
+          });
+        }
         const CHUNK = 200;
         const ok = await run(`Thao tác ${action}${ids.length > 1 ? ` (${ids.length})` : ''}`, async () => {
           if (ids.length <= CHUNK) {
@@ -378,7 +381,6 @@ export default function App() {
             groups={groups}
             onGroupsChanged={refreshGroups}
             sharedAddressbook={sharedAb}
-            onAddressbookChanged={refreshAddressbook}
             templates={templates}
             touchMode={touchMode}
             rightOpen={rightOpen}

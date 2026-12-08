@@ -179,7 +179,10 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
   };
 
   return (
-    <section className="ops-panel" style={styles.panel}>
+    <section
+      className="ops-panel"
+      style={expanded ? { ...styles.panel, flex: '1 1 0', flexShrink: undefined, minHeight: 0 } : styles.panel}
+    >
       <div style={styles.kpiBar}>
         <div style={{ ...styles.kpiLeft, overflow: 'hidden', flex: 1 }}>
           <SmartLayoutPicker currentCode={code} disabled={!conf} onSelect={onMosaic} />
@@ -303,7 +306,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
       </div>
 
       {!compact && (
-      <div style={styles.stageWrap}>
+      <div style={expanded ? { ...styles.stageWrap, flex: 1, minHeight: 0 } : styles.stageWrap}>
         {!mosaic || mosaic.auto ? (
           <div style={styles.autoBox}>
             <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-primary)' }}>
@@ -319,8 +322,9 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
             style={{
               ...styles.canvas,
               height: expanded
-                ? 'min(58vh, 460px)'
+                ? '100%'
                 : Math.min(320, Math.max(205, Math.round(28 / Math.max(0.05, Math.min(...mosaic.cells.map((c) => c.h)))))),
+              minHeight: expanded ? 360 : undefined,
             }}
           >
             {mosaic.cells.map((rect, idx) => {
@@ -333,8 +337,8 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
               const isTouchTarget = touchMode && !!touchPick && !isPickedCell;
               const area = rect.w * rect.h;
               const isMain = idx === 0 && mosaic.cells.length > 1 && area > mosaic.cells[1].w * mosaic.cells[1].h * 1.4;
-              const isMicro = rect.h < 0.16 || rect.w < 0.14;
-              const isCompact = !isMicro && (rect.h < 0.24 || rect.w < 0.22);
+              const isMicro = rect.h < 0.21 || rect.w < 0.14;
+              const isCompact = !isMicro && (rect.h < 0.28 || rect.w < 0.22);
               const isSpeaking = !!p?.speaking;
               const isMuted = p && p.online && !p.media?.mic;
               const isLecturer = !!p?.isLecturer;
@@ -381,10 +385,10 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                     ...styles.slot,
                     boxSizing: 'border-box',
                     zIndex: slotZ,
-                    padding: isMicro ? '1px 4px' : isCompact ? '3px 5px' : '4px 6px',
+                    padding: isMicro ? '2px 5px' : isCompact ? '2px 5px' : '4px 6px',
                     flexDirection: isMicro ? 'row' : 'column',
                     alignItems: isMicro ? 'center' : undefined,
-                    gap: isMicro ? 3 : undefined,
+                    gap: isMicro ? 4 : isCompact ? 1 : undefined,
                     left: `${rect.x * 100}%`,
                     top: `${rect.y * 100}%`,
                     width: `${rect.w * 100}%`,
@@ -419,23 +423,27 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                       <span
                         className="ops-mono"
                         style={{
+                          ...styles.slotTag,
                           fontSize: 9,
-                          fontWeight: 700,
-                          color: pid ? 'var(--text-secondary)' : 'var(--text-dim)',
+                          lineHeight: '14px',
+                          backgroundColor: isMain ? 'var(--badge-sky-bg)' : 'var(--surface-sub)',
+                          color: isMain ? 'var(--badge-sky-text)' : pid ? 'var(--text-secondary)' : 'var(--text-dim)',
+                          borderColor: isMain ? 'var(--badge-sky-border)' : 'var(--border-subtle)',
                           flexShrink: 0,
                         }}
                       >
                         #{idx + 1}
                       </span>
-                      {pid && (
+                      {pid ? (
                         <span
                           style={{
-                            fontSize: 9.5,
+                            fontSize: 10.5,
                             fontWeight: 700,
                             color: 'var(--text-primary)',
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
                             whiteSpace: 'nowrap',
+                            lineHeight: 1.2,
                             flex: 1,
                             minWidth: 0,
                           }}
@@ -443,7 +451,22 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                         >
                           {p?.name || pid}
                         </span>
-                      )}
+                      ) : rect.w >= 0.14 ? (
+                        <span
+                          style={{
+                            fontSize: 10,
+                            color: 'var(--text-dim)',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                            lineHeight: 1.2,
+                            flex: 1,
+                            minWidth: 0,
+                          }}
+                        >
+                          Trống
+                        </span>
+                      ) : null}
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
                         {isSpeaking && <AudioLines size={9} color="var(--badge-emerald-text)" />}
                         {isMuted && <MicOff size={9} color="var(--status-danger)" />}
@@ -517,6 +540,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
                             whiteSpace: 'nowrap',
+                            lineHeight: 1.15,
                           }}
                           title={p ? `${p.name} (${p.id})` : pid}
                         >
@@ -532,6 +556,9 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                                   ? 'var(--text-muted)'
                                   : 'var(--text-dim)',
                               fontWeight: isSpeaking ? 600 : 400,
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
                             }}
                           >
                             {isPickedCell
@@ -547,16 +574,24 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                         )}
                       </>
                     ) : (
-                      <div style={{ fontSize: isCompact ? 10 : 11.5, color: isTouchTarget ? 'var(--text-accent)' : 'var(--text-dim)', fontWeight: isTouchTarget ? 700 : 500 }}>
+                      <div
+                        style={{
+                          fontSize: isCompact ? 10 : 11,
+                          color: isTouchTarget ? 'var(--text-accent)' : 'var(--text-dim)',
+                          fontWeight: isTouchTarget ? 700 : 500,
+                          lineHeight: 1.15,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
                         {isTouchTarget
                           ? `Chạm để đặt vào #${idx + 1}`
                           : isHover
                             ? `Thả để đặt vào #${idx + 1}`
-                            : isCompact
-                              ? 'Trống'
-                              : touchMode
-                                ? 'Chạm để đặt người'
-                                : 'Ô trống'}
+                            : touchMode
+                              ? 'Chạm để đặt người'
+                              : 'Trống'}
                       </div>
                     )}
                   </div>

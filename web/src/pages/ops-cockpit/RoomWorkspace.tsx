@@ -104,7 +104,6 @@ export interface RoomWorkspaceProps {
   groups: ConferenceGroupNode[];
   onGroupsChanged: () => Promise<void>;
   sharedAddressbook: SharedAddressbook;
-  onAddressbookChanged?: () => Promise<void>;
   templates: TemplateItem[];
   touchMode?: boolean;
   rightOpen: boolean;
@@ -133,7 +132,6 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
   groups,
   onGroupsChanged,
   sharedAddressbook,
-  onAddressbookChanged,
   templates,
   touchMode = false,
   rightOpen,
@@ -1026,7 +1024,6 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
               groups={groups}
               onGroupsChanged={onGroupsChanged}
               sharedAddressbook={sharedAddressbook}
-              onAddressbookChanged={onAddressbookChanged}
               templates={templates}
               touchMode={touchMode}
               touchPick={touchPick}

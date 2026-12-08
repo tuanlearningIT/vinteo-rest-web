@@ -31,7 +31,6 @@ export interface RightStudioRailProps {
   groups?: ConferenceGroupNode[];
   onGroupsChanged?: () => Promise<void>;
   sharedAddressbook?: SharedAddressbook;
-  onAddressbookChanged?: () => Promise<void>;
   templates?: TemplateItem[];
   touchMode?: boolean;
   touchPick?: DragPayload | null;
@@ -56,7 +55,6 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
   groups = EMPTY_GROUPS,
   onGroupsChanged,
   sharedAddressbook = EMPTY_SHARED_AB,
-  onAddressbookChanged,
   templates = EMPTY_TEMPLATES,
   touchMode = false,
   touchPick = null,
@@ -79,7 +77,7 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
     <aside className="cockpit-right">
       <LiveMonitorPanel mcuId={mcuId} confId={confId} conf={conf} run={run} />
 
-      <div style={{ flex: 1, minHeight: 220, display: 'flex', flexDirection: 'column' }}>
+      <div style={{ flex: 1, minHeight: 220, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
         <div className="rmx-pane-header">
           <span>Danh bạ · Nhóm · Mẫu họp</span>
           <button
@@ -129,7 +127,6 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
             callingIds={callingIds}
             directory={directory}
             sharedAddressbook={sharedAddressbook}
-            onAddressbookChanged={onAddressbookChanged}
             touchMode={touchMode}
             touchPick={touchPick}
             onTouchPick={onTouchPick}

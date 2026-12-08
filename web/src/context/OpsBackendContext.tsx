@@ -229,6 +229,9 @@ export function OpsBackendProvider({ children }: { children: ReactNode }) {
     setPortUsed(0);
     lastOnlineSumRef.current = -1;
     setWatchKey(null);
+    for (const t of Object.values(refreshTimersRef.current)) clearTimeout(t);
+    refreshTimersRef.current = {};
+    optimisticGuardUntilRef.current = {};
     roomSnapRef.current = { confsByMcu: {}, detailByKey: {} };
     flushEmit();
   }, [flushEmit]);
@@ -384,7 +387,7 @@ export function OpsBackendProvider({ children }: { children: ReactNode }) {
       detailReqSeqRef.current[key] = seq;
       try {
         const data = await opsApi.conference(mcuId, confId);
-        if (detailReqSeqRef.current[key] !== seq) return;
+        if (!userRef.current || detailReqSeqRef.current[key] !== seq) return;
         optimisticGuardUntilRef.current[key] = 0;
         setDetailForKey(key, data, true);
       } catch {
