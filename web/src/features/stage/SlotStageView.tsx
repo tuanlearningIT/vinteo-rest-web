@@ -306,7 +306,13 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
       </div>
 
       {!compact && (
-      <div style={expanded ? { ...styles.stageWrap, flex: 1, minHeight: 0 } : styles.stageWrap}>
+      <div
+        style={
+          expanded
+            ? { ...styles.stageWrap, flex: 1, minHeight: 0, overflow: 'hidden', alignItems: 'stretch' }
+            : styles.stageWrap
+        }
+      >
         {!mosaic || mosaic.auto ? (
           <div style={styles.autoBox}>
             <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-primary)' }}>
@@ -319,12 +325,12 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
           </div>
         ) : (
           <div
+            className={expanded ? 'ops-stage-canvas--expanded' : undefined}
             style={{
               ...styles.canvas,
               height: expanded
                 ? '100%'
                 : Math.min(320, Math.max(205, Math.round(28 / Math.max(0.05, Math.min(...mosaic.cells.map((c) => c.h)))))),
-              minHeight: expanded ? 360 : undefined,
             }}
           >
             {mosaic.cells.map((rect, idx) => {
@@ -794,6 +800,7 @@ const styles: Record<string, CSSProperties> = {
     position: 'relative',
     width: '100%',
     height: 205,
+    overflow: 'hidden',
     backgroundColor: 'transparent',
   },
   slot: {

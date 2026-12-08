@@ -248,6 +248,9 @@ textarea::placeholder {
     border-left: none;
     border-top: 1px solid var(--border-subtle);
   }
+  .ops-stage-canvas--expanded {
+    min-height: 280px;
+  }
 }
 
 @keyframes speakingPulse {
