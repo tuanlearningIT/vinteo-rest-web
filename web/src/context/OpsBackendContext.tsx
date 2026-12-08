@@ -80,6 +80,7 @@ export function OpsBackendProvider({ children }: { children: ReactNode }) {
   const mcuReqSeqRef = useRef(0);
   const licReqSeqRef = useRef(0);
   const detailReqSeqRef = useRef<Record<string, number>>({});
+  const optimisticGuardUntilRef = useRef<Record<string, number>>({});
   const [busy, setBusy] = useState(false);
   const [portUsed, setPortUsed] = useState(0);
   const [portTotal, setPortTotal] = useState(0);
@@ -102,6 +103,7 @@ export function OpsBackendProvider({ children }: { children: ReactNode }) {
   const roomSnapRef = useRef<RoomStoreSnapshot>({ confsByMcu: {}, detailByKey: {} });
   const listenersRef = useRef<Set<() => void>>(new Set());
   const emitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const refreshTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
   const flushEmit = useCallback(() => {
     if (emitTimerRef.current) {
@@ -141,8 +143,10 @@ export function OpsBackendProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
+    const timers = refreshTimersRef.current;
     return () => {
       if (emitTimerRef.current) clearTimeout(emitTimerRef.current);
+      for (const t of Object.values(timers)) clearTimeout(t);
     };
   }, []);
 
@@ -371,11 +375,17 @@ export function OpsBackendProvider({ children }: { children: ReactNode }) {
     async (mcuId: string, confId: string) => {
       if (!canConsole || !mcuId || !confId) return;
       const key = `${mcuId}:${confId}`;
+      const pending = refreshTimersRef.current[key];
+      if (pending) {
+        clearTimeout(pending);
+        delete refreshTimersRef.current[key];
+      }
       const seq = (detailReqSeqRef.current[key] || 0) + 1;
       detailReqSeqRef.current[key] = seq;
       try {
         const data = await opsApi.conference(mcuId, confId);
         if (detailReqSeqRef.current[key] !== seq) return;
+        optimisticGuardUntilRef.current[key] = 0;
         setDetailForKey(key, data, true);
       } catch {
         /* surfaced via SSE or explicit action */
@@ -398,6 +408,12 @@ export function OpsBackendProvider({ children }: { children: ReactNode }) {
     },
     [canConsole, selectedMcu]
   );
+
+  const refreshAddressbook = useCallback(async () => {
+    if (!canConsole) return;
+    const abData = await opsApi.addressbook().catch(() => null);
+    if (abData) setSharedAb(abData);
+  }, [canConsole]);
 
   // Live SSE Subscription (only for console-permitted roles; resyncs on reconnect & detects expired sessions)
   useEffect(() => {
@@ -453,7 +469,9 @@ export function OpsBackendProvider({ children }: { children: ReactNode }) {
       },
       conference: (msg) => {
         if (msg?.mcu && msg?.conf && msg.detail) {
-          setDetailForKey(`${msg.mcu}:${msg.conf}`, { ...msg.detail, conference: msg.conference });
+          const key = `${msg.mcu}:${msg.conf}`;
+          if (Date.now() < (optimisticGuardUntilRef.current[key] ?? 0)) return;
+          setDetailForKey(key, { ...msg.detail, conference: msg.conference });
         }
       },
       mcuStatus: (msg) => {
@@ -475,6 +493,35 @@ export function OpsBackendProvider({ children }: { children: ReactNode }) {
     };
   }, [canConsole, watchKey, say, setConfsForMcu, setDetailForKey, refreshLicenses, refreshMcuData, refreshDetail, clearSessionState]);
 
+  const scheduleRefreshDetail = useCallback(
+    (mcuId: string, confId: string, delayMs = 2000) => {
+      if (!canConsole || !mcuId || !confId) return;
+      const key = `${mcuId}:${confId}`;
+      const existing = refreshTimersRef.current[key];
+      if (existing) clearTimeout(existing);
+      refreshTimersRef.current[key] = setTimeout(() => {
+        delete refreshTimersRef.current[key];
+        void refreshDetail(mcuId, confId);
+      }, delayMs);
+    },
+    [canConsole, refreshDetail]
+  );
+
+  const patchDetail = useCallback(
+    (mcuId: string, confId: string, updater: (cur: ConferenceDetail) => ConferenceDetail) => {
+      if (!mcuId || !confId) return;
+      const key = `${mcuId}:${confId}`;
+      const cur = roomSnapRef.current.detailByKey[key];
+      if (!cur) return;
+      const next = updater(cur);
+      if (next === cur) return;
+      detailReqSeqRef.current[key] = (detailReqSeqRef.current[key] || 0) + 1;
+      optimisticGuardUntilRef.current[key] = Date.now() + 1800;
+      setDetailForKey(key, next, true);
+    },
+    [setDetailForKey]
+  );
+
   const roomStore = useMemo<OpsRoomStore>(
     () => ({
       subscribe: (listener) => {
@@ -489,8 +536,10 @@ export function OpsBackendProvider({ children }: { children: ReactNode }) {
         setWatchKey((prev) => (prev === next ? prev : next));
       },
       refreshDetail,
+      scheduleRefreshDetail,
+      patchDetail,
     }),
-    [refreshDetail]
+    [patchDetail, refreshDetail, scheduleRefreshDetail]
   );
 
   const authValue = useMemo(
@@ -551,8 +600,9 @@ export function OpsBackendProvider({ children }: { children: ReactNode }) {
       templates,
       refreshGroups,
       refreshDirectory,
+      refreshAddressbook,
     }),
-    [directory, groups, sharedAb, templates, refreshGroups, refreshDirectory]
+    [directory, groups, sharedAb, templates, refreshGroups, refreshDirectory, refreshAddressbook]
   );
 
   return (

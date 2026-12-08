@@ -4,7 +4,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { SmartLayoutPicker } from '@/components/SmartLayoutPicker';
 import { Z_INDEX } from '@/styles/zIndex';
 import { MOSAICS, type ConferenceDetail, type ConferenceSummary, type DragPayload, type ParticipantInfo } from '@/types/vinteo';
-import { allowDrop, getDrag, hasDragPayload, setDrag } from '@/utils/dnd';
+import { allowDrop, clearDrag, getDrag, hasDragPayload, hasGroupDragPayload, setDrag } from '@/utils/dnd';
 
 const EMPTY_SLOTS: Array<string | null> = [];
 
@@ -123,9 +123,10 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
   const handleDrop = (e: DragEvent, idx: number) => {
     setOverIdx(null);
     const d = getDrag(e);
-    if (!d || d.kind === 'group') return;
+    if (!d || d.kind === 'group' || d.kind === 'folder') return;
     e.preventDefault();
     e.stopPropagation();
+    clearDrag();
     placePayload(idx, d);
   };
 
@@ -195,14 +196,23 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                   return (
                     <div
                       key={idx}
+                      onDragEnter={(e) => {
+                        if (!hasDragPayload(e) || hasGroupDragPayload(e)) return;
+                        allowDrop(e);
+                        e.stopPropagation();
+                        if (overIdx !== idx) setOverIdx(idx);
+                      }}
                       onDragOver={(e) => {
-                        if (!hasDragPayload(e)) return;
+                        if (!hasDragPayload(e) || hasGroupDragPayload(e)) return;
                         allowDrop(e);
                         e.stopPropagation();
                         if (overIdx !== idx) setOverIdx(idx);
                       }}
                       onDragLeave={(e) => {
-                        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOverIdx((v) => (v === idx ? null : v));
+                        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) {
+                          return;
+                        }
+                        setOverIdx((v) => (v === idx ? null : v));
                       }}
                       onDrop={(e) => handleDrop(e, idx)}
                       style={{
@@ -342,16 +352,23 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                       setDrag(e, { kind: 'participant', id: pid, conf: String(conf?.id || ''), label: p?.name || pid });
                     }
                   }}
+                  onDragEnter={(e) => {
+                    if (!hasDragPayload(e) || hasGroupDragPayload(e)) return;
+                    allowDrop(e);
+                    e.stopPropagation();
+                    if (overIdx !== idx) setOverIdx(idx);
+                  }}
                   onDragOver={(e) => {
-                    if (!hasDragPayload(e)) return;
+                    if (!hasDragPayload(e) || hasGroupDragPayload(e)) return;
                     allowDrop(e);
                     e.stopPropagation();
                     if (overIdx !== idx) setOverIdx(idx);
                   }}
                   onDragLeave={(e) => {
-                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-                      setOverIdx((v) => (v === idx ? null : v));
+                    if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) {
+                      return;
                     }
+                    setOverIdx((v) => (v === idx ? null : v));
                   }}
                   onDrop={(e) => handleDrop(e, idx)}
                   onPointerDown={() => handleCellPointerDown(idx, isPinned ? pid : null)}
@@ -572,9 +589,10 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
           {overflowParts.slice(0, 24).map((p) => {
             const isPicked = touchPick?.kind === 'participant' && touchPick.id === p.id;
             return (
-              <button
+              <div
                 key={p.id}
-                type="button"
+                role="button"
+                tabIndex={0}
                 draggable={!touchMode}
                 onDragStart={(e) => !touchMode && setDrag(e, { kind: 'participant', id: p.id, conf: String(conf?.id || ''), label: p.name || p.id })}
                 onClick={() => {
@@ -582,13 +600,19 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                   if (isPicked) onTouchPick?.(null);
                   else onTouchPick?.({ kind: 'participant', id: p.id, conf: String(conf?.id || ''), label: p.name || p.id });
                 }}
+                onKeyDown={(e) => {
+                  if (!touchMode || (e.key !== 'Enter' && e.key !== ' ')) return;
+                  e.preventDefault();
+                  if (isPicked) onTouchPick?.(null);
+                  else onTouchPick?.({ kind: 'participant', id: p.id, conf: String(conf?.id || ''), label: p.name || p.id });
+                }}
                 className={`ops-btn ops-btn--xs${isPicked ? ' ops-btn--amber' : ''}`}
-                style={{ cursor: touchMode ? 'pointer' : 'grab', maxWidth: 160 }}
+                style={{ cursor: touchMode ? 'pointer' : 'grab', maxWidth: 160, userSelect: 'none' }}
                 title={touchMode ? `Chạm để chọn ${p.name || p.id}` : `Kéo ${p.name || p.id} lên ô sân khấu để ghim`}
               >
                 {p.speaking && <AudioLines size={10} color="var(--badge-emerald-text)" />}
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name || p.id}</span>
-              </button>
+              </div>
             );
           })}
           {overflowParts.length > 24 && (
@@ -725,7 +749,8 @@ const styles: Record<string, CSSProperties> = {
   kpiMeta: { fontSize: 11.5, color: 'var(--text-secondary)' },
   kpiHint: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, color: 'var(--text-muted)' },
   stageWrap: {
-    padding: 0,
+    padding: 4,
+    backgroundColor: 'var(--surface-stage)',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
@@ -734,7 +759,7 @@ const styles: Record<string, CSSProperties> = {
     position: 'relative',
     width: '100%',
     height: 205,
-    backgroundColor: 'var(--surface-stage)',
+    backgroundColor: 'transparent',
   },
   slot: {
     position: 'absolute',

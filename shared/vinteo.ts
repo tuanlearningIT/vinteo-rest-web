@@ -264,4 +264,9 @@ export type DragPayload =
   | { kind: 'account'; number: string; label?: string }
   | { kind: 'address'; address: string; protocol?: string; label?: string }
   | { kind: 'cell'; index: number; label?: string }
-  | { kind: 'group'; id: string; label?: string };
+  | { kind: 'group'; id: string; label?: string }
+  | {
+      kind: 'folder';
+      items: Array<{ kind: 'account' | 'address'; number?: string; address: string; protocol?: string; label?: string }>;
+      label?: string;
+    };

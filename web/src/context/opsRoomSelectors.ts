@@ -59,6 +59,7 @@ export interface OpsDirectoryContextValue {
   templates: TemplateItem[];
   refreshGroups: () => Promise<void>;
   refreshDirectory: (force?: boolean) => Promise<void>;
+  refreshAddressbook: () => Promise<void>;
 }
 
 // 5. High-Frequency Realtime Room Store (useSyncExternalStore)
@@ -72,6 +73,8 @@ export interface OpsRoomStore {
   getSnapshot: () => RoomStoreSnapshot;
   setWatch: (mcuId: string, confId: string) => void;
   refreshDetail: (mcuId: string, confId: string) => Promise<void>;
+  scheduleRefreshDetail: (mcuId: string, confId: string, delayMs?: number) => void;
+  patchDetail: (mcuId: string, confId: string, updater: (cur: ConferenceDetail) => ConferenceDetail) => void;
 }
 
 export const OpsAuthContext = createContext<OpsAuthContextValue | null>(null);

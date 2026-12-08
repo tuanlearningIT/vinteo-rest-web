@@ -202,16 +202,21 @@ export class VinteoAdapter extends McuAdapter {
       participantId = String(source.id);
     } else if (source?.kind === 'account') {
       participantId = String(source.number);
-      const { items } = await this.listParticipants(confId);
+      const { items } = await this.listAllParticipants(confId);
       const existing = items.find((p) => p.id === participantId);
       if (!existing) {
         await this.client.v1('POST', '/participants', { body: { conference: confNum(confId), participants: [{ number: participantId }] } });
       }
       if (!existing?.online) { await this.dialOut(confId, [participantId]); dialed = true; }
     } else if (source?.kind === 'address') {
-      participantId = String(source.address);
-      await this.dialAddress(confId, participantId, { protocol: source.protocol, bandwidthKbps: source.bandwidthKbps });
+      const rawAddr = String(source.address).trim();
+      const proto = source.protocol === 'H323' || source.protocol === 'H.323' ? 'H323' : 'SIP';
+      await this.dialAddress(confId, rawAddr, { protocol: proto, bandwidthKbps: source.bandwidthKbps });
       dialed = true;
+      const prefixed = /^(?:SIP|H323)\//i.test(rawAddr) ? rawAddr : `${proto}/${rawAddr}`;
+      const { items } = await this.listAllParticipants(confId).catch(() => ({ items: [] as any[] }));
+      const matched = items.find((p) => p.id === rawAddr || p.id === prefixed);
+      participantId = matched ? String(matched.id) : prefixed;
     } else {
       throw new Error('placeInCell: source.kind must be participant, account or address');
     }
@@ -223,12 +228,18 @@ export class VinteoAdapter extends McuAdapter {
     cells[cellIndex] = participantId;
 
     const layout = { layout: current.layout, cells, lecturerFlags: current.lecturerFlags };
-    await this.setLayout(confId, layout);
+    try {
+      await this.setLayout(confId, layout);
+    } catch (e) {
+      if (!dialed) throw e;
+    }
     return { participantId, dialed, layout };
   }
 
   async clearCell(confId: string, cellIndex: number) {
+    if (!Number.isInteger(cellIndex) || cellIndex < 0) return;
     const current = await this.getLayout(confId);
+    if (current.layout == null) return;
     const cells = [...current.cells];
     if (cellIndex < cells.length) cells[cellIndex] = null;
     await this.setLayout(confId, { layout: current.layout, cells, lecturerFlags: current.lecturerFlags });

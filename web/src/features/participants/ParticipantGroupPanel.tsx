@@ -16,6 +16,7 @@ import {
   ArrowRightLeft,
   AudioLines,
   ChevronDown,
+  GripVertical,
   Hand,
   LayoutGrid,
   Loader2,
@@ -48,6 +49,8 @@ import { useSharedSecondClock } from '@/hooks/useSharedSecondClock';
 const VIRTUAL_THRESHOLD = 50;
 const VIRTUAL_ROW_HEIGHT = 31;
 const VIRTUAL_OVERSCAN = 10;
+const viCollator = new Intl.Collator('vi');
+const stripProtoPrefix = (s: string): string => s.replace(/^(?:SIP|H323)\//i, '');
 
 const fmtKbps = (v?: number | null): string => {
   if (v == null) return '—';
@@ -119,6 +122,7 @@ export interface ParticipantGroupPanelProps {
   confs: ConferenceSummary[];
   parts: ParticipantInfo[];
   callingTargets?: CallingTargetInfo[];
+  onCancelCalling?: (id: string) => void;
   cells?: Array<string | null>;
   totalSlots?: number;
   selParts: string[];
@@ -137,6 +141,7 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
   confs,
   parts,
   callingTargets = [],
+  onCancelCalling,
   cells = [],
   totalSlots = 0,
   selParts,
@@ -167,6 +172,7 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
 
   const selectRef = useRef<HTMLDivElement | null>(null);
   const selectMenuRef = useRef<HTMLDivElement | null>(null);
+  const pinMenuRef = useRef<HTMLDivElement | null>(null);
   const headCheckRef = useRef<HTMLInputElement | null>(null);
   const tableWrapRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -179,15 +185,15 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
   const scrollTop = scrollState.key === scrollKey ? scrollState.top : 0;
   const [viewportH, setViewportH] = useState(420);
 
-  const cancelHold = () => {
+  const cancelHold = useCallback(() => {
     if (holdTimerRef.current) {
       clearTimeout(holdTimerRef.current);
       holdTimerRef.current = null;
     }
     holdStartRef.current = null;
-  };
+  }, []);
 
-  useEffect(() => () => cancelHold(), []);
+  useEffect(() => () => cancelHold(), [cancelHold]);
 
   useEffect(() => {
     if (!touchSheetPartId) return;
@@ -204,10 +210,11 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
 
   useEffect(() => {
     const ids = new Set(parts.map((p) => p.id));
-    if (selParts.some((id) => !ids.has(id))) {
-      setSelParts((cur) => cur.filter((id) => ids.has(id)));
-    }
-  }, [parts, selParts, setSelParts]);
+    setSelParts((cur) => {
+      const next = cur.filter((id) => ids.has(id));
+      return next.length === cur.length ? cur : next;
+    });
+  }, [parts, setSelParts]);
 
   useEffect(() => {
     if (!selectMenuOpen) return;
@@ -258,10 +265,27 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
     });
   }, [scrollKey]);
 
-  const callingSet = useMemo(() => new Set(callingTargets.map((t) => String(t.id))), [callingTargets]);
+  const callingSet = useMemo(() => {
+    const s = new Set<string>();
+    for (const t of callingTargets) {
+      const id = String(t.id);
+      s.add(id);
+      s.add(stripProtoPrefix(id));
+    }
+    return s;
+  }, [callingTargets]);
   const optimisticCallingRows = useMemo(() => {
-    const existingIds = new Set(parts.map((p) => String(p.id)));
-    return callingTargets.filter((t) => !existingIds.has(String(t.id)));
+    if (callingTargets.length === 0) return callingTargets;
+    const existingIds = new Set<string>();
+    for (const p of parts) {
+      const id = String(p.id);
+      existingIds.add(id);
+      existingIds.add(stripProtoPrefix(id));
+    }
+    return callingTargets.filter((t) => {
+      const id = String(t.id);
+      return !existingIds.has(id) && !existingIds.has(stripProtoPrefix(id));
+    });
   }, [callingTargets, parts]);
 
   const selSet = useMemo(() => new Set(selParts), [selParts]);
@@ -294,6 +318,8 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
     return { all: parts.length, connected, disconnected: parts.length - connected, muted, unmuted, speaking, weak, onstage };
   }, [parts, cellIdxMap]);
 
+  const filterSelSet = effectiveFilter === 'selected' ? selSet : null;
+
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
     const filtered = parts.filter((p) => {
@@ -308,7 +334,7 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
         const isWeak = p.online && st && ((st.rxLossPct ?? 0) >= 1 || (st.txLossPct ?? 0) >= 1);
         if (!isWeak) return false;
       }
-      if (effectiveFilter === 'selected' && !selSet.has(p.id)) return false;
+      if (filterSelSet && !filterSelSet.has(p.id)) return false;
       if (!q) return true;
       return `${p.name || ''} ${p.id || ''} ${p.protocol || ''}`.toLowerCase().includes(q);
     });
@@ -325,9 +351,9 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
       };
       const diff = rank(a) - rank(b);
       if (diff !== 0) return diff;
-      return (a.name || a.id).localeCompare(b.name || b.id, 'vi');
+      return viCollator.compare(a.name || a.id, b.name || b.id);
     });
-  }, [parts, effectiveFilter, search, selSet, cellIdxMap]);
+  }, [parts, effectiveFilter, search, filterSelSet, cellIdxMap]);
 
   const visibleIds = useMemo(() => visible.map((p) => p.id), [visible]);
   const visibleIdSet = useMemo(() => new Set(visibleIds), [visibleIds]);
@@ -348,16 +374,24 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
   useEffect(() => {
     if (!activePinMenu) return;
     const close = () => setPinMenu(null);
+    const onMouseDown = (e: MouseEvent) => {
+      if (pinMenuRef.current && e.target instanceof Node && pinMenuRef.current.contains(e.target)) return;
+      close();
+    };
+    const onScroll = (e: Event) => {
+      if (pinMenuRef.current && e.target instanceof Node && pinMenuRef.current.contains(e.target)) return;
+      close();
+    };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') close();
     };
-    window.addEventListener('mousedown', close);
-    window.addEventListener('scroll', close, true);
+    window.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', close);
     window.addEventListener('keydown', onKey);
     return () => {
-      window.removeEventListener('mousedown', close);
-      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', close);
       window.removeEventListener('keydown', onKey);
     };
@@ -385,6 +419,18 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
   };
 
   const hasSel = selParts.length > 0;
+  const selectedOnlineIds = useMemo(() => {
+    if (!selParts.length) return [] as string[];
+    const onlineSet = new Set(parts.filter((p) => p.online).map((p) => p.id));
+    return selParts.filter((id) => onlineSet.has(id));
+  }, [parts, selParts]);
+  const selectedOfflineIds = useMemo(() => {
+    if (!selParts.length) return [] as string[];
+    const onlineSet = new Set(parts.filter((p) => p.online).map((p) => p.id));
+    return selParts.filter((id) => !onlineSet.has(id));
+  }, [parts, selParts]);
+  const hasSelOnline = selectedOnlineIds.length > 0;
+  const hasSelOffline = selectedOfflineIds.length > 0;
   const disconnectedIds = useMemo(() => parts.filter((p) => !p.online).map((p) => p.id), [parts]);
   const otherConfs = useMemo(() => confs.filter((c) => String(c.id) !== String(conf?.id)), [confs, conf?.id]);
   const activeTargetConf =
@@ -393,12 +439,17 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
       : '';
 
   const batchAct = (action: string, on: boolean) => {
-    if (!hasSel) return;
+    if (action === 'call') {
+      if (!hasSelOffline) return;
+      onAction?.('call', selectedOfflineIds, true);
+      return;
+    }
+    if (!hasSelOnline) return;
     if (action === 'disconnect') {
       setConfirmDisconnect(true);
       return;
     }
-    onAction?.(action, selParts, on);
+    onAction?.(action, selectedOnlineIds, on);
   };
 
   const quickSelect = (mode: string) => {
@@ -504,26 +555,26 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
         <span className="ops-divider-v" />
 
         <div style={styles.iconGroup}>
-          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={!hasSel} title="Tắt mic đã chọn" onClick={() => batchAct('mic', false)}><MicOff size={13} /></button>
-          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={!hasSel} title="Bật mic đã chọn" onClick={() => batchAct('mic', true)}><Mic size={13} /></button>
-          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={!hasSel} title="Tắt camera đã chọn" onClick={() => batchAct('camera', false)}><VideoOff size={13} /></button>
-          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={!hasSel} title="Bật camera đã chọn" onClick={() => batchAct('camera', true)}><Video size={13} /></button>
+          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={!hasSelOnline} title={hasSelOnline ? `Tắt mic (${selectedOnlineIds.length} đang kết nối)` : 'Chọn điểm cầu đang kết nối để tắt mic'} onClick={() => batchAct('mic', false)}><MicOff size={13} /></button>
+          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={!hasSelOnline} title={hasSelOnline ? `Bật mic (${selectedOnlineIds.length} đang kết nối)` : 'Chọn điểm cầu đang kết nối để bật mic'} onClick={() => batchAct('mic', true)}><Mic size={13} /></button>
+          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={!hasSelOnline} title={hasSelOnline ? `Tắt camera (${selectedOnlineIds.length} đang kết nối)` : 'Chọn điểm cầu đang kết nối để tắt camera'} onClick={() => batchAct('camera', false)}><VideoOff size={13} /></button>
+          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={!hasSelOnline} title={hasSelOnline ? `Bật camera (${selectedOnlineIds.length} đang kết nối)` : 'Chọn điểm cầu đang kết nối để bật camera'} onClick={() => batchAct('camera', true)}><Video size={13} /></button>
         </div>
 
         <span className="ops-divider-v" />
 
         <div style={styles.iconGroup}>
-          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={!hasSel} title="Tắt loa đã chọn" onClick={() => batchAct('audioOut', false)}><VolumeX size={13} /></button>
-          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={!hasSel} title="Bật loa đã chọn" onClick={() => batchAct('audioOut', true)}><Volume2 size={13} /></button>
-          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={!hasSel} title="Tắt nhận hình đã chọn" onClick={() => batchAct('videoOut', false)}><MonitorOff size={13} /></button>
-          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={!hasSel} title="Bật nhận hình đã chọn" onClick={() => batchAct('videoOut', true)}><Monitor size={13} /></button>
+          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={!hasSelOnline} title={hasSelOnline ? `Tắt loa (${selectedOnlineIds.length} đang kết nối)` : 'Chọn điểm cầu đang kết nối để tắt loa'} onClick={() => batchAct('audioOut', false)}><VolumeX size={13} /></button>
+          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={!hasSelOnline} title={hasSelOnline ? `Bật loa (${selectedOnlineIds.length} đang kết nối)` : 'Chọn điểm cầu đang kết nối để bật loa'} onClick={() => batchAct('audioOut', true)}><Volume2 size={13} /></button>
+          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={!hasSelOnline} title={hasSelOnline ? `Tắt nhận hình (${selectedOnlineIds.length} đang kết nối)` : 'Chọn điểm cầu đang kết nối để tắt nhận hình'} onClick={() => batchAct('videoOut', false)}><MonitorOff size={13} /></button>
+          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={!hasSelOnline} title={hasSelOnline ? `Bật nhận hình (${selectedOnlineIds.length} đang kết nối)` : 'Chọn điểm cầu đang kết nối để bật nhận hình'} onClick={() => batchAct('videoOut', true)}><Monitor size={13} /></button>
         </div>
 
         <span className="ops-divider-v" />
 
         <div style={styles.iconGroup}>
-          <button type="button" className="ops-btn ops-btn--xs ops-btn--emerald-soft" style={styles.actBtn} disabled={!hasSel} title="Gọi các điểm cầu đã chọn" onClick={() => batchAct('call', true)}><Phone size={12} /></button>
-          <button type="button" className="ops-btn ops-btn--xs ops-btn--red-soft" style={styles.actBtn} disabled={!hasSel} title="Ngắt kết nối đã chọn" onClick={() => batchAct('disconnect', false)}><PhoneOff size={12} /></button>
+          <button type="button" className="ops-btn ops-btn--xs ops-btn--emerald-soft" style={styles.actBtn} disabled={!hasSelOffline || !conf?.active} title={hasSelOffline ? `Gọi (${selectedOfflineIds.length} chưa kết nối)` : 'Chọn điểm cầu chưa kết nối để gọi'} onClick={() => batchAct('call', true)}><Phone size={12} /></button>
+          <button type="button" className="ops-btn ops-btn--xs ops-btn--red-soft" style={styles.actBtn} disabled={!hasSelOnline} title={hasSelOnline ? `Ngắt kết nối (${selectedOnlineIds.length} đang kết nối)` : 'Chọn điểm cầu đang kết nối để ngắt'} onClick={() => batchAct('disconnect', false)}><PhoneOff size={12} /></button>
         </div>
 
         {hasSel && (
@@ -584,7 +635,7 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
         </div>
       </div>
 
-      {hasSel && otherConfs.length > 0 && (
+      {hasSelOnline && otherConfs.length > 0 && (
         <div className="ops-subpanel" style={styles.transferBar}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
             <ArrowRightLeft size={13} color="var(--text-accent)" />
@@ -608,11 +659,11 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
             className="ops-btn ops-btn--sm ops-btn--primary"
             disabled={!activeTargetConf}
             onClick={() => {
-              onMove?.(activeTargetConf, selParts);
+              onMove?.(activeTargetConf, selectedOnlineIds);
               setTargetConf(null);
             }}
           >
-            Chuyển ({selParts.length})
+            Chuyển ({selectedOnlineIds.length})
           </button>
         </div>
       )}
@@ -651,6 +702,39 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
               </tr>
             ) : (
               <>
+                {optimisticCallingRows.map((c) => (
+                  <tr key={`calling:${c.id}`} style={{ backgroundColor: 'var(--surface-sub)' }}>
+                    <td style={{ textAlign: 'center' }} />
+                    <td style={{ fontWeight: 700 }}>{c.name || c.id}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 600, color: 'var(--text-accent)', whiteSpace: 'nowrap' }}>
+                        <Loader2 size={11} className="ops-spin" />
+                        <span>Đang gọi...</span>
+                      </span>
+                    </td>
+                    <td className="ops-mono" style={{ color: 'var(--text-muted)', textTransform: 'uppercase', whiteSpace: 'nowrap' }}>{c.protocol || 'SIP'}</td>
+                    <td className="ops-mono" style={{ color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{c.id}</td>
+                    <td className="ops-mono" style={{ color: 'var(--text-dim)' }}>—</td>
+                    <td className="ops-mono" style={{ color: 'var(--text-dim)' }}>—</td>
+                    <td className="ops-mono" style={{ color: 'var(--text-dim)' }}>—</td>
+                    <td className="ops-mono" style={{ color: 'var(--text-dim)' }}>—</td>
+                    <td className="ops-mono" style={{ color: 'var(--text-dim)' }}>—</td>
+                    <td style={{ textAlign: 'center', color: 'var(--text-dim)' }}>—</td>
+                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      {onCancelCalling && (
+                        <button
+                          type="button"
+                          className="ops-btn ops-btn--xs ops-btn--red-soft"
+                          style={{ height: 22, padding: '0 7px' }}
+                          title="Hủy cuộc gọi đang thực hiện"
+                          onClick={() => onCancelCalling(c.id)}
+                        >
+                          <X size={10} /> Hủy
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
                 {padTop > 0 && (
                   <tr aria-hidden="true">
                     <td colSpan={12} style={{ height: padTop, padding: 0, border: 'none' }} />
@@ -714,6 +798,8 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
                         : 'var(--text-success)';
 
                   const isTouchPicked = touchMode && touchPick?.kind === 'participant' && touchPick.id === p.id;
+                  const isCallingRow = !p.online && (callingSet.has(String(p.id)) || callingSet.has(stripProtoPrefix(String(p.id))));
+                  const canDragRow = !touchMode && !isCallingRow;
 
                   return (
                     <tr
@@ -726,11 +812,6 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
                             ? { cursor: 'pointer' }
                             : undefined
                       }
-                      draggable={!touchMode}
-                      onDragStart={(e) => {
-                        if (touchMode) return;
-                        setDrag(e, { kind: 'participant', id: p.id, conf: String(conf?.id || ''), label: p.name || p.id });
-                      }}
                       onPointerDown={(e) => {
                         if (!touchMode) return;
                         const el = e.target as HTMLElement | null;
@@ -780,7 +861,27 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
                         />
                       </td>
                       <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+                        <div
+                          draggable={canDragRow}
+                          onDragStart={(e) => {
+                            if (!canDragRow) {
+                              e.preventDefault();
+                              return;
+                            }
+                            e.stopPropagation();
+                            setDrag(e, { kind: 'participant', id: p.id, conf: String(conf?.id || ''), label: p.name || p.id });
+                          }}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 5,
+                            minWidth: 0,
+                            cursor: canDragRow ? 'grab' : undefined,
+                            userSelect: canDragRow ? 'none' : undefined,
+                          }}
+                          title={canDragRow ? `${p.name || p.id} — kéo thả vào ô trên Sân khấu để ghim` : undefined}
+                        >
+                          {canDragRow && <GripVertical size={11} color="var(--text-dim)" style={{ flexShrink: 0 }} />}
                           <span style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name || p.id}</span>
                           {p.speaking && (
                             <span title="Đang nói" style={{ display: 'inline-flex', color: 'var(--badge-emerald-text)', flexShrink: 0 }}>
@@ -803,7 +904,7 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
                         </div>
                       </td>
                       <td style={{ whiteSpace: 'nowrap' }}>
-                        {!p.online && callingSet.has(String(p.id)) ? (
+                        {isCallingRow ? (
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 600, color: 'var(--text-accent)', whiteSpace: 'nowrap' }}>
                             <Loader2 size={11} className="ops-spin" />
                             <span>Đang gọi...</span>
@@ -848,10 +949,23 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
                           {!p.online ? (
-                            callingSet.has(String(p.id)) ? (
-                              <button type="button" className="ops-btn ops-btn--xs ops-btn--sky-soft" style={{ height: 22, padding: '0 7px', opacity: 1, cursor: 'default' }} disabled>
-                                <Loader2 size={10} className="ops-spin" /> Đang gọi
-                              </button>
+                            isCallingRow ? (
+                              <>
+                                <button type="button" className="ops-btn ops-btn--xs ops-btn--sky-soft" style={{ height: 22, padding: '0 7px', opacity: 1, cursor: 'default' }} disabled>
+                                  <Loader2 size={10} className="ops-spin" /> Đang gọi
+                                </button>
+                                {onCancelCalling && (
+                                  <button
+                                    type="button"
+                                    className="ops-btn ops-btn--xs ops-btn--red-soft"
+                                    style={{ height: 22, padding: '0 7px' }}
+                                    title="Hủy cuộc gọi đang thực hiện"
+                                    onClick={() => onCancelCalling(String(p.id))}
+                                  >
+                                    <X size={10} /> Hủy
+                                  </button>
+                                )}
+                              </>
                             ) : (
                               <button type="button" className="ops-btn ops-btn--xs ops-btn--emerald-soft" style={{ height: 22, padding: '0 7px' }} disabled={!conf?.active} onClick={() => onAction?.('call', [p.id], true)}>
                                 <RefreshCw size={10} /> Gọi lại
@@ -859,7 +973,24 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
                             )
                           ) : (
                             <>
-                              <button type="button" className={`ops-icon-btn${p.isLecturer ? ' ops-icon-btn--active' : ''}`} style={styles.rowActBtn} title={p.isLecturer ? 'Bỏ Giảng viên' : 'Chỉ định Giảng viên'} onClick={() => onAction?.('lecturer', [p.id], !p.isLecturer)}>
+                              <button
+                                type="button"
+                                className="ops-icon-btn"
+                                style={{
+                                  ...styles.rowActBtn,
+                                  ...(p.isLecturer
+                                    ? {
+                                        color: 'var(--badge-amber-text)',
+                                        borderColor: 'var(--badge-amber-border)',
+                                      }
+                                    : undefined),
+                                }}
+                                title={p.isLecturer ? 'Bỏ Giảng viên' : 'Chỉ định Giảng viên'}
+                                onClick={(e) => {
+                                  e.currentTarget.blur();
+                                  onAction?.('lecturer', [p.id], !p.isLecturer);
+                                }}
+                              >
                                 <Star size={12} color={p.isLecturer ? 'var(--status-warning)' : 'currentColor'} />
                               </button>
                               <button type="button" className="ops-icon-btn" style={{ ...styles.rowActBtn, ...(!m.mic ? styles.rowActOff : {}) }} title={m.mic ? 'Tắt mic' : 'Bật mic'} onClick={() => onAction?.('mic', [p.id], !m.mic)}>
@@ -892,27 +1023,6 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
                     <td colSpan={12} style={{ height: padBottom, padding: 0, border: 'none' }} />
                   </tr>
                 )}
-                {optimisticCallingRows.map((c) => (
-                  <tr key={`calling:${c.id}`} style={{ backgroundColor: 'var(--surface-sub)' }}>
-                    <td style={{ textAlign: 'center' }} />
-                    <td style={{ fontWeight: 700 }}>{c.name || c.id}</td>
-                    <td style={{ whiteSpace: 'nowrap' }}>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 600, color: 'var(--text-accent)', whiteSpace: 'nowrap' }}>
-                        <Loader2 size={11} className="ops-spin" />
-                        <span>Đang gọi...</span>
-                      </span>
-                    </td>
-                    <td className="ops-mono" style={{ color: 'var(--text-muted)', textTransform: 'uppercase', whiteSpace: 'nowrap' }}>{c.protocol || 'SIP'}</td>
-                    <td className="ops-mono" style={{ color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{c.id}</td>
-                    <td className="ops-mono" style={{ color: 'var(--text-dim)' }}>—</td>
-                    <td className="ops-mono" style={{ color: 'var(--text-dim)' }}>—</td>
-                    <td className="ops-mono" style={{ color: 'var(--text-dim)' }}>—</td>
-                    <td className="ops-mono" style={{ color: 'var(--text-dim)' }}>—</td>
-                    <td className="ops-mono" style={{ color: 'var(--text-dim)' }}>—</td>
-                    <td style={{ textAlign: 'center', color: 'var(--text-dim)' }}>—</td>
-                    <td />
-                  </tr>
-                ))}
               </>
             )}
           </tbody>
@@ -1063,6 +1173,7 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
         totalSlots > 0 &&
         createPortal(
           <div
+            ref={pinMenuRef}
             className="ops-panel"
             style={{
               position: 'fixed',
@@ -1103,13 +1214,13 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
       {confirmDisconnect && (
         <ConfirmDialog
           title="Ngắt kết nối hàng loạt"
-          message={`Bạn có chắc muốn ngắt kết nối ${selParts.length} điểm cầu đã chọn khỏi phòng họp?`}
+          message={`Bạn có chắc muốn ngắt kết nối ${selectedOnlineIds.length} điểm cầu đang kết nối khỏi phòng họp?`}
           confirmLabel="Ngắt kết nối"
           danger
           onCancel={() => setConfirmDisconnect(false)}
           onConfirm={() => {
             setConfirmDisconnect(false);
-            onAction?.('disconnect', selParts, false);
+            onAction?.('disconnect', selectedOnlineIds, false);
           }}
         />
       )}

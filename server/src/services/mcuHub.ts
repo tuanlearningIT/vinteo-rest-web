@@ -308,7 +308,7 @@ export class McuHub {
     } finally {
       const errMsg = error ? (error instanceof Error ? error.message : String(error)) : null;
       if (this.auditWrite) {
-        await this.auditWrite(user ?? null, action, detail ?? null, {
+        void this.auditWrite(user ?? null, action, detail ?? null, {
           mcu,
           conf: conf ?? null,
           ok: !error,
@@ -317,13 +317,14 @@ export class McuHub {
           this.log.error?.('audit write failed', e?.message || e);
         });
       } else {
-        const entry = await this.store
+        void this.store
           .addAudit({ user: user ?? null, mcu, conf: conf ?? null, action, detail: detail ?? null, ok: !error, error: errMsg })
+          .then((entry: any) => {
+            if (entry) this.sse.send('audit', entry, (c: any) => c.hasPerm('audit.view'));
+          })
           .catch((e: any) => {
             this.log.error?.('audit write failed', e?.message || e);
-            return null;
           });
-        if (entry) this.sse.send('audit', entry, (c: any) => c.hasPerm('audit.view'));
       }
       if (conf && conf !== '-') this.scheduleRefresh(mcu, conf, 150);
       if (!conf || conf === '-' || /conference|start|stop/.test(action)) this.scheduleListRefresh(mcu);

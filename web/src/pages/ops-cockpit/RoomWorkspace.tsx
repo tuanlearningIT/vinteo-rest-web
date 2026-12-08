@@ -14,6 +14,8 @@ import {
   type SetStateAction,
 } from 'react';
 import {
+  Check,
+  ChevronDown,
   Hand,
   LayoutTemplate,
   List,
@@ -24,12 +26,13 @@ import {
   Plus,
   Rows2,
   SlidersHorizontal,
-  Star,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
+import { opsApi } from '@/services/opsApi';
 import { StatusDot } from '@/components/StatusDot';
+import { Z_INDEX } from '@/styles/zIndex';
 import { BannerPanel } from '@/features/operations';
 import { ParticipantGroupPanel } from '@/features/participants';
 import { SlotStageView } from '@/features/stage';
@@ -44,7 +47,7 @@ import {
   type SharedAddressbook,
   type TemplateItem,
 } from '@/types/vinteo';
-import { allowDrop, getDrag, hasInviteDragPayload } from '@/utils/dnd';
+import { allowDrop, clearDrag, getDrag, hasInviteDragPayload } from '@/utils/dnd';
 import { RightStudioRail } from './RightStudioRail';
 
 const InviteDialog = lazy(() => import('@/features/operations').then((m) => ({ default: m.InviteDialog })));
@@ -80,6 +83,10 @@ export interface RoomWorkspaceActions {
   runTemplate: (tpl: TemplateItem) => Promise<void>;
 }
 
+const EMPTY_CALLING_TARGETS: Array<{ confId: string; id: string; name: string; protocol: string }> = [];
+const EMPTY_CALLING_IDS: Set<string> = new Set();
+const stripProtoPrefix = (s: string): string => s.replace(/^(?:SIP|H323)\//i, '');
+
 export interface RoomWorkspaceProps {
   mcuId: string;
   confs: ConferenceSummary[];
@@ -97,6 +104,7 @@ export interface RoomWorkspaceProps {
   groups: ConferenceGroupNode[];
   onGroupsChanged: () => Promise<void>;
   sharedAddressbook: SharedAddressbook;
+  onAddressbookChanged?: () => Promise<void>;
   templates: TemplateItem[];
   touchMode?: boolean;
   rightOpen: boolean;
@@ -125,6 +133,7 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
   groups,
   onGroupsChanged,
   sharedAddressbook,
+  onAddressbookChanged,
   templates,
   touchMode = false,
   rightOpen,
@@ -136,7 +145,27 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
   say,
 }) => {
   const [workspaceMode, setWorkspaceMode] = useState<'list' | 'balanced' | 'stage'>('balanced');
+  const [modeMenuOpen, setModeMenuOpen] = useState(false);
+  const modeMenuRef = useRef<HTMLDivElement | null>(null);
   const [workbenchTab, setWorkbenchTab] = useState<'participants' | 'ops'>('participants');
+
+  useEffect(() => {
+    if (!modeMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (modeMenuRef.current && e.target instanceof Node && !modeMenuRef.current.contains(e.target)) {
+        setModeMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setModeMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [modeMenuOpen]);
   const [confirmEndConf, setConfirmEndConf] = useState<string | null>(null);
   const confirmEnd = confirmEndConf === activeConfId;
   const setConfirmEnd = (on: boolean) => setConfirmEndConf(on ? activeConfId : null);
@@ -154,11 +183,15 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const callingTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const autoClearingCellsRef = useRef<Map<string, number>>(new Map());
+  const pendingSlotPinsRef = useRef<Array<{ confId: string; id: string; cellIdx: number; label?: string; expiresAt: number }>>([]);
 
   useEffect(() => {
     const timers = callingTimersRef.current;
+    const clearMap = autoClearingCellsRef.current;
     return () => {
       for (const t of Object.values(timers)) clearTimeout(t);
+      clearMap.clear();
     };
   }, []);
 
@@ -219,16 +252,176 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
   );
 
   const activeCallingTargets = useMemo(() => {
-    const onlineIds = new Set(parts.filter((p) => p.online).map((p) => String(p.id)));
-    return Object.values(callingMap).filter(
-      (entry) => entry.confId === activeConfId && !onlineIds.has(entry.id)
+    const vals = Object.values(callingMap);
+    if (vals.length === 0) return EMPTY_CALLING_TARGETS;
+    const onlineSet = new Set<string>();
+    for (const p of parts) {
+      if (!p.online) continue;
+      const pid = String(p.id);
+      onlineSet.add(pid);
+      onlineSet.add(stripProtoPrefix(pid));
+    }
+    const filtered = vals.filter(
+      (entry) =>
+        entry.confId === activeConfId &&
+        !onlineSet.has(entry.id) &&
+        !onlineSet.has(stripProtoPrefix(entry.id))
     );
+    return filtered.length > 0 ? filtered : EMPTY_CALLING_TARGETS;
   }, [callingMap, activeConfId, parts]);
 
-  const activeCallingIds = useMemo(
-    () => new Set(activeCallingTargets.map((t) => t.id)),
-    [activeCallingTargets]
+  const activeCallingIds = useMemo(() => {
+    if (activeCallingTargets.length === 0) return EMPTY_CALLING_IDS;
+    const s = new Set<string>();
+    for (const t of activeCallingTargets) {
+      s.add(t.id);
+      s.add(stripProtoPrefix(t.id));
+    }
+    return s;
+  }, [activeCallingTargets]);
+
+  const cancelCalling = useCallback(
+    (rawId: string) => {
+      if (!activeConfId) return;
+      const id = String(rawId).trim();
+      if (!id) return;
+      const bareId = stripProtoPrefix(id);
+      const keysToRemove = new Set<string>([`${activeConfId}:${id}`, `${activeConfId}:${bareId}`]);
+      for (const k of Object.keys(callingTimersRef.current)) {
+        if (k.startsWith(`${activeConfId}:`)) {
+          const kId = k.slice(activeConfId.length + 1);
+          if (kId === id || stripProtoPrefix(kId) === bareId) keysToRemove.add(k);
+        }
+      }
+      for (const k of keysToRemove) {
+        if (callingTimersRef.current[k]) {
+          clearTimeout(callingTimersRef.current[k]);
+          delete callingTimersRef.current[k];
+        }
+      }
+      setCallingMap((cur) => {
+        let changed = false;
+        const copy = { ...cur };
+        for (const k of Object.keys(copy)) {
+          if (keysToRemove.has(k) || (k.startsWith(`${activeConfId}:`) && stripProtoPrefix(k.slice(activeConfId.length + 1)) === bareId)) {
+            delete copy[k];
+            changed = true;
+          }
+        }
+        return changed ? copy : cur;
+      });
+      pendingSlotPinsRef.current = pendingSlotPinsRef.current.filter(
+        (item) => !(item.confId === activeConfId && (item.id === id || stripProtoPrefix(item.id) === bareId))
+      );
+      const matched = parts.find((p) => String(p.id) === id || stripProtoPrefix(String(p.id)) === bareId);
+      const disconnectId = matched ? String(matched.id) : id;
+      if (mcuId) {
+        void opsApi.action(mcuId, activeConfId, 'disconnect', [disconnectId], false).catch(() => {});
+        const pinnedCells = detail?.layout?.cells || [];
+        const indicesToClear: number[] = [];
+        pinnedCells.forEach((cellPid, idx) => {
+          if (!cellPid) return;
+          const s = String(cellPid);
+          if (s === id || s === disconnectId || stripProtoPrefix(s) === bareId) {
+            indicesToClear.push(idx);
+          }
+        });
+        if (indicesToClear.length > 0) {
+          void (async () => {
+            for (const idx of indicesToClear) {
+              await opsApi.clear(mcuId, activeConfId, idx).catch(() => {});
+            }
+          })();
+        }
+      }
+    },
+    [activeConfId, detail?.layout?.cells, mcuId, parts]
   );
+
+  useEffect(() => {
+    if (!activeConfId || !conf?.active) return;
+    const pending = pendingSlotPinsRef.current;
+    if (pending.length === 0) return;
+    const now = Date.now();
+    const onlineParts = parts.filter((p) => p.online);
+    const remaining: typeof pending = [];
+    const matched: Array<{ cellIdx: number; pid: string; label?: string }> = [];
+
+    for (const item of pending) {
+      if (item.expiresAt <= now) continue;
+      if (item.confId !== activeConfId) {
+        remaining.push(item);
+        continue;
+      }
+      const bareItem = stripProtoPrefix(item.id);
+      const found = onlineParts.find(
+        (p) => String(p.id) === item.id || stripProtoPrefix(String(p.id)) === bareItem
+      );
+      if (found) {
+        matched.push({ cellIdx: item.cellIdx, pid: String(found.id), label: item.label || found.name });
+      } else {
+        remaining.push(item);
+      }
+    }
+    pendingSlotPinsRef.current = remaining;
+    if (matched.length === 0) return;
+    let cancelled = false;
+    void (async () => {
+      for (const m of matched) {
+        if (cancelled) break;
+        await actions.place(m.cellIdx, { kind: 'participant', id: m.pid }, m.label);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [actions, activeConfId, conf?.active, parts]);
+
+  useEffect(() => {
+    if (!mcuId || !activeConfId || !conf?.active) return;
+    if (detail?.id && String(detail.id) !== String(activeConfId)) return;
+    const pinnedCells = detail?.layout?.cells || [];
+    if (!pinnedCells.length) return;
+    const now = Date.now();
+    for (const [k, ts] of autoClearingCellsRef.current) {
+      if (now - ts > 30_000) autoClearingCellsRef.current.delete(k);
+    }
+    const byId = new Map<string, ParticipantInfo>();
+    for (const p of parts) {
+      const id = String(p.id);
+      const bare = stripProtoPrefix(id);
+      if (!byId.has(id) || p.online) byId.set(id, p);
+      if (!byId.has(bare) || p.online) byId.set(bare, p);
+    }
+
+    const toClear: number[] = [];
+    for (let idx = 0; idx < pinnedCells.length; idx++) {
+      const rawPid = pinnedCells[idx];
+      if (!rawPid) continue;
+      const pid = String(rawPid);
+      const barePid = stripProtoPrefix(pid);
+      const p = byId.get(pid) ?? byId.get(barePid);
+      if (p?.online) continue;
+      if (activeCallingIds.has(pid) || activeCallingIds.has(barePid)) continue;
+
+      const clearKey = `${mcuId}:${activeConfId}:${idx}:${pid}`;
+      const lastAttempt = autoClearingCellsRef.current.get(clearKey) ?? 0;
+      if (now - lastAttempt < 4000) continue;
+      autoClearingCellsRef.current.set(clearKey, now);
+      toClear.push(idx);
+    }
+    if (toClear.length === 0) return;
+    let cancelled = false;
+    void (async () => {
+      for (const idx of toClear) {
+        if (cancelled) break;
+        await opsApi.clear(mcuId, activeConfId, idx).catch(() => {});
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCallingIds, activeConfId, conf?.active, detail?.id, detail?.layout?.cells, mcuId, parts]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -333,9 +526,74 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
     [actions]
   );
 
-  const handleStagePlace = useCallback((idx: number, src: Record<string, unknown>, lbl?: string) => {
-    void actions.place(idx, src, lbl);
-  }, [actions]);
+  const handleStagePlace = useCallback(
+    (idx: number, src: Record<string, unknown>, lbl?: string) => {
+      if (!activeConfId) return;
+      const queuePendingPin = (id: string, label?: string) => {
+        const now = Date.now();
+        pendingSlotPinsRef.current = [
+          ...pendingSlotPinsRef.current.filter(
+            (item) =>
+              item.expiresAt > now &&
+              !(item.confId === activeConfId && (item.id === id || item.cellIdx === idx))
+          ),
+          { confId: activeConfId, id, cellIdx: idx, label, expiresAt: now + 30_000 },
+        ];
+      };
+
+      if (src.kind === 'account' && src.number) {
+        const num = String(src.number);
+        const onlineMatch = parts.find((p) => p.online && String(p.id) === num);
+        if (onlineMatch) {
+          void actions.place(idx, { kind: 'participant', id: String(onlineMatch.id) }, lbl);
+          return;
+        }
+        queuePendingPin(num, lbl);
+        if (!activeCallingIds.has(num)) {
+          markCalling([{ id: num, name: lbl }]);
+          void actions.invite([num]);
+        }
+        say?.(`Đang gọi "${lbl || num}" — sẽ tự động ghim vào ô #${idx + 1} khi kết nối.`);
+        return;
+      }
+
+      if (src.kind === 'address' && src.address) {
+        const addr = String(src.address).trim();
+        const proto = String(src.protocol || 'SIP');
+        const onlineMatch = parts.find(
+          (p) => p.online && (String(p.id) === addr || String(p.id).endsWith(`/${addr}`))
+        );
+        if (onlineMatch) {
+          void actions.place(idx, { kind: 'participant', id: String(onlineMatch.id) }, lbl);
+          return;
+        }
+        queuePendingPin(addr, lbl || addr);
+        if (!activeCallingIds.has(addr)) {
+          markCalling([{ id: addr, name: lbl || addr, protocol: proto }]);
+          void actions.dial(addr, proto);
+        }
+        say?.(`Đang gọi "${lbl || addr}" — sẽ tự động ghim vào ô #${idx + 1} khi kết nối.`);
+        return;
+      }
+
+      if (src.kind === 'participant' && src.id) {
+        const pid = String(src.id);
+        const existing = parts.find((p) => String(p.id) === pid);
+        if (existing && !existing.online) {
+          queuePendingPin(pid, lbl || existing.name || pid);
+          if (!activeCallingIds.has(pid)) {
+            markCalling([{ id: pid, name: lbl || existing.name || pid, protocol: existing.protocol || undefined }]);
+            void actions.participant('call', [pid], true);
+          }
+          say?.(`Đang gọi lại "${lbl || existing.name || pid}" — sẽ tự động ghim vào ô #${idx + 1} khi kết nối.`);
+          return;
+        }
+      }
+
+      void actions.place(idx, src, lbl);
+    },
+    [actions, activeCallingIds, activeConfId, markCalling, parts, say]
+  );
   const handleStageClear = useCallback((idx: number) => {
     void actions.clear(idx);
   }, [actions]);
@@ -370,6 +628,7 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
     e.preventDefault();
     setDropActive(false);
     const d = getDrag(e);
+    clearDrag();
     if (!d || !conf?.active) return;
     if (d.kind === 'account') {
       if (activeCallingIds.has(String(d.number))) return;
@@ -381,6 +640,39 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
       void actions.dial(d.address, d.protocol || 'SIP');
     } else if (d.kind === 'group') {
       handleInviteGroup(d.id, d.label);
+    } else if (d.kind === 'folder') {
+      const onlineIds = new Set<string>();
+      for (const p of parts) {
+        if (!p.online) continue;
+        const pid = String(p.id);
+        onlineIds.add(pid);
+        onlineIds.add(stripProtoPrefix(pid));
+      }
+      const accounts = d.items.filter(
+        (it) =>
+          it.kind === 'account' &&
+          it.number &&
+          !onlineIds.has(String(it.number)) &&
+          !activeCallingIds.has(String(it.number))
+      );
+      const addresses = d.items.filter(
+        (it) =>
+          it.kind === 'address' &&
+          it.address &&
+          !onlineIds.has(String(it.address)) &&
+          !onlineIds.has(stripProtoPrefix(String(it.address))) &&
+          !activeCallingIds.has(String(it.address))
+      );
+      if (accounts.length > 0) {
+        markCalling(accounts.map((a) => ({ id: String(a.number), name: a.label, protocol: a.protocol })));
+        void actions.invite(accounts.map((a) => String(a.number)));
+      }
+      if (addresses.length > 0) {
+        markCalling(addresses.map((a) => ({ id: a.address, name: a.label || a.address, protocol: a.protocol || 'SIP' })));
+        for (const a of addresses) {
+          void actions.dial(a.address, a.protocol || 'SIP');
+        }
+      }
     }
   };
 
@@ -423,19 +715,9 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
 
         <div style={styles.actionsZone}>
           {conf?.active && (
-            <>
-              <button type="button" className="ops-btn ops-btn--sm ops-btn--primary" onClick={() => setInviteOpen(true)} title="Mời điểm cầu (Ctrl+I)">
-                <UserPlus size={13} /> Mời
-              </button>
-              <button
-                type="button"
-                className={`ops-btn ops-btn--sm${conf.lecturerMode ? ' ops-btn--amber' : ''}`}
-                onClick={() => void actions.lecturerMode(!conf.lecturerMode)}
-                title={conf.lecturerMode ? 'Đang bật chế độ Giảng viên — bấm để tắt' : 'Bật chế độ Giảng viên toàn phòng'}
-              >
-                <Star size={12} /> {conf.lecturerMode ? 'Giảng viên: Bật' : 'Giảng viên'}
-              </button>
-            </>
+            <button type="button" className="ops-btn ops-btn--sm ops-btn--primary" onClick={() => setInviteOpen(true)} title="Mời điểm cầu (Ctrl+I)">
+              <UserPlus size={13} /> Mời
+            </button>
           )}
 
           {!conf?.active ? (
@@ -468,34 +750,85 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
 
           <span className="ops-divider-v" />
 
-          <div style={{ display: 'inline-flex', alignItems: 'center', border: '1px solid var(--border-default)', borderRadius: 'var(--radius-sm)', overflow: 'hidden' }} role="group" aria-label="Chế độ hiển thị phòng họp">
+          <div ref={modeMenuRef} style={{ position: 'relative' }}>
             <button
               type="button"
-              className={`ops-btn ops-btn--xs${workspaceMode === 'list' ? ' ops-btn--sky-soft' : ' ops-btn--ghost'}`}
-              style={{ border: 'none', borderRadius: 0 }}
-              onClick={() => setWorkspaceMode('list')}
-              title="Tập trung danh sách điểm cầu (thu gọn Sân khấu thành 1 dòng — phù hợp 100+ điểm cầu)"
+              className="ops-btn ops-btn--sm"
+              aria-haspopup="menu"
+              aria-expanded={modeMenuOpen}
+              onClick={() => setModeMenuOpen((v) => !v)}
+              title="Chế độ hiển thị phòng họp"
             >
-              <List size={12} /> Danh sách
+              {workspaceMode === 'list' ? (
+                <List size={12} />
+              ) : workspaceMode === 'stage' ? (
+                <LayoutTemplate size={12} />
+              ) : (
+                <Rows2 size={12} />
+              )}
+              <span>
+                {workspaceMode === 'list' ? 'Danh sách' : workspaceMode === 'stage' ? 'Sân khấu' : 'Cân bằng'}
+              </span>
+              <ChevronDown size={11} style={{ opacity: 0.7 }} />
             </button>
-            <button
-              type="button"
-              className={`ops-btn ops-btn--xs${workspaceMode === 'balanced' ? ' ops-btn--sky-soft' : ' ops-btn--ghost'}`}
-              style={{ border: 'none', borderLeft: '1px solid var(--border-subtle)', borderRadius: 0 }}
-              onClick={() => setWorkspaceMode('balanced')}
-              title="Cân bằng: Sân khấu + Bảng điểm cầu"
-            >
-              <Rows2 size={12} /> Cân bằng
-            </button>
-            <button
-              type="button"
-              className={`ops-btn ops-btn--xs${workspaceMode === 'stage' ? ' ops-btn--sky-soft' : ' ops-btn--ghost'}`}
-              style={{ border: 'none', borderLeft: '1px solid var(--border-subtle)', borderRadius: 0 }}
-              onClick={() => setWorkspaceMode('stage')}
-              title="Tập trung Sân khấu bố cục"
-            >
-              <LayoutTemplate size={12} /> Sân khấu
-            </button>
+
+            {modeMenuOpen && (
+              <div
+                role="menu"
+                className="ops-panel"
+                style={{
+                  position: 'absolute',
+                  top: 'calc(100% + 4px)',
+                  right: 0,
+                  minWidth: 205,
+                  padding: 4,
+                  zIndex: Z_INDEX.popover,
+                  boxShadow: 'var(--shadow-popover)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 2,
+                }}
+              >
+                {(
+                  [
+                    { id: 'list', label: 'Danh sách', desc: 'Thu gọn sân khấu thành 1 dòng', icon: List },
+                    { id: 'balanced', label: 'Cân bằng', desc: 'Sân khấu + Bảng điểm cầu', icon: Rows2 },
+                    { id: 'stage', label: 'Sân khấu', desc: 'Mở rộng toàn bộ sân khấu', icon: LayoutTemplate },
+                  ] as const
+                ).map(({ id, label, desc, icon: Icon }) => {
+                  const active = workspaceMode === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={active}
+                      className={`ops-btn ops-btn--sm${active ? ' ops-btn--sky-soft' : ' ops-btn--ghost'}`}
+                      style={{
+                        border: 'none',
+                        justifyContent: 'space-between',
+                        height: 'auto',
+                        padding: '5px 8px',
+                        textAlign: 'left',
+                      }}
+                      onClick={() => {
+                        setWorkspaceMode(id);
+                        setModeMenuOpen(false);
+                      }}
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                        <Icon size={13} style={{ flexShrink: 0 }} />
+                        <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.25 }}>
+                          <span style={{ fontSize: 12, fontWeight: 600 }}>{label}</span>
+                          <span style={{ fontSize: 10.5, fontWeight: 400, color: 'var(--text-muted)' }}>{desc}</span>
+                        </span>
+                      </span>
+                      {active && <Check size={12} style={{ flexShrink: 0 }} />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <button
@@ -512,18 +845,29 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
       <div className={`cockpit-room-grid${rightOpen ? '' : ' cockpit-room-grid--solo'}`}>
         <div
           className="cockpit-center"
-          style={dropActive ? { outline: '2px dashed var(--accent-primary)', outlineOffset: -2 } : undefined}
+          style={{
+            position: 'relative',
+            ...(dropActive ? { outline: '2px dashed var(--accent-primary)', outlineOffset: -4 } : undefined),
+          }}
+          onDragEnter={(e) => {
+            if (!conf?.active) return;
+            if (hasInviteDragPayload(e)) {
+              allowDrop(e, 'copy');
+              if (!dropActive) setDropActive(true);
+            }
+          }}
           onDragOver={(e) => {
             if (!conf?.active) return;
             if (hasInviteDragPayload(e)) {
-              allowDrop(e);
+              allowDrop(e, 'copy');
               if (!dropActive) setDropActive(true);
             }
           }}
           onDragLeave={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-              setDropActive(false);
+            if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) {
+              return;
             }
+            setDropActive(false);
           }}
           onDrop={handleCenterDrop}
         >
@@ -636,6 +980,7 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
                       confs={confs}
                       parts={parts}
                       callingTargets={activeCallingTargets}
+                      onCancelCalling={cancelCalling}
                       cells={effectiveCells}
                       totalSlots={totalSlots}
                       selParts={selParts}
@@ -681,6 +1026,7 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
               groups={groups}
               onGroupsChanged={onGroupsChanged}
               sharedAddressbook={sharedAddressbook}
+              onAddressbookChanged={onAddressbookChanged}
               templates={templates}
               touchMode={touchMode}
               touchPick={touchPick}
@@ -688,6 +1034,7 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
               onInviteNumber={handleInviteNumber}
               onInviteGroup={handleInviteGroup}
               onDialAddress={handleDialAddress}
+              onCancelCalling={cancelCalling}
               onRunTemplate={handleRunTemplate}
               onCloseRightRail={onToggleRight}
               run={run}
@@ -747,16 +1094,25 @@ const styles: Record<string, CSSProperties> = {
   workbench: { flex: '1 0 auto', display: 'flex', flexDirection: 'column', minWidth: 0 },
   workbenchBody: { padding: 8 },
   dropBanner: {
+    position: 'absolute',
+    top: 10,
+    left: '50%',
+    transform: 'translateX(-50%)',
+    zIndex: Z_INDEX.popover,
+    pointerEvents: 'none',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    padding: '8px 12px',
-    backgroundColor: 'var(--badge-sky-bg)',
-    border: '1px dashed var(--badge-sky-border)',
-    color: 'var(--badge-sky-text)',
+    padding: '8px 16px',
+    borderRadius: 'var(--radius-md)',
+    backgroundColor: 'var(--surface-panel)',
+    border: '1.5px dashed var(--accent-primary)',
+    color: 'var(--text-accent)',
     fontSize: 12,
     fontWeight: 600,
+    boxShadow: 'var(--shadow-popover)',
+    whiteSpace: 'nowrap',
   },
   touchBanner: {
     display: 'flex',

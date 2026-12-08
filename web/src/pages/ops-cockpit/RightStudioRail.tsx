@@ -14,6 +14,12 @@ import {
   type TemplateItem,
 } from '@/types/vinteo';
 
+const EMPTY_CONFS: ConferenceSummary[] = [];
+const EMPTY_DIR: DirectoryEntry[] = [];
+const EMPTY_GROUPS: ConferenceGroupNode[] = [];
+const EMPTY_SHARED_AB: SharedAddressbook = { groups: [], entries: [] };
+const EMPTY_TEMPLATES: TemplateItem[] = [];
+
 export interface RightStudioRailProps {
   mcuId: string;
   confId: string;
@@ -25,6 +31,7 @@ export interface RightStudioRailProps {
   groups?: ConferenceGroupNode[];
   onGroupsChanged?: () => Promise<void>;
   sharedAddressbook?: SharedAddressbook;
+  onAddressbookChanged?: () => Promise<void>;
   templates?: TemplateItem[];
   touchMode?: boolean;
   touchPick?: DragPayload | null;
@@ -32,7 +39,8 @@ export interface RightStudioRailProps {
   onInviteNumber?: (num: string) => void;
   onInviteGroup?: (groupId: string, label?: string) => void;
   onDialAddress?: (addr: string, proto: string) => void;
-  onRunTemplate?: (tpl: TemplateItem) => void;
+  onCancelCalling?: (id: string) => void;
+  onRunTemplate?: (tpl: TemplateItem) => void | Promise<void>;
   onCloseRightRail?: () => void;
   run: <T>(label: string, fn: () => Promise<T>) => Promise<T | null>;
 }
@@ -41,20 +49,22 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
   mcuId,
   confId,
   conf,
-  confs = [],
+  confs = EMPTY_CONFS,
   parts,
   callingIds,
-  directory = [],
-  groups = [],
+  directory = EMPTY_DIR,
+  groups = EMPTY_GROUPS,
   onGroupsChanged,
-  sharedAddressbook = { groups: [], entries: [] },
-  templates = [],
+  sharedAddressbook = EMPTY_SHARED_AB,
+  onAddressbookChanged,
+  templates = EMPTY_TEMPLATES,
   touchMode = false,
   touchPick = null,
   onTouchPick,
   onInviteNumber,
   onInviteGroup,
   onDialAddress,
+  onCancelCalling,
   onRunTemplate,
   onCloseRightRail,
   run,
@@ -119,11 +129,13 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
             callingIds={callingIds}
             directory={directory}
             sharedAddressbook={sharedAddressbook}
+            onAddressbookChanged={onAddressbookChanged}
             touchMode={touchMode}
             touchPick={touchPick}
             onTouchPick={onTouchPick}
             onInviteNumber={onInviteNumber}
             onDialAddress={onDialAddress}
+            onCancelCalling={onCancelCalling}
           />
         )}
 
@@ -151,9 +163,11 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
               templates.map((tpl) => {
                 const layoutLabel = tpl.mosaic ? MOSAICS[tpl.mosaic]?.label || tpl.mosaic : 'Tự động';
                 const targetConfId = tpl.conf || confId;
-                const targetConf =
-                  confs.find((c) => String(c.id) === String(targetConfId)) ||
-                  (String(targetConfId) === String(confId) ? conf : null);
+                const sameMcu = !tpl.mcu || tpl.mcu === mcuId;
+                const targetConf = sameMcu
+                  ? confs.find((c) => String(c.id) === String(targetConfId)) ||
+                    (String(targetConfId) === String(confId) ? conf : null)
+                  : null;
                 const isRoomRunning = !!targetConf?.active;
                 const isStarting = runningTplId === tpl.id;
                 const disabled = isRoomRunning || isStarting;

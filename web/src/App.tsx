@@ -33,7 +33,7 @@ export default function App() {
   const { booting, user, hasPerm, branding, setBrandingLocal, login, logout } = useOpsAuth();
   const { mcus, selectedMcu, setSelectedMcu, activeMcu, busy, portUsed, portTotal, licenseSummary, refreshAll, refreshMcuData } = useOpsInfra();
   const { online, alerts, unreadAlerts, say, run, markAlertsRead, clearAlerts } = useOpsAlerts();
-  const { directory, groups, sharedAb, templates, refreshGroups } = useOpsDirectory();
+  const { directory, groups, sharedAb, templates, refreshGroups, refreshAddressbook } = useOpsDirectory();
   const roomStore = useOpsRoomStore();
 
   const confs = useConferencesForMcu(selectedMcu);
@@ -137,37 +137,97 @@ export default function App() {
       },
       place: async (idx, source) => {
         if (!selectedMcu || !activeConfId) return;
-        await run(`Ghim vào ô #${idx + 1}`, () => opsApi.place(selectedMcu, activeConfId, idx, source));
-        await roomStore.refreshDetail(selectedMcu, activeConfId);
+        if (source.kind === 'participant' && typeof source.id === 'string') {
+          const pid = source.id;
+          roomStore.patchDetail(selectedMcu, activeConfId, (cur) => {
+            if (!cur.layout) return cur;
+            const cells = (cur.layout.cells || []).map((c) => (c === pid ? null : c));
+            while (cells.length <= idx) cells.push(null);
+            cells[idx] = pid;
+            return { ...cur, layout: { ...cur.layout, cells } };
+          });
+        }
+        const ok = await run(`Ghim vào ô #${idx + 1}`, () => opsApi.place(selectedMcu, activeConfId, idx, source));
+        if (ok === null) await roomStore.refreshDetail(selectedMcu, activeConfId);
+        else roomStore.scheduleRefreshDetail(selectedMcu, activeConfId);
       },
       clear: async (idx) => {
         if (!selectedMcu || !activeConfId) return;
-        await run(`Bỏ ghim ô #${idx + 1}`, () => opsApi.clear(selectedMcu, activeConfId, idx));
-        await roomStore.refreshDetail(selectedMcu, activeConfId);
+        roomStore.patchDetail(selectedMcu, activeConfId, (cur) => {
+          if (!cur.layout) return cur;
+          const cells = [...(cur.layout.cells || [])];
+          if (idx < cells.length) cells[idx] = null;
+          return { ...cur, layout: { ...cur.layout, cells } };
+        });
+        const ok = await run(`Bỏ ghim ô #${idx + 1}`, () => opsApi.clear(selectedMcu, activeConfId, idx));
+        if (ok === null) await roomStore.refreshDetail(selectedMcu, activeConfId);
+        else roomStore.scheduleRefreshDetail(selectedMcu, activeConfId);
       },
       clearAll: async () => {
         if (!selectedMcu || !activeConfId) return;
-        await run('Bỏ ghim toàn bộ bố cục', () => opsApi.clearAll(selectedMcu, activeConfId));
-        await roomStore.refreshDetail(selectedMcu, activeConfId);
+        roomStore.patchDetail(selectedMcu, activeConfId, (cur) => {
+          if (!cur.layout) return cur;
+          return { ...cur, layout: { ...cur.layout, cells: (cur.layout.cells || []).map(() => null) } };
+        });
+        const ok = await run('Bỏ ghim toàn bộ bố cục', () => opsApi.clearAll(selectedMcu, activeConfId));
+        if (ok === null) await roomStore.refreshDetail(selectedMcu, activeConfId);
+        else roomStore.scheduleRefreshDetail(selectedMcu, activeConfId);
       },
       swap: async (a, b) => {
         if (!selectedMcu || !activeConfId) return;
-        await run('Hoán đổi ô', () => opsApi.swap(selectedMcu, activeConfId, a, b));
-        await roomStore.refreshDetail(selectedMcu, activeConfId);
+        roomStore.patchDetail(selectedMcu, activeConfId, (cur) => {
+          if (!cur.layout) return cur;
+          const cells = [...(cur.layout.cells || [])];
+          const max = Math.max(a, b);
+          while (cells.length <= max) cells.push(null);
+          [cells[a], cells[b]] = [cells[b] ?? null, cells[a] ?? null];
+          return { ...cur, layout: { ...cur.layout, cells } };
+        });
+        const ok = await run('Hoán đổi ô', () => opsApi.swap(selectedMcu, activeConfId, a, b));
+        if (ok === null) await roomStore.refreshDetail(selectedMcu, activeConfId);
+        else roomStore.scheduleRefreshDetail(selectedMcu, activeConfId);
       },
       participant: async (action, ids, on) => {
         if (!selectedMcu || !activeConfId || !ids.length) return;
+        const idSet = new Set(ids.map(String));
+        const val = on !== false;
+        roomStore.patchDetail(selectedMcu, activeConfId, (cur) => {
+          if (action === 'remove') {
+            return { ...cur, participants: cur.participants.filter((p) => !idSet.has(String(p.id))) };
+          }
+          return {
+            ...cur,
+            participants: cur.participants.map((p) => {
+              if (!idSet.has(String(p.id))) {
+                if ((action === 'lecturer' || action === 'giveFloor') && val && p.isLecturer) {
+                  return { ...p, isLecturer: false };
+                }
+                return p;
+              }
+              if (action === 'mic') return { ...p, media: { ...p.media, mic: val } };
+              if (action === 'camera') return { ...p, media: { ...p.media, camera: val } };
+              if (action === 'audioOut') return { ...p, media: { ...p.media, audioOut: val } };
+              if (action === 'videoOut') return { ...p, media: { ...p.media, videoOut: val } };
+              if (action === 'lecturer') return { ...p, isLecturer: val };
+              if (action === 'giveFloor') return { ...p, isLecturer: true, requestingFloor: false, media: { ...p.media, mic: true } };
+              if (action === 'disconnect') return { ...p, online: false, speaking: false };
+              return p;
+            }),
+          };
+        });
         const CHUNK = 200;
-        await run(`Thao tác ${action}${ids.length > 1 ? ` (${ids.length})` : ''}`, async () => {
+        const ok = await run(`Thao tác ${action}${ids.length > 1 ? ` (${ids.length})` : ''}`, async () => {
           if (ids.length <= CHUNK) {
             await opsApi.action(selectedMcu, activeConfId, action, ids, on);
-            return;
+            return true;
           }
           for (let i = 0; i < ids.length; i += CHUNK) {
             await opsApi.action(selectedMcu, activeConfId, action, ids.slice(i, i + CHUNK), on);
           }
+          return true;
         });
-        await roomStore.refreshDetail(selectedMcu, activeConfId);
+        if (ok === null) await roomStore.refreshDetail(selectedMcu, activeConfId);
+        else roomStore.scheduleRefreshDetail(selectedMcu, activeConfId);
       },
       move: async (toConf, ids) => {
         if (!selectedMcu || !activeConfId) return;
@@ -318,6 +378,7 @@ export default function App() {
             groups={groups}
             onGroupsChanged={refreshGroups}
             sharedAddressbook={sharedAb}
+            onAddressbookChanged={refreshAddressbook}
             templates={templates}
             touchMode={touchMode}
             rightOpen={rightOpen}

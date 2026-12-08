@@ -20,7 +20,7 @@ import { PromptDialog } from '@/components/PromptDialog';
 import { opsApi } from '@/services';
 import { Z_INDEX } from '@/styles/zIndex';
 import type { ConferenceGroupNode, ConferenceSummary, DirectoryEntry } from '@/types/vinteo';
-import { allowDrop, getDrag, setDrag } from '@/utils/dnd';
+import { allowDrop, clearDrag, getDrag, hasDragPayload, hasGroupDragPayload, setDrag } from '@/utils/dnd';
 
 export interface GroupsTreePanelProps {
   mcuId: string;
@@ -269,19 +269,29 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
             setDropRootOver(false);
           }}
           onDragOver={(e) => {
+            if (!hasDragPayload(e)) return;
             if (draggingGroupId && isSelfOrDescendant(groups, draggingGroupId, node.id)) {
+              e.stopPropagation();
               return;
             }
+            e.stopPropagation();
             allowDrop(e);
             setDropGroupId(node.id);
           }}
-          onDragLeave={() => setDropGroupId((cur) => (cur === node.id ? null : cur))}
+          onDragLeave={(e) => {
+            if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) {
+              return;
+            }
+            setDropGroupId((cur) => (cur === node.id ? null : cur));
+          }}
           onDrop={async (e) => {
             e.preventDefault();
             e.stopPropagation();
             setDropGroupId(null);
+            setDropRootOver(false);
             setDraggingGroupId(null);
             const d = getDrag(e);
+            clearDrag();
             if (!d) return;
             if (d.kind === 'group') {
               if (isSelfOrDescendant(groups, d.id, node.id)) return;
@@ -503,16 +513,21 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
           outlineOffset: -3,
         }}
         onDragOver={(e) => {
+          if (!hasGroupDragPayload(e)) return;
           allowDrop(e);
           setDropRootOver(true);
         }}
         onDragLeave={(e) => {
-          if (e.currentTarget === e.target) setDropRootOver(false);
+          if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) {
+            return;
+          }
+          setDropRootOver(false);
         }}
         onDrop={async (e) => {
           e.preventDefault();
           setDropRootOver(false);
           const d = getDrag(e);
+          clearDrag();
           if (d?.kind === 'group') {
             await run(`Đưa "${d.label || 'nhóm'}" ra cấp gốc`, () => opsApi.updateGroup(d.id, { parentId: null }));
             await onGroupsChanged?.();

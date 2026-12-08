@@ -88,7 +88,7 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
               className="ops-input ops-input--sm"
               value={form.org || ''}
               onChange={(e) => setForm({ ...form, org: e.target.value })}
-              placeholder="Trung tâm Điều hành Hội nghị"
+              placeholder="Trung tâm Điều hành Hội nghị Truyền hình"
             />
           </div>
 
