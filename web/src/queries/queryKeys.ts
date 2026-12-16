@@ -1,0 +1,18 @@
+export const queryKeys = {
+  users: ['admin', 'users'] as const,
+  addressbook: ['admin', 'addressbook'] as const,
+  templates: ['admin', 'templates'] as const,
+  schedules: ['admin', 'schedules'] as const,
+  recordings: (mcu: string, q: Record<string, string>) => ['admin', 'recordings', mcu, q] as const,
+  cdr: (mcu: string, q: Record<string, string>) => ['admin', 'cdr', mcu, q] as const,
+  audit: (limit: number, search: string) => ['admin', 'audit', limit, search] as const,
+  securityLogs: (limit: number) => ['admin', 'security-logs', limit] as const,
+  developerLogs: (limit: number) => ['admin', 'developer-logs', limit] as const,
+  systemStatus: (mcu: string) => ['system', 'status', mcu] as const,
+  gateways: (mcu: string) => ['system', 'gateways', mcu] as const,
+  licenses: (mcu: string) => ['system', 'licenses', mcu] as const,
+  systemSettings: (mcu: string) => ['system', 'settings', mcu] as const,
+  webhooks: (mcu: string) => ['system', 'webhooks', mcu] as const,
+  oauthKeys: ['system', 'oauth-keys'] as const,
+  branding: ['system', 'branding'] as const,
+};

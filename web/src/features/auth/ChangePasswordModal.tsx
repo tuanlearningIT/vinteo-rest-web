@@ -1,5 +1,6 @@
 import { useEffect, useState, type FC, type FormEvent } from 'react';
-import { KeyRound, X } from 'lucide-react';
+import { KeyRound } from 'lucide-react';
+import { RmxModal } from '@/components/RmxModal';
 import { opsApi } from '@/services';
 import { getErrorMessage } from '@/utils/formatters';
 
@@ -42,17 +43,20 @@ export const ChangePasswordModal: FC<ChangePasswordModalProps> = ({ onClose, onS
   };
 
   return (
-    <div className="ops-modal-overlay" role="dialog" aria-modal="true" aria-label="Đổi mật khẩu" onClick={onClose}>
-      <div className="ops-panel" style={{ width: 380, maxWidth: '94vw', overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
-        <div className="rmx-pane-header" style={{ height: 36, padding: '0 12px' }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <KeyRound size={14} /> Đổi mật khẩu
-          </span>
-          <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" onClick={onClose} aria-label="Đóng">
-            <X size={14} />
-          </button>
-        </div>
-        <form onSubmit={(e) => void submit(e)} style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+    <RmxModal
+      title={
+        <>
+          <KeyRound size={14} /> Đổi mật khẩu
+        </>
+      }
+      ariaLabel="Đổi mật khẩu"
+      width={380}
+      closeOnBackdrop
+      onClose={onClose}
+      rawContent
+    >
+      <form onSubmit={(e) => void submit(e)} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+          <div className="rmx-modal-body" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 600 }}>
             Mật khẩu hiện tại
             <input className="ops-input" type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required autoFocus />
@@ -66,14 +70,14 @@ export const ChangePasswordModal: FC<ChangePasswordModalProps> = ({ onClose, onS
             <input className="ops-input" type="password" autoComplete="new-password" minLength={6} value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
           </label>
           {error && <div className="ops-error-box">{error}</div>}
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+          </div>
+          <div className="rmx-modal-footer" style={{ justifyContent: 'flex-end', gap: 8 }}>
             <button type="button" className="ops-btn ops-btn--sm" onClick={onClose}>Hủy</button>
             <button type="submit" className="ops-btn ops-btn--sm ops-btn--primary" disabled={busy}>
               {busy ? 'Đang lưu...' : 'Cập nhật mật khẩu'}
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </RmxModal>
   );
 };

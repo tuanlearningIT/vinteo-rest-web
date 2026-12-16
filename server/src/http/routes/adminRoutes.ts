@@ -71,8 +71,8 @@ export function registerAdminRoutes(r: ApiRouter, { jsonStore, auditService, sch
       const res = await scheduler.runNow(params.id);
       await auditService.write(userOf(req), 'schedule.runNow', { id: params.id, ok: res.ok });
       return res;
-    } catch (e: any) {
-      throw new HttpError(400, e.message);
+    } catch (e: unknown) {
+      throw new HttpError(400, e instanceof Error ? e.message : 'Không thể chạy lịch họp');
     }
   });
 
@@ -90,12 +90,17 @@ export function registerAdminRoutes(r: ApiRouter, { jsonStore, auditService, sch
 
   r.post('/api/addressbook/groups', { perm: 'console' }, async ({ req, body }) => {
     need(body, 'name');
-    const g = await jsonStore.upsertAddressGroup({
-      id: body.id || `abg_${Date.now()}`,
-      name: String(body.name).trim(),
-    });
-    await auditService.write(userOf(req), 'addressbook.groupSave', { name: g.name });
-    return g;
+    try {
+      const g = await jsonStore.upsertAddressGroup({
+        id: body.id || `abg_${Date.now()}`,
+        name: String(body.name).trim(),
+        parentId: body.parentId ? String(body.parentId) : null,
+      });
+      await auditService.write(userOf(req), 'addressbook.groupSave', { name: g.name, parentId: g.parentId });
+      return g;
+    } catch (e: unknown) {
+      throw new HttpError(400, e instanceof Error ? e.message : 'Không thể lưu nhóm danh bạ');
+    }
   });
 
   r.delete('/api/addressbook/groups/:id', { perm: 'console' }, async ({ req, params }) => {

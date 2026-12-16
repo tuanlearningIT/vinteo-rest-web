@@ -2,8 +2,10 @@
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import express from 'express';
 import { createRouter, sendError, sendJson } from './http/router.ts';
 import { createSseHub } from './http/sse.ts';
+import { createWsHub } from './http/ws.ts';
 import { createStatic } from './http/static.ts';
 import { registerApi } from './http/routes/index.ts';
 import { createStore } from './store/index.ts';
@@ -42,20 +44,49 @@ export async function createApp(config: ServerConfig, { logger = console }: { lo
   const auditLogger = await createAuditLogger(dataDir);
 
   let lastWatched = new Set<string>();
-  const sse = createSseHub({
-    onWatchChange: () => {
-      const cur = sse.watched();
-      let hasNew = false;
-      for (const k of cur) {
-        if (!lastWatched.has(k)) {
-          hasNew = true;
-          break;
-        }
+  const handleWatchChange = () => {
+    const cur = realtimeHub.watched();
+    let hasNew = false;
+    for (const k of cur) {
+      if (!lastWatched.has(k)) {
+        hasNew = true;
+        break;
       }
-      lastWatched = cur;
-      if (hasNew) hub.refreshWatched().catch(() => {});
-    },
+    }
+    lastWatched = cur;
+    if (hasNew) hub.refreshWatched().catch(() => {});
+  };
+
+  const sseHub = createSseHub({ onWatchChange: handleWatchChange });
+  const wsHub = createWsHub({
+    onWatchChange: handleWatchChange,
+    resolveSession: (req) => authService.resolveSession(req as AuthedRequest),
   });
+
+  const realtimeHub = {
+    get size() {
+      return sseHub.size + wsHub.size;
+    },
+    watched(): Set<string> {
+      const merged = new Set<string>(sseHub.watched());
+      for (const w of wsHub.watched()) merged.add(w);
+      return merged;
+    },
+    connect: sseHub.connect,
+    send(event: string, data: unknown, filter?: (c: { hasPerm: (p: string) => boolean }) => boolean): void {
+      sseHub.send(event, data, filter);
+      wsHub.send(event, data, filter);
+    },
+    closeForUser(userId: string | null | undefined): void {
+      sseHub.closeForUser(userId);
+      wsHub.closeForUser(userId);
+    },
+    close(): void {
+      sseHub.close();
+      wsHub.close();
+    },
+  };
+  const sse = realtimeHub;
   const auditService = createAuditService({
     auditLogger,
     store,
@@ -104,9 +135,11 @@ export async function createApp(config: ServerConfig, { logger = console }: { lo
 
   const serveStatic = config.webRoot ? createStatic(config.webRoot) : null;
 
-  const server = http.createServer(async (req, res) => {
+  const expressApp = express();
+  expressApp.disable('x-powered-by');
+  expressApp.use(async (req, res) => {
     try {
-      const areq = req as AuthedRequest;
+      const areq = req as unknown as AuthedRequest;
       const url = new URL(req.url || '/', 'http://local');
 
       const hook = url.pathname.match(/^\/hooks\/([^/]+)\/?$/);
@@ -141,6 +174,9 @@ export async function createApp(config: ServerConfig, { logger = console }: { lo
       sendError(res, err);
     }
   });
+
+  const server = http.createServer(expressApp);
+  wsHub.attach(server);
 
   return {
     server,

@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState, type CSSProperties, type FC } from 'react';
-import { AlertTriangle, Bell, CheckCircle2, Trash2, Wifi, WifiOff, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Wifi, WifiOff, X } from 'lucide-react';
 import { Z_INDEX } from '@/styles/zIndex';
 import type { AlertItem, VinteoLicenseSummary } from '@/types/vinteo';
 import { formatTimeVi } from '@/utils/formatters';
@@ -7,41 +7,34 @@ import { formatTimeVi } from '@/utils/formatters';
 export interface ClusterStatusFooterProps {
   online: boolean;
   alerts?: AlertItem[];
-  unreadAlerts?: number;
-  onMarkAlertsRead?: () => void;
-  onClearAlerts?: () => void;
   portUsed?: number;
   portTotal?: number;
   licenseSummary?: VinteoLicenseSummary | null;
   mcuOk?: boolean;
+  cpuPct?: number | null;
 }
 
 const ClusterStatusFooterComponent: FC<ClusterStatusFooterProps> = ({
   online,
   alerts = [],
-  unreadAlerts = 0,
-  onMarkAlertsRead,
-  onClearAlerts,
   portUsed = 0,
   portTotal = 0,
   licenseSummary = null,
   mcuOk = true,
+  cpuPct = null,
 }) => {
-  const [showAlerts, setShowAlerts] = useState(false);
   const [showLicense, setShowLicense] = useState(false);
   const footerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (!showAlerts && !showLicense) return;
+    if (!showLicense) return;
     const onDown = (e: MouseEvent) => {
       if (footerRef.current && e.target instanceof Node && !footerRef.current.contains(e.target)) {
-        setShowAlerts(false);
         setShowLicense(false);
       }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setShowAlerts(false);
         setShowLicense(false);
       }
     };
@@ -51,22 +44,13 @@ const ClusterStatusFooterComponent: FC<ClusterStatusFooterProps> = ({
       window.removeEventListener('mousedown', onDown);
       window.removeEventListener('keydown', onKey);
     };
-  }, [showAlerts, showLicense]);
-
-  const toggleAlerts = () => {
-    setShowLicense(false);
-    setShowAlerts((v) => {
-      if (!v) onMarkAlertsRead?.();
-      return !v;
-    });
-  };
+  }, [showLicense]);
 
   const latest = alerts[0] || null;
   const effUsed = licenseSummary ? licenseSummary.totalUsed : portUsed;
   const effTotal = licenseSummary ? licenseSummary.totalLimit : portTotal;
   const pct = effTotal > 0 ? Math.min(100, Math.round((effUsed / effTotal) * 100)) : 0;
   const gaugeColor = pct > 85 ? 'var(--status-danger)' : pct > 65 ? 'var(--status-warning)' : 'var(--accent-primary)';
-  const hasError = alerts.some((a) => a.level === 'error');
   const activeBuckets = licenseSummary?.buckets || [];
   const primaryLabel =
     activeBuckets.length === 1
@@ -83,19 +67,6 @@ const ClusterStatusFooterComponent: FC<ClusterStatusFooterProps> = ({
   return (
     <footer ref={footerRef} style={styles.footer}>
       <div style={styles.zone}>
-        <button
-          type="button"
-          style={{
-            ...styles.alertBtn,
-            ...(unreadAlerts > 0 || hasError ? styles.alertBtnDanger : {}),
-          }}
-          onClick={toggleAlerts}
-        >
-          <Bell size={11} />
-          <span>Cảnh báo Hệ thống</span>
-          {unreadAlerts > 0 && <span style={styles.unreadPill}>{unreadAlerts}</span>}
-        </button>
-
         <span style={styles.connBadge}>
           {online ? <Wifi size={11} color="var(--text-success)" /> : <WifiOff size={11} color="var(--status-danger)" />}
           <span style={{ color: online ? 'var(--text-success)' : 'var(--badge-red-text)', fontWeight: 600 }}>
@@ -111,14 +82,27 @@ const ClusterStatusFooterComponent: FC<ClusterStatusFooterProps> = ({
       </div>
 
       <div style={styles.zone}>
+        {cpuPct != null && (
+          <span
+            className="ops-mono ops-tabular"
+            style={{
+              fontSize: 10.5,
+              fontWeight: 700,
+              padding: '0 6px',
+              border: '1px solid var(--border-subtle)',
+              color: cpuPct > 85 ? 'var(--badge-red-text)' : cpuPct > 65 ? 'var(--badge-amber-text)' : 'var(--text-primary)',
+            }}
+            title="Tải CPU Hệ thống Vinteo"
+          >
+            CPU {cpuPct}%
+          </span>
+        )}
+
         <button
           type="button"
           style={styles.portBtn}
           title={licenseTooltip}
-          onClick={() => {
-            setShowAlerts(false);
-            setShowLicense((v) => !v);
-          }}
+          onClick={() => setShowLicense((v) => !v)}
         >
           <span style={{ color: 'var(--text-muted)', fontSize: 10.5, fontWeight: 600 }}>{primaryLabel}</span>
           {activeBuckets.length > 1 ? (
@@ -216,54 +200,6 @@ const ClusterStatusFooterComponent: FC<ClusterStatusFooterProps> = ({
           )}
         </div>
       )}
-
-      {showAlerts && (
-        <div className="ops-popover" style={styles.alertsPopover}>
-          <div style={styles.alertsHeader}>
-            <span style={{ fontWeight: 700, fontSize: 12 }}>Nhật ký Cảnh báo Hệ thống ({alerts.length})</span>
-            <div style={{ display: 'flex', gap: 4 }}>
-              {alerts.length > 0 && (
-                <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" onClick={onClearAlerts}>
-                  <Trash2 size={11} /> Xóa hết
-                </button>
-              )}
-              <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" onClick={() => setShowAlerts(false)}>
-                <X size={12} />
-              </button>
-            </div>
-          </div>
-
-          <div style={styles.alertsList}>
-            {alerts.length === 0 ? (
-              <div style={{ padding: '18px 8px', textAlign: 'center', fontSize: 12, color: 'var(--text-muted)' }}>
-                Chưa có cảnh báo nào.
-              </div>
-            ) : (
-              alerts.map((a) => (
-                <div
-                  key={a.id}
-                  style={{
-                    ...styles.alertItem,
-                    borderLeftColor:
-                      a.level === 'error'
-                        ? 'var(--status-danger)'
-                        : a.level === 'warn'
-                          ? 'var(--status-warning)'
-                          : 'var(--status-info)',
-                  }}
-                >
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-primary)' }}>{a.text}</div>
-                    <div className="ops-mono" style={{ fontSize: 10, color: 'var(--text-dim)', marginTop: 2 }}>
-                      {formatTimeVi(a.ts)}
-                    </div>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      )}
     </footer>
   );
 };
@@ -286,27 +222,6 @@ const styles: Record<string, CSSProperties> = {
     userSelect: 'none',
   },
   zone: { display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 },
-  alertBtn: {
-    height: 18,
-    padding: '0 7px',
-    borderWidth: 1,
-    borderStyle: 'solid',
-    borderColor: 'var(--border-default)',
-    backgroundColor: 'var(--surface-panel)',
-    color: 'var(--text-primary)',
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 5,
-    fontSize: 10.5,
-    fontWeight: 600,
-    cursor: 'pointer',
-  },
-  alertBtnDanger: {
-    backgroundColor: 'var(--status-danger-end)',
-    borderColor: 'var(--status-danger-end)',
-    color: '#ffffff',
-  },
-  unreadPill: { padding: '0 4px', fontSize: 9.5, fontWeight: 800, backgroundColor: 'rgba(255,255,255,0.22)' },
   connBadge: { display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' },
   ticker: { color: 'var(--text-muted)', fontSize: 10.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 360 },
   portBtn: {
@@ -354,20 +269,5 @@ const styles: Record<string, CSSProperties> = {
   portGaugeFill: { position: 'absolute', left: 0, top: 0, bottom: 0, opacity: 0.28 },
   portGaugeLabel: { position: 'relative', zIndex: 1, fontSize: 10, fontWeight: 700, color: 'var(--text-primary)' },
   healthBadge: { display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 700, whiteSpace: 'nowrap' },
-  alertsPopover: {
-    position: 'absolute',
-    left: 8,
-    bottom: 'calc(100% + 6px)',
-    width: 460,
-    maxWidth: 'calc(100vw / var(--ui-zoom, 1) - 24px)',
-    maxHeight: 'calc(70vh / var(--ui-zoom, 1))',
-    padding: 12,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 8,
-    zIndex: Z_INDEX.popover,
-  },
   alertsHeader: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 6, borderBottom: '1px solid var(--border-subtle)' },
-  alertsList: { display: 'flex', flexDirection: 'column', gap: 5, maxHeight: 260, overflowY: 'auto' },
-  alertItem: { display: 'flex', alignItems: 'center', gap: 8, padding: '6px 9px', backgroundColor: 'var(--surface-sub)', borderLeft: '3px solid var(--status-info)' },
 };

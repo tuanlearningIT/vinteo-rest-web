@@ -10,34 +10,40 @@ import {
   type Dispatch,
   type DragEvent,
   type FC,
-  type PointerEvent as ReactPointerEvent,
   type SetStateAction,
 } from 'react';
 import {
   Check,
-  ChevronDown,
   Hand,
   LayoutTemplate,
   List,
-  PanelRight,
+  Loader2,
+  Lock,
+  Mic,
+  MicOff,
   PhoneOff,
   PhoneOutgoing,
+  PinOff,
   Play,
-  Plus,
   Rows2,
   SlidersHorizontal,
+  Unlock,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import { opsApi } from '@/services/opsApi';
-import { StatusDot } from '@/components/StatusDot';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Z_INDEX } from '@/styles/zIndex';
+import { usePaneHeight } from '@/hooks';
 import { BannerPanel } from '@/features/operations';
 import { ParticipantGroupPanel } from '@/features/participants';
 import { SlotStageView } from '@/features/stage';
+import { SmartLayoutPicker } from '@/features/workspace';
 import {
   MOSAICS,
+  STAGE_RESIZE_BOUNDS,
+  STORAGE_KEYS,
   type ConferenceDetail,
   type ConferenceGroupNode,
   type ConferenceSummary,
@@ -47,15 +53,15 @@ import {
   type SharedAddressbook,
   type TemplateItem,
 } from '@/types/vinteo';
-import { allowDrop, clearDrag, getDrag, hasInviteDragPayload } from '@/utils/dnd';
-import { RightStudioRail } from './RightStudioRail';
+import { allowDrop, clearDrag, getDrag, hasGroupDragPayload, hasInviteDragPayload } from '@/utils/dnd';
 
 const InviteDialog = lazy(() => import('@/features/operations').then((m) => ({ default: m.InviteDialog })));
 
 export interface RoomWorkspaceActions {
   startStop: (on: boolean) => Promise<void>;
-  recording: (on: boolean) => Promise<void>;
-  lecturerMode: (on: boolean) => Promise<void>;
+  lockConference?: (locked: boolean) => Promise<void>;
+  muteGuests?: (on: boolean) => Promise<void>;
+  updateMediaConfig?: (cfg: { audioChannels?: number; maxBandwidthTx?: number; maxBandwidthRx?: number }) => Promise<void>;
   mosaic: (code: string) => Promise<void>;
   place: (idx: number, source: Record<string, unknown>, label?: string) => Promise<void>;
   clear: (idx: number) => Promise<void>;
@@ -108,8 +114,6 @@ export interface RoomWorkspaceProps {
   touchMode?: boolean;
   rightOpen: boolean;
   onToggleRight: () => void;
-  onResizeRightStart: (e: ReactPointerEvent) => void;
-  onResetRightWidth: () => void;
   actions: RoomWorkspaceActions;
   run: <T>(label: string, fn: () => Promise<T>) => Promise<T | null>;
   say: (msg: string, level?: 'info' | 'warn' | 'error') => void;
@@ -118,11 +122,7 @@ export interface RoomWorkspaceProps {
 export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
   mcuId,
   confs,
-  openTabs,
   activeConfId,
-  onSelectTab,
-  onCloseTab,
-  onCreateConf,
   conf,
   detail,
   parts,
@@ -130,22 +130,29 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
   setSelParts,
   directory,
   groups,
-  onGroupsChanged,
   sharedAddressbook,
-  templates,
   touchMode = false,
   rightOpen,
-  onToggleRight,
-  onResizeRightStart,
-  onResetRightWidth,
   actions,
-  run,
   say,
 }) => {
   const [workspaceMode, setWorkspaceMode] = useState<'list' | 'balanced' | 'stage'>('balanced');
+  const { height: stageHeight, reset: resetStageHeight, onPointerDown: onStageResizeDown } = usePaneHeight(
+    STORAGE_KEYS.stageHeight,
+    STAGE_RESIZE_BOUNDS
+  );
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const modeMenuRef = useRef<HTMLDivElement | null>(null);
   const [workbenchTab, setWorkbenchTab] = useState<'participants' | 'ops'>('participants');
+
+  useEffect(() => {
+    const onOpenConfig = () => {
+      setWorkspaceMode((m) => (m === 'stage' ? 'balanced' : m));
+      setWorkbenchTab('ops');
+    };
+    window.addEventListener('ops:open-room-config', onOpenConfig);
+    return () => window.removeEventListener('ops:open-room-config', onOpenConfig);
+  }, []);
 
   useEffect(() => {
     if (!modeMenuOpen) return;
@@ -167,7 +174,17 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
   const [confirmEndConf, setConfirmEndConf] = useState<string | null>(null);
   const confirmEnd = confirmEndConf === activeConfId;
   const setConfirmEnd = (on: boolean) => setConfirmEndConf(on ? activeConfId : null);
-  const [dropActive, setDropActive] = useState(false);
+  const [pendingCmd, setPendingCmd] = useState<'lock' | 'muteGuests' | 'power' | 'mosaic' | 'clearAll' | null>(null);
+  const runCmd = useCallback(async (kind: 'lock' | 'muteGuests' | 'power' | 'mosaic' | 'clearAll', fn?: () => Promise<void> | void) => {
+    if (!fn || pendingCmd) return;
+    setPendingCmd(kind);
+    try {
+      await fn();
+    } finally {
+      setPendingCmd((cur) => (cur === kind ? null : cur));
+    }
+  }, [pendingCmd]);
+  const [dropKind, setDropKind] = useState<'endpoint' | 'group' | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [touchPickState, setTouchPickState] = useState<{ confId: string; payload: DragPayload | null }>({ confId: '', payload: null });
   const touchPick = touchMode && touchPickState.confId === activeConfId ? touchPickState.payload : null;
@@ -314,7 +331,7 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
       const matched = parts.find((p) => String(p.id) === id || stripProtoPrefix(String(p.id)) === bareId);
       const disconnectId = matched ? String(matched.id) : id;
       if (mcuId) {
-        void opsApi.action(mcuId, activeConfId, 'disconnect', [disconnectId], false).catch(() => {});
+        void opsApi.action(mcuId, activeConfId, 'disconnect', [disconnectId], false).catch(() => { });
         const pinnedCells = detail?.layout?.cells || [];
         const indicesToClear: number[] = [];
         pinnedCells.forEach((cellPid, idx) => {
@@ -327,7 +344,7 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
         if (indicesToClear.length > 0) {
           void (async () => {
             for (const idx of indicesToClear) {
-              await opsApi.clear(mcuId, activeConfId, idx).catch(() => {});
+              await opsApi.clear(mcuId, activeConfId, idx).catch(() => { });
             }
           })();
         }
@@ -413,7 +430,7 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
     void (async () => {
       for (const idx of toClear) {
         if (cancelled) break;
-        await opsApi.clear(mcuId, activeConfId, idx).catch(() => {});
+        await opsApi.clear(mcuId, activeConfId, idx).catch(() => { });
       }
     })();
     return () => {
@@ -445,14 +462,6 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [conf?.active]);
 
-  const handleInviteNumber = useCallback(
-    (num: string) => {
-      markCalling([{ id: num }]);
-      void actions.invite([num]);
-    },
-    [markCalling, actions]
-  );
-
   const handleInviteGroup = useCallback(
     (groupId: string, label?: string) => {
       const findGroup = (nodes: ConferenceGroupNode[]): ConferenceGroupNode | null => {
@@ -479,18 +488,8 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
     [groups, mcuId, markCalling, actions]
   );
 
-  const handleDialAddress = useCallback(
-    (addr: string, proto: string) => {
-      markCalling([{ id: addr, name: addr, protocol: proto }]);
-      void actions.dial(addr, proto);
-    },
-    [markCalling, actions]
-  );
-
-  const handleRunTemplate = useCallback((tpl: TemplateItem) => actions.runTemplate(tpl), [actions]);
-
   useEffect(() => {
-    const clearDrop = () => setDropActive(false);
+    const clearDrop = () => setDropKind(null);
     window.addEventListener('dragend', clearDrop);
     return () => window.removeEventListener('dragend', clearDrop);
   }, []);
@@ -598,14 +597,12 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
   const handleStageSwap = useCallback((a: number, b: number) => {
     void actions.swap(a, b);
   }, [actions]);
-  const handleStageClearAll = useCallback(() => {
-    void actions.clearAll();
-  }, [actions]);
-  const handleStageMosaic = useCallback((code: string) => {
-    void actions.mosaic(code);
-  }, [actions]);
+  const handleStageMosaic = useCallback(
+    (code: string) => runCmd('mosaic', () => actions.mosaic(code)),
+    [actions, runCmd]
+  );
   const handlePartAction = useCallback(
-    (a: string, ids: string[], on?: boolean) => {
+    async (a: string, ids: string[], on?: boolean) => {
       if (a === 'call') {
         markCalling(
           ids.map((id) => {
@@ -614,7 +611,7 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
           })
         );
       }
-      void actions.participant(a, ids, on);
+      await actions.participant(a, ids, on);
     },
     [actions, markCalling, parts]
   );
@@ -624,7 +621,7 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
 
   const handleCenterDrop = (e: DragEvent) => {
     e.preventDefault();
-    setDropActive(false);
+    setDropKind(null);
     const d = getDrag(e);
     clearDrag();
     if (!d || !conf?.active) return;
@@ -674,76 +671,80 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
     }
   };
 
+  const onlineGuests = parts.filter((p) => p.online && !p.isModerator && !p.isLecturer);
+  const allGuestsMuted = onlineGuests.length > 0 && onlineGuests.every((p) => p.media?.mic === false);
+
   return (
     <div className="cockpit-workspace">
-      <div style={styles.cmdStrip}>
-        <div style={styles.tabsZone} role="tablist" aria-label="Phòng hội nghị đang mở">
-          {openTabs.map((tid) => {
-            const c = confs.find((x) => String(x.id) === String(tid));
-            const isAct = String(tid) === String(activeConfId);
-            return (
-              <div
-                key={tid}
-                role="tab"
-                aria-selected={isAct}
-                className={`ops-tab-item${isAct ? ' ops-tab-item--active' : ''}`}
-                style={styles.tabItem}
-                onClick={() => onSelectTab(tid)}
-              >
-                <StatusDot state={c?.active ? 'online' : 'disconnected'} size={6} pulse={!!c?.active} />
-                <span style={styles.tabLabel} title={c?.name || tid}>{c?.name || tid}</span>
-                <button
-                  type="button"
-                  style={styles.tabClose}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onCloseTab(tid);
-                  }}
-                  title="Đóng tab"
-                >
-                  <X size={11} />
-                </button>
-              </div>
-            );
-          })}
-          <button type="button" className="ops-icon-btn" style={{ width: 24, height: 24 }} onClick={onCreateConf} title="Tạo phòng hội nghị mới">
-            <Plus size={12} />
-          </button>
-        </div>
-
-        <div style={styles.actionsZone}>
+      <div className="ops-cmd-strip" style={styles.cmdStrip}>
+        <div style={{ ...styles.actionsZone, justifyContent: 'flex-end', flexWrap: 'nowrap', gap: 4 }}>
           {conf?.active && (
-            <button type="button" className="ops-btn ops-btn--sm ops-btn--primary" onClick={() => setInviteOpen(true)} title="Mời điểm cầu (Ctrl+I)">
-              <UserPlus size={13} /> Mời
-            </button>
+            <>
+              <button type="button" className="ops-btn ops-btn--sm ops-btn--primary" onClick={() => setInviteOpen(true)} title="Mời điểm cầu (Ctrl+I)">
+                <UserPlus size={12} /> <span className="ops-cmd-label">Mời</span>
+              </button>
+              <button
+                type="button"
+                className={`ops-btn ops-btn--sm${conf.locked ? ' ops-btn--amber' : ''}`}
+                disabled={pendingCmd !== null}
+                onClick={() => void runCmd('lock', () => actions.lockConference?.(!conf.locked))}
+                title={conf.locked ? 'Mở khóa phòng họp' : 'Khóa phòng họp'}
+              >
+                {pendingCmd === 'lock' ? <Loader2 size={12} className="ops-spin" /> : conf.locked ? <Unlock size={12} /> : <Lock size={12} />}
+                <span className="ops-cmd-label">{conf.locked ? 'Mở khóa' : 'Khóa'}</span>
+              </button>
+              <button
+                type="button"
+                className={`ops-btn ops-btn--sm${allGuestsMuted ? ' ops-btn--amber' : ''}`}
+                disabled={pendingCmd !== null || onlineGuests.length === 0}
+                onClick={() => void runCmd('muteGuests', () => actions.muteGuests?.(!allGuestsMuted))}
+                title={
+                  onlineGuests.length === 0
+                    ? 'Không có khách đang kết nối'
+                    : allGuestsMuted
+                      ? 'Mở mic toàn bộ khách (trừ Chủ tọa / Giảng viên)'
+                      : 'Tắt mic toàn bộ khách (trừ Chủ tọa / Giảng viên)'
+                }
+              >
+                {pendingCmd === 'muteGuests' ? <Loader2 size={12} className="ops-spin" /> : allGuestsMuted ? <Mic size={12} /> : <MicOff size={12} />}
+                <span className="ops-cmd-label">{allGuestsMuted ? 'Mở khách' : 'Tắt khách'}</span>
+              </button>
+            </>
           )}
 
           {!conf?.active ? (
-            <button type="button" className="ops-btn ops-btn--sm ops-btn--success" disabled={!conf} onClick={() => void actions.startStop(true)}>
-              <Play size={12} /> Bật phòng
+            <button type="button" className="ops-btn ops-btn--sm ops-btn--success" disabled={!conf || pendingCmd !== null} onClick={() => void runCmd('power', () => actions.startStop(true))}>
+              {pendingCmd === 'power' ? <Loader2 size={12} className="ops-spin" /> : <Play size={12} />} <span className="ops-cmd-label">Bật phòng</span>
             </button>
           ) : (
-            <>
-              {!confirmEnd ? (
-                <button type="button" className="ops-btn ops-btn--sm ops-btn--red-soft" onClick={() => setConfirmEnd(true)}>
-                  <PhoneOff size={12} /> Kết thúc
-                </button>
-              ) : (
-                <div style={{ display: 'inline-flex', gap: 3 }}>
-                  <button
-                    type="button"
-                    className="ops-btn ops-btn--sm ops-btn--danger"
-                    onClick={() => {
-                      setConfirmEnd(false);
-                      void actions.startStop(false);
-                    }}
-                  >
-                    Xác nhận ngắt
-                  </button>
-                  <button type="button" className="ops-btn ops-btn--sm" onClick={() => setConfirmEnd(false)}>Hủy</button>
-                </div>
-              )}
-            </>
+            <button type="button" className="ops-btn ops-btn--sm ops-btn--red-soft" disabled={pendingCmd !== null} onClick={() => setConfirmEnd(true)}>
+              {pendingCmd === 'power' ? <Loader2 size={12} className="ops-spin" /> : <PhoneOff size={12} />} <span className="ops-cmd-label">Kết thúc</span>
+            </button>
+          )}
+
+          <span className="ops-divider-v" />
+
+          <div style={{ width: 92, flexShrink: 0 }}>
+            <SmartLayoutPicker
+              currentCode={detail?.layout?.mosaic ?? conf?.layout ?? null}
+              disabled={!conf?.active || pendingCmd !== null}
+              onSelect={(code) => void handleStageMosaic(code)}
+              fullWidth
+              size="sm"
+            />
+          </div>
+
+          {conf?.active && (detail?.layout?.cells || []).some(Boolean) && (
+            <button
+              type="button"
+              className="ops-btn ops-btn--sm"
+              disabled={pendingCmd !== null}
+              onClick={() => void runCmd('clearAll', () => actions.clearAll())}
+              title="Bỏ ghim toàn bộ ô trên Sân khấu"
+            >
+              {pendingCmd === 'clearAll' ? <Loader2 size={12} className="ops-spin" /> : <PinOff size={12} />}
+              <span className="ops-cmd-label">Bỏ ghim tất cả</span>
+            </button>
           )}
 
           <span className="ops-divider-v" />
@@ -752,22 +753,20 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
             <button
               type="button"
               className="ops-btn ops-btn--sm"
+              style={{ width: 28, padding: 0, justifyContent: 'center' }}
               aria-haspopup="menu"
               aria-expanded={modeMenuOpen}
+              aria-label={`Chế độ hiển thị: ${workspaceMode === 'list' ? 'Danh sách' : workspaceMode === 'stage' ? 'Sân khấu' : 'Cân bằng'}`}
               onClick={() => setModeMenuOpen((v) => !v)}
-              title="Chế độ hiển thị phòng họp"
+              title={`Chế độ hiển thị: ${workspaceMode === 'list' ? 'Danh sách' : workspaceMode === 'stage' ? 'Sân khấu' : 'Cân bằng'}`}
             >
               {workspaceMode === 'list' ? (
-                <List size={12} />
+                <List size={13} />
               ) : workspaceMode === 'stage' ? (
-                <LayoutTemplate size={12} />
+                <LayoutTemplate size={13} />
               ) : (
-                <Rows2 size={12} />
+                <Rows2 size={13} />
               )}
-              <span>
-                {workspaceMode === 'list' ? 'Danh sách' : workspaceMode === 'stage' ? 'Sân khấu' : 'Cân bằng'}
-              </span>
-              <ChevronDown size={11} style={{ opacity: 0.7 }} />
             </button>
 
             {modeMenuOpen && (
@@ -828,15 +827,6 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
               </div>
             )}
           </div>
-
-          <button
-            type="button"
-            className={`ops-icon-btn${rightOpen ? ' ops-icon-btn--active' : ''}`}
-            onClick={onToggleRight}
-            title={rightOpen ? 'Ẩn thanh Giám sát & Danh bạ' : 'Hiện thanh Giám sát & Danh bạ'}
-          >
-            <PanelRight size={13} />
-          </button>
         </div>
       </div>
 
@@ -845,33 +835,42 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
           className="cockpit-center"
           style={{
             position: 'relative',
-            ...(dropActive ? { outline: '2px dashed var(--accent-primary)', outlineOffset: -4 } : undefined),
+            ...(dropKind ? { outline: '2px dashed var(--accent-primary)', outlineOffset: -4 } : undefined),
           }}
           onDragEnter={(e) => {
             if (!conf?.active) return;
             if (hasInviteDragPayload(e)) {
               allowDrop(e, 'copy');
-              if (!dropActive) setDropActive(true);
+              const next = hasGroupDragPayload(e) ? 'group' : 'endpoint';
+              if (dropKind !== next) setDropKind(next);
             }
           }}
           onDragOver={(e) => {
             if (!conf?.active) return;
             if (hasInviteDragPayload(e)) {
               allowDrop(e, 'copy');
-              if (!dropActive) setDropActive(true);
+              const next = hasGroupDragPayload(e) ? 'group' : 'endpoint';
+              if (dropKind !== next) setDropKind(next);
             }
           }}
           onDragLeave={(e) => {
             if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) {
               return;
             }
-            setDropActive(false);
+            setDropKind(null);
           }}
           onDrop={handleCenterDrop}
         >
-          {dropActive && conf?.active && (
+          {dropKind && conf?.active && (
             <div style={styles.dropBanner}>
-              <PhoneOutgoing size={14} /> Thả điểm cầu hoặc nhóm vào đây để gọi mời vào phòng {conf.name || conf.id}
+              <PhoneOutgoing size={14} />
+              <span>
+                {dropKind === 'group'
+                  ? `Thả nhóm vào đây để gọi mời vào phòng ${conf.name || conf.id}`
+                  : workspaceMode === 'list'
+                    ? `Thả điểm cầu vào đây để gọi mời vào phòng ${conf.name || conf.id}`
+                    : `Thả điểm cầu vào ô trên Sân khấu để ghim, hoặc vào đây để gọi mời vào phòng ${conf.name || conf.id}`}
+              </span>
             </div>
           )}
 
@@ -930,114 +929,107 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
                 </div>
               )}
 
-              <SlotStageView
-                conf={conf}
-                detail={detail}
-                parts={parts}
-                compact={workspaceMode === 'list'}
-                expanded={workspaceMode === 'stage'}
-                touchMode={touchMode}
-                touchPick={touchPick}
-                onTouchPick={setTouchPick}
-                onPlace={handleStagePlace}
-                onClear={handleStageClear}
-                onSwap={handleStageSwap}
-                onClearAll={handleStageClearAll}
-                onMosaic={handleStageMosaic}
-                say={say}
-              />
+              {workspaceMode !== 'list' && (
+                <div
+                  style={
+                    workspaceMode === 'stage'
+                      ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }
+                      : workspaceMode === 'balanced' && stageHeight !== null
+                        ? { height: stageHeight, flexShrink: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }
+                        : undefined
+                  }
+                >
+                  <SlotStageView
+                    conf={conf}
+                    detail={detail}
+                    parts={parts}
+                    expanded={workspaceMode === 'stage'}
+                    stageHeight={workspaceMode === 'balanced' ? stageHeight : null}
+                    touchMode={touchMode}
+                    touchPick={touchPick}
+                    onTouchPick={setTouchPick}
+                    onPlace={handleStagePlace}
+                    onClear={handleStageClear}
+                    onSwap={handleStageSwap}
+                    onClearAll={() => void runCmd('clearAll', () => actions.clearAll())}
+                    say={say}
+                  />
+                </div>
+              )}
+
+              {workspaceMode === 'balanced' && (
+                <div
+                  role="separator"
+                  aria-orientation="horizontal"
+                  aria-label="Điều chỉnh chiều cao Sân khấu và Điểm cầu"
+                  title="Kéo để thay đổi chiều cao Sân khấu · Nháy đúp để khôi phục mặc định"
+                  className="rmx-h-resizer"
+                  onDoubleClick={resetStageHeight}
+                  onPointerDown={onStageResizeDown}
+                >
+                  <div className="rmx-h-resizer-pill" />
+                </div>
+              )}
 
               {workspaceMode !== 'stage' && (
-              <section className="ops-panel" style={styles.workbench}>
-                <div className="ops-workbench-tabs">
-                  <button
-                    type="button"
-                    className={`ops-workbench-tab${workbenchTab === 'participants' ? ' ops-workbench-tab--active' : ''}`}
-                    onClick={() => setWorkbenchTab('participants')}
-                  >
-                    <Users size={13} />
-                    <span>Điểm cầu</span>
-                    <span className="ops-badge ops-badge--sky">{connectedCount}</span>
-                    {disconnectedCount > 0 && <span className="ops-badge ops-badge--red">{disconnectedCount} ngắt</span>}
-                  </button>
+                <section className="ops-panel" style={{ ...styles.workbench, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+                  <div className="ops-workbench-tabs">
+                    <button
+                      type="button"
+                      className={`ops-workbench-tab${workbenchTab === 'participants' ? ' ops-workbench-tab--active' : ''}`}
+                      onClick={() => setWorkbenchTab('participants')}
+                    >
+                      <Users size={13} />
+                      <span>Điểm cầu</span>
+                      <span className="ops-badge ops-badge--sky">{connectedCount}</span>
+                      {disconnectedCount > 0 && <span className="ops-badge ops-badge--red">{disconnectedCount} ngắt</span>}
+                    </button>
 
-                  <button
-                    type="button"
-                    className={`ops-workbench-tab${workbenchTab === 'ops' ? ' ops-workbench-tab--active' : ''}`}
-                    onClick={() => setWorkbenchTab('ops')}
-                  >
-                    <SlidersHorizontal size={13} />
-                    <span>Banner · Cài đặt phòng</span>
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      className={`ops-workbench-tab${workbenchTab === 'ops' ? ' ops-workbench-tab--active' : ''}`}
+                      onClick={() => setWorkbenchTab('ops')}
+                    >
+                      <SlidersHorizontal size={13} />
+                      <span>Cấu hình phòng</span>
+                    </button>
+                  </div>
 
-                <div style={styles.workbenchBody}>
-                  {workbenchTab === 'participants' ? (
-                    <ParticipantGroupPanel
-                      conf={conf}
-                      confs={confs}
-                      parts={parts}
-                      callingTargets={activeCallingTargets}
-                      onCancelCalling={cancelCalling}
-                      cells={effectiveCells}
-                      totalSlots={totalSlots}
-                      selParts={selParts}
-                      setSelParts={setSelParts}
-                      touchMode={touchMode}
-                      touchPick={touchPick}
-                      onTouchPick={setTouchPick}
-                      onQuickPlace={handleQuickPlace}
-                      onAction={handlePartAction}
-                      onMove={handlePartMove}
-                      searchInputRef={searchInputRef}
-                    />
-                  ) : (
-                    <BannerPanel conf={conf} selectedIds={selParts} onSendMessage={actions.message} />
-                  )}
-                </div>
-              </section>
+                  <div style={styles.workbenchBody}>
+                    {workbenchTab === 'participants' ? (
+                      <ParticipantGroupPanel
+                        conf={conf}
+                        confs={confs}
+                        parts={parts}
+                        callingTargets={activeCallingTargets}
+                        onCancelCalling={cancelCalling}
+                        cells={effectiveCells}
+                        totalSlots={totalSlots}
+                        selParts={selParts}
+                        setSelParts={setSelParts}
+                        touchMode={touchMode}
+                        touchPick={touchPick}
+                        onTouchPick={setTouchPick}
+                        onQuickPlace={handleQuickPlace}
+                        onClearCell={(idx) => void handleStageClear(idx)}
+                        onAction={handlePartAction}
+                        onMove={handlePartMove}
+                        searchInputRef={searchInputRef}
+                      />
+                    ) : (
+                      <BannerPanel
+                        conf={conf}
+                        selectedIds={selParts}
+                        onSendMessage={actions.message}
+                        onSaveMediaConfig={actions.updateMediaConfig}
+                      />
+                    )}
+                  </div>
+                </section>
               )}
             </>
           )}
         </div>
-
-        {rightOpen && (
-          <>
-            <div
-              className="cockpit-resizer"
-              role="separator"
-              aria-orientation="vertical"
-              aria-label="Điều chỉnh độ rộng thanh bên phải"
-              onPointerDown={onResizeRightStart}
-              onDoubleClick={onResetRightWidth}
-              style={{ touchAction: 'none' }}
-              title="Kéo để thay đổi độ rộng · Nhấp đúp để khôi phục mặc định"
-            />
-            <RightStudioRail
-              mcuId={mcuId}
-              confId={activeConfId}
-              conf={conf}
-              confs={confs}
-              parts={parts}
-              callingIds={activeCallingIds}
-              directory={directory}
-              groups={groups}
-              onGroupsChanged={onGroupsChanged}
-              sharedAddressbook={sharedAddressbook}
-              templates={templates}
-              touchMode={touchMode}
-              touchPick={touchPick}
-              onTouchPick={setTouchPick}
-              onInviteNumber={handleInviteNumber}
-              onInviteGroup={handleInviteGroup}
-              onDialAddress={handleDialAddress}
-              onCancelCalling={cancelCalling}
-              onRunTemplate={handleRunTemplate}
-              onCloseRightRail={onToggleRight}
-              run={run}
-            />
-          </>
-        )}
       </div>
 
       {inviteOpen && (
@@ -1057,22 +1049,37 @@ export const RoomWorkspace: FC<RoomWorkspaceProps> = ({
           />
         </Suspense>
       )}
+      {confirmEnd && conf && (
+        <ConfirmDialog
+          title="Kết thúc cuộc họp"
+          message={`Bạn có chắc chắn muốn kết thúc phòng họp "${conf.name || conf.id}"? Toàn bộ điểm cầu đang kết nối sẽ bị ngắt.`}
+          confirmLabel="Kết thúc"
+          danger
+          onConfirm={async () => {
+            setConfirmEnd(false);
+            await runCmd('power', () => actions.startStop(false));
+          }}
+          onCancel={() => setConfirmEnd(false)}
+        />
+      )}
     </div>
   );
 };
 
 const styles: Record<string, CSSProperties> = {
   cmdStrip: {
+    height: 'var(--cmdbar-h)',
     minHeight: 'var(--cmdbar-h)',
-    backgroundColor: 'var(--surface-panel)',
+    backgroundColor: 'var(--surface-sub)',
     borderBottom: '1px solid var(--border-default)',
-    padding: '3px 8px',
+    padding: '0 8px',
     display: 'flex',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    gap: 6,
+    flexWrap: 'nowrap',
     flexShrink: 0,
+    overflow: 'visible',
   },
   tabsZone: { display: 'flex', alignItems: 'center', gap: 3, minWidth: 0, flexWrap: 'wrap' },
   tabItem: {
@@ -1089,10 +1096,10 @@ const styles: Record<string, CSSProperties> = {
   tabClose: { border: 'none', background: 'transparent', color: 'var(--text-muted)', padding: 1, display: 'inline-flex', cursor: 'pointer' },
   actionsZone: { display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' },
   workbench: { flex: '1 0 auto', display: 'flex', flexDirection: 'column', minWidth: 0 },
-  workbenchBody: { padding: 8 },
+  workbenchBody: { padding: 8, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'auto' },
   dropBanner: {
     position: 'absolute',
-    top: 10,
+    bottom: 10,
     left: '50%',
     transform: 'translateX(-50%)',
     zIndex: Z_INDEX.popover,
@@ -1101,15 +1108,19 @@ const styles: Record<string, CSSProperties> = {
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    padding: '8px 16px',
-    borderRadius: 'var(--radius-md)',
-    backgroundColor: 'var(--surface-panel)',
+    padding: '7px 14px',
+    borderRadius: 0,
+    backgroundColor: 'color-mix(in srgb, var(--surface-panel) 84%, transparent)',
+    backdropFilter: 'blur(4px)',
     border: '1.5px dashed var(--accent-primary)',
     color: 'var(--text-accent)',
     fontSize: 12,
     fontWeight: 600,
     boxShadow: 'var(--shadow-popover)',
     whiteSpace: 'nowrap',
+    maxWidth: 'calc(100% - 24px)',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
   },
   touchBanner: {
     display: 'flex',

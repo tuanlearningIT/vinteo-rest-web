@@ -1,10 +1,14 @@
 import { memo, useState, type FC } from 'react';
-import { Check, FileText, Play, X } from 'lucide-react';
+import { Check, FileText, Play } from 'lucide-react';
+import { ContextMenu, useContextMenu } from '@/components/context-menu';
+import { buildTemplateMenuItems } from '@/components/context-menu/contextMenuActions';
 import { DirectoryTreePanel } from '@/features/directory';
-import { GroupsTreePanel } from '@/features/groups';
 import { LiveMonitorPanel } from '@/features/monitor';
+import { usePaneHeight } from '@/hooks';
 import {
+  MONITOR_RESIZE_BOUNDS,
   MOSAICS,
+  STORAGE_KEYS,
   type ConferenceGroupNode,
   type ConferenceSummary,
   type DirectoryEntry,
@@ -53,7 +57,6 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
   callingIds,
   directory = EMPTY_DIR,
   groups = EMPTY_GROUPS,
-  onGroupsChanged,
   sharedAddressbook = EMPTY_SHARED_AB,
   templates = EMPTY_TEMPLATES,
   touchMode = false,
@@ -62,91 +65,74 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
   onInviteNumber,
   onInviteGroup,
   onDialAddress,
-  onCancelCalling,
   onRunTemplate,
-  onCloseRightRail,
   run,
 }) => {
-  const [tab, setTab] = useState<'directory' | 'groups' | 'templates'>('directory');
+  const [tab, setTab] = useState<'directory' | 'templates'>('directory');
   const [runningTplId, setRunningTplId] = useState<string | null>(null);
+  const { height: monitorHeight, reset: resetMonitorHeight, onPointerDown: onMonitorResizeDown } = usePaneHeight(
+    STORAGE_KEYS.monitorHeight,
+    MONITOR_RESIZE_BOUNDS
+  );
+  const { menuState, openMenu, closeMenu } = useContextMenu();
 
-  const totalGroups = groups.length;
-  const totalContacts = (sharedAddressbook?.entries?.length || 0) + directory.length;
+  const totalContacts = (sharedAddressbook?.entries?.length || 0) + directory.length + groups.length;
 
   return (
     <aside className="cockpit-right">
-      <LiveMonitorPanel mcuId={mcuId} confId={confId} conf={conf} run={run} />
+      <LiveMonitorPanel mcuId={mcuId} confId={confId} conf={conf} videoHeight={monitorHeight ?? undefined} run={run} />
 
-      <div style={{ flex: 1, minHeight: 220, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Điều chỉnh chiều cao khung Giám sát và Danh bạ"
+        title="Kéo để thay đổi chiều cao · Nháy đúp để khôi phục mặc định"
+        className="rmx-h-resizer"
+        onDoubleClick={resetMonitorHeight}
+        onPointerDown={onMonitorResizeDown}
+      >
+        <div className="rmx-h-resizer-pill" />
+      </div>
+
+      <div data-rmx-pane="directory" style={{ flex: 1, minHeight: 160, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
         <div className="rmx-pane-header">
-          <span>Danh bạ · Nhóm · Mẫu họp</span>
-          <button
-            type="button"
-            className="ops-btn ops-btn--xs ops-btn--ghost"
-            style={{ width: 20, height: 20, padding: 0 }}
-            onClick={onCloseRightRail}
-            title="Ẩn thanh bên phải"
-          >
-            <X size={12} />
-          </button>
+          <span>Danh bạ & Mẫu họp</span>
         </div>
 
-        <div className="rmx-pane-toolbar" style={{ paddingBottom: 4 }}>
-          <div className="ops-segmented" style={{ width: '100%' }}>
-            <button
-              type="button"
-              className={`ops-segmented__btn${tab === 'directory' ? ' ops-segmented__btn--active' : ''}`}
-              style={{ flex: 1 }}
-              onClick={() => setTab('directory')}
-            >
-              Danh bạ ({totalContacts})
-            </button>
-            <button
-              type="button"
-              className={`ops-segmented__btn${tab === 'groups' ? ' ops-segmented__btn--active' : ''}`}
-              style={{ flex: 1 }}
-              onClick={() => setTab('groups')}
-            >
-              Nhóm ({totalGroups})
-            </button>
-            <button
-              type="button"
-              className={`ops-segmented__btn${tab === 'templates' ? ' ops-segmented__btn--active' : ''}`}
-              style={{ flex: 1 }}
-              onClick={() => setTab('templates')}
-            >
-              Mẫu ({templates.length})
-            </button>
-          </div>
+        <div className="ops-workbench-tabs" style={{ padding: '0 6px' }}>
+          <button
+            type="button"
+            className={`ops-workbench-tab${tab === 'directory' ? ' ops-workbench-tab--active' : ''}`}
+            style={{ flex: 1, justifyContent: 'center', height: 26, fontSize: 11.5 }}
+            onClick={() => setTab('directory')}
+          >
+            Danh bạ ({totalContacts})
+          </button>
+          <button
+            type="button"
+            className={`ops-workbench-tab${tab === 'templates' ? ' ops-workbench-tab--active' : ''}`}
+            style={{ flex: 1, justifyContent: 'center', height: 26, fontSize: 11.5 }}
+            onClick={() => setTab('templates')}
+          >
+            Mẫu ({templates.length})
+          </button>
         </div>
 
         {tab === 'directory' && (
           <DirectoryTreePanel
+            mcuId={mcuId}
             conf={conf}
             parts={parts}
             callingIds={callingIds}
             directory={directory}
+            groups={groups}
             sharedAddressbook={sharedAddressbook}
             touchMode={touchMode}
             touchPick={touchPick}
             onTouchPick={onTouchPick}
             onInviteNumber={onInviteNumber}
-            onDialAddress={onDialAddress}
-            onCancelCalling={onCancelCalling}
-          />
-        )}
-
-        {tab === 'groups' && (
-          <GroupsTreePanel
-            mcuId={mcuId}
-            confId={confId}
-            conf={conf}
-            groups={groups}
-            callingIds={callingIds}
-            directory={directory}
-            onGroupsChanged={onGroupsChanged}
             onInviteGroup={onInviteGroup}
-            run={run}
+            onDialAddress={onDialAddress}
           />
         )}
 
@@ -169,7 +155,24 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
                 const isStarting = runningTplId === tpl.id;
                 const disabled = isRoomRunning || isStarting;
                 return (
-                  <div key={tpl.id} className="rmx-entry-row">
+                  <div
+                    key={tpl.id}
+                    className="rmx-entry-row"
+                    onContextMenu={(e) => {
+                      openMenu(
+                        e,
+                        buildTemplateMenuItems(tpl, !disabled && !!onRunTemplate, {
+                          onApply: () => {
+                            if (disabled || !onRunTemplate) return;
+                            setRunningTplId(tpl.id);
+                            void Promise.resolve(onRunTemplate(tpl)).finally(() =>
+                              setRunningTplId((cur) => (cur === tpl.id ? null : cur))
+                            );
+                          },
+                        })
+                      );
+                    }}
+                  >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}>
                       <FileText size={12} color="var(--text-accent)" />
                       <div style={{ minWidth: 0, flex: 1 }}>
@@ -177,7 +180,6 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
                           <span style={{ fontSize: 11.5, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             {tpl.name}
                           </span>
-                          {tpl.autoRecord && <span className="ops-badge ops-badge--red">REC</span>}
                         </div>
                         <div className="ops-mono" style={{ fontSize: 10, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           Phòng: {tpl.conf || 'Hiện tại'} · {layoutLabel}
@@ -220,6 +222,7 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
           </div>
         )}
       </div>
+      <ContextMenu open={menuState.open} x={menuState.x} y={menuState.y} items={menuState.items} onClose={closeMenu} />
     </aside>
   );
 };

@@ -1,6 +1,5 @@
 import { memo, useEffect, useRef, useState, type CSSProperties, type FC } from 'react';
-import { ChevronDown, ChevronRight, Maximize2, MonitorPlay, Play, RefreshCw, Square } from 'lucide-react';
-import { StatusDot } from '@/components/StatusDot';
+import { Maximize2, MonitorPlay, Play, RefreshCw, Square, Volume2, VolumeX } from 'lucide-react';
 import { opsApi } from '@/services';
 import type { ConferenceSummary } from '@/types/vinteo';
 
@@ -8,11 +7,11 @@ export interface LiveMonitorPanelProps {
   mcuId: string;
   confId: string;
   conf: ConferenceSummary | null;
+  videoHeight?: number;
   run: <T>(label: string, fn: () => Promise<T>) => Promise<T | null>;
 }
 
-const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, conf, run }) => {
-  const [monOpen, setMonOpen] = useState(true);
+const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, conf, videoHeight, run }) => {
   const [loadingTarget, setLoadingTarget] = useState<string | null>(null);
   const [mon, setMon] = useState<{ status: 'off' | 'on'; url: string | null; mcu: string | null; conf: string | null }>({
     status: 'off',
@@ -21,6 +20,8 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
     conf: null,
   });
   const [monKey, setMonKey] = useState(0);
+  const [muted, setMuted] = useState(true);
+  const videoBoxRef = useRef<HTMLDivElement | null>(null);
   const reqSeqRef = useRef(0);
   const activeMonRef = useRef<{ mcu: string; conf: string } | null>(null);
 
@@ -83,11 +84,9 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
   };
 
   return (
-    <div style={{ flexShrink: 0, borderBottom: '1px solid var(--border-default)' }}>
-      <div className="rmx-pane-header" style={{ height: 28, cursor: 'pointer' }} onClick={() => setMonOpen((v) => !v)}>
+    <div data-rmx-pane="monitor" style={{ flexShrink: 0 }}>
+      <div className="rmx-pane-header">
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-          {monOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-          <StatusDot state={isLive ? 'online' : 'disconnected'} size={6} pulse={isLive} />
           <span>Giám sát trực tiếp</span>
         </span>
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} onClick={(e) => e.stopPropagation()}>
@@ -121,9 +120,8 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
         </div>
       </div>
 
-      {monOpen && (
-        <div style={{ backgroundColor: 'var(--surface-panel)' }}>
-          <div style={{ ...styles.videoBox, height: isLive ? 230 : 170 }}>
+      <div style={{ backgroundColor: 'var(--surface-panel)' }}>
+          <div ref={videoBoxRef} style={{ ...styles.videoBox, height: videoHeight ?? (isLive ? 210 : 156) }}>
             {isLive && mon.url ? (
               <iframe
                 key={monKey}
@@ -147,21 +145,46 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
           </div>
 
           <div style={styles.monControls}>
-            <span style={{ fontSize: 11, color: isLive ? 'var(--text-success)' : 'var(--text-muted)', fontWeight: 600 }}>
+            <span style={{ fontSize: 11, color: isLive ? 'var(--text-success)' : 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>
               {isLive ? `Đang xem #${mon.conf}` : 'Sẵn sàng'}
             </span>
-            <div style={{ display: 'flex', gap: 4 }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
+              <button
+                type="button"
+                className="ops-btn ops-btn--xs"
+                style={{ padding: '0 5px' }}
+                onClick={() => setMuted((m) => !m)}
+                title={muted ? 'Bật tiếng giám sát' : 'Tắt tiếng giám sát'}
+              >
+                {muted ? <VolumeX size={10} /> : <Volume2 size={10} />}
+              </button>
+              <button
+                type="button"
+                className="ops-btn ops-btn--xs"
+                style={{ padding: '0 5px' }}
+                disabled={!isLive}
+                onClick={() => {
+                  if (videoBoxRef.current?.requestFullscreen) {
+                    void videoBoxRef.current.requestFullscreen().catch(() => {});
+                  }
+                }}
+                title="Toàn màn hình"
+              >
+                <Maximize2 size={10} />
+              </button>
               <button
                 type="button"
                 className="ops-btn ops-btn--xs ops-btn--primary"
+                style={{ padding: '0 7px' }}
                 disabled={!conf?.active || isLive || loading}
                 onClick={() => void startMonitor()}
               >
-                <Play size={10} /> {loading ? 'Đang kết nối...' : 'Giám sát'}
+                <Play size={10} /> {loading ? 'Đang nối...' : 'Giám sát'}
               </button>
               <button
                 type="button"
                 className="ops-btn ops-btn--xs ops-btn--danger"
+                style={{ padding: '0 7px' }}
                 disabled={!isLive}
                 onClick={stopMonitor}
               >
@@ -170,7 +193,6 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
             </div>
           </div>
         </div>
-      )}
     </div>
   );
 };
@@ -181,11 +203,13 @@ const styles: Record<string, CSSProperties> = {
   videoBox: { width: '100%', backgroundColor: 'var(--surface-media)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   standby: { textAlign: 'center', padding: '10px 12px', display: 'flex', flexDirection: 'column', alignItems: 'center' },
   monControls: {
-    height: 32,
-    padding: '0 8px',
+    minHeight: 32,
+    padding: '4px 8px',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
+    overflowX: 'auto',
     backgroundColor: 'var(--surface-sub)',
     borderTop: '1px solid var(--border-subtle)',
   },

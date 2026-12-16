@@ -33,8 +33,16 @@ export type {
   TemplateParticipantTarget,
   ThemeMode,
   UserRole,
+  VinteoGateway,
   VinteoLicenseBucket,
   VinteoLicenseSummary,
+  VinteoSystemNode,
+  VinteoSystemSettings,
+  VinteoSystemStatus,
+  VinteoWebhookConfig,
+  OAuthApiKeyEntry,
+  SecurityLogEntry,
+  DeveloperLogEntry,
 } from '@contracts/index';
 
-export { COMMON_MOSAIC_CODES, DEFAULT_BRANDING, DEFAULT_BRAND_ACCENT, MOSAICS, MOSAIC_LIST, ROLES, STORAGE_KEYS, can, getRoleLabel, panelCount } from '@contracts/index';
+export { BANDWIDTH_KBPS_OPTIONS, COMMON_MOSAIC_CODES, DEFAULT_BRANDING, DEFAULT_BRAND_ACCENT, MCU_RESIZE_BOUNDS, MONITOR_RESIZE_BOUNDS, MOSAICS, MOSAIC_LIST, ROLES, STAGE_RESIZE_BOUNDS, STORAGE_KEYS, can, getRoleLabel, panelCount } from '@contracts/index';

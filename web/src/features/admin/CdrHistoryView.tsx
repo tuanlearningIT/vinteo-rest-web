@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FC } from 'react';
 import { Download, RefreshCw, Search } from 'lucide-react';
+import { useListVirtualizer } from '@/hooks';
 import { opsApi } from '@/services';
 import type { CdrRecord } from '@/types/vinteo';
 import { formatDateTimeVi, formatDuration, getErrorMessage } from '@/utils/formatters';
@@ -32,6 +33,15 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, refreshSignal =
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reqSeqRef = useRef(0);
+
+  const {
+    containerRef: tableRef,
+    isVirtualized,
+    handleScroll,
+    visibleItems,
+    topSpacerHeight,
+    bottomSpacerHeight,
+  } = useListVirtualizer(cdrList, { rowHeight: 36, threshold: 80, resetKey: `${mcuId}:${from}:${to}:${debouncedSearch}` });
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(search), 300);
@@ -100,7 +110,7 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, refreshSignal =
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1, minHeight: 0 }}>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
         <div className="ops-search-box" style={{ flex: 1, minWidth: 240 }}>
           <Search size={13} color="var(--text-dim)" />
@@ -126,8 +136,13 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, refreshSignal =
 
       {error && <div className="ops-error-box">{error}</div>}
 
-      <div className="rmx-table-wrap">
-        <table className="rmx-table">
+      <div
+        ref={tableRef}
+        className="rmx-table-wrap"
+        style={{ flex: 1, minHeight: 180, overflow: 'auto' }}
+        onScroll={isVirtualized ? handleScroll : undefined}
+      >
+        <table className="rmx-table rmx-grid">
           <thead>
             <tr>
               <th>Thời điểm</th>
@@ -145,7 +160,13 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, refreshSignal =
                 </td>
               </tr>
             ) : (
-              cdrList.map((r, idx) => {
+              <>
+              {topSpacerHeight > 0 && (
+                <tr aria-hidden="true">
+                  <td colSpan={5} style={{ height: topSpacerHeight, padding: 0, border: 0 }} />
+                </tr>
+              )}
+              {visibleItems.map((r, idx) => {
                 const row = r as Record<string, unknown>;
                 const rawTs = row.callDate ?? row.eventDate;
                 const timeStr =
@@ -161,7 +182,13 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, refreshSignal =
                     <td className="ops-mono ops-tabular">{r.duration != null ? formatDuration(Number(r.duration)) : '—'}</td>
                   </tr>
                 );
-              })
+              })}
+              {bottomSpacerHeight > 0 && (
+                <tr aria-hidden="true">
+                  <td colSpan={5} style={{ height: bottomSpacerHeight, padding: 0, border: 0 }} />
+                </tr>
+              )}
+              </>
             )}
           </tbody>
         </table>

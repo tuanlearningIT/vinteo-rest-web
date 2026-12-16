@@ -60,7 +60,7 @@ export const UsersView: FC<UsersViewProps> = ({ currentUserId, say, refreshSigna
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1, minHeight: 0 }}>
       {error && <div className="ops-error-box">{error}</div>}
 
       <div className="ops-subpanel" style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -118,8 +118,8 @@ export const UsersView: FC<UsersViewProps> = ({ currentUserId, say, refreshSigna
         </form>
       </div>
 
-      <div className="rmx-table-wrap">
-        <table className="rmx-table">
+      <div className="rmx-table-wrap" style={{ flex: 1, minHeight: 180, overflow: 'auto' }}>
+        <table className="rmx-table rmx-grid">
           <thead>
             <tr>
               <th>Tài khoản</th>

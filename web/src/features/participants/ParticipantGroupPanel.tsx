@@ -39,6 +39,9 @@ import {
   X,
 } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { RmxModal } from '@/components/RmxModal';
+import { ContextMenu, useContextMenu } from '@/components/context-menu';
+import { buildParticipantMenuItems } from '@/components/context-menu/contextMenuActions';
 import { StatusDot, type DotState } from '@/components/StatusDot';
 import { Z_INDEX } from '@/styles/zIndex';
 import type { ConferenceSummary, DragPayload, ParticipantInfo } from '@/types/vinteo';
@@ -131,7 +134,8 @@ export interface ParticipantGroupPanelProps {
   touchPick?: DragPayload | null;
   onTouchPick?: (payload: DragPayload | null) => void;
   onQuickPlace?: (idx: number, pid: string, label?: string) => void;
-  onAction?: (action: string, ids: string[], on?: boolean) => void;
+  onClearCell?: (idx: number) => void;
+  onAction?: (action: string, ids: string[], on?: boolean) => void | Promise<void>;
   onMove?: (toConf: string, ids: string[]) => void;
   searchInputRef?: RefObject<HTMLInputElement | null>;
 }
@@ -150,6 +154,7 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
   touchPick = null,
   onTouchPick,
   onQuickPlace,
+  onClearCell,
   onAction,
   onMove,
   searchInputRef,
@@ -164,6 +169,8 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
   const [targetConf, setTargetConf] = useState<{ confId: string; targetId: string } | null>(null);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [touchSheetPartId, setTouchSheetPartId] = useState<string | null>(null);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [pendingPartIds, setPendingPartIds] = useState<Record<string, boolean>>({});
   const lastClickedIdRef = useRef<string | null>(null);
   const touchSheetPart = useMemo(
     () => (touchSheetPartId ? parts.find((p) => p.id === touchSheetPartId) ?? null : null),
@@ -184,6 +191,8 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
   const [scrollState, setScrollState] = useState<{ key: string; top: number }>({ key: '', top: 0 });
   const scrollTop = scrollState.key === scrollKey ? scrollState.top : 0;
   const [viewportH, setViewportH] = useState(420);
+  const [propsPart, setPropsPart] = useState<ParticipantInfo | null>(null);
+  const { menuState, openMenu, closeMenu } = useContextMenu();
 
   const cancelHold = useCallback(() => {
     if (holdTimerRef.current) {
@@ -438,10 +447,31 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
       ? targetConf.targetId
       : '';
 
+  const runAction = async (action: string, ids: string[], on?: boolean, isBatch = false) => {
+    if (!onAction || ids.length === 0) return;
+    if (isBatch) setBatchBusy(true);
+    setPendingPartIds((cur) => {
+      const next = { ...cur };
+      for (const id of ids) next[id] = true;
+      return next;
+    });
+    try {
+      await onAction(action, ids, on);
+    } finally {
+      if (isBatch) setBatchBusy(false);
+      setPendingPartIds((cur) => {
+        const next = { ...cur };
+        for (const id of ids) delete next[id];
+        return next;
+      });
+    }
+  };
+
   const batchAct = (action: string, on: boolean) => {
+    if (batchBusy) return;
     if (action === 'call') {
       if (!hasSelOffline) return;
-      onAction?.('call', selectedOfflineIds, true);
+      void runAction('call', selectedOfflineIds, true, true);
       return;
     }
     if (!hasSelOnline) return;
@@ -449,7 +479,7 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
       setConfirmDisconnect(true);
       return;
     }
-    onAction?.(action, selectedOnlineIds, on);
+    void runAction(action, selectedOnlineIds, on, true);
   };
 
   const quickSelect = (mode: string) => {
@@ -555,26 +585,26 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
         <span className="ops-divider-v" />
 
         <div style={styles.iconGroup}>
-          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={!hasSelOnline} title={hasSelOnline ? `Tắt mic (${selectedOnlineIds.length} đang kết nối)` : 'Chọn điểm cầu đang kết nối để tắt mic'} onClick={() => batchAct('mic', false)}><MicOff size={13} /></button>
-          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={!hasSelOnline} title={hasSelOnline ? `Bật mic (${selectedOnlineIds.length} đang kết nối)` : 'Chọn điểm cầu đang kết nối để bật mic'} onClick={() => batchAct('mic', true)}><Mic size={13} /></button>
-          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={!hasSelOnline} title={hasSelOnline ? `Tắt camera (${selectedOnlineIds.length} đang kết nối)` : 'Chọn điểm cầu đang kết nối để tắt camera'} onClick={() => batchAct('camera', false)}><VideoOff size={13} /></button>
-          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={!hasSelOnline} title={hasSelOnline ? `Bật camera (${selectedOnlineIds.length} đang kết nối)` : 'Chọn điểm cầu đang kết nối để bật camera'} onClick={() => batchAct('camera', true)}><Video size={13} /></button>
+          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={batchBusy || !hasSelOnline} title={hasSelOnline ? `Tắt mic (${selectedOnlineIds.length} đang kết nối)` : 'Chọn điểm cầu đang kết nối để tắt mic'} onClick={() => batchAct('mic', false)}><MicOff size={13} /></button>
+          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={batchBusy || !hasSelOnline} title={hasSelOnline ? `Bật mic (${selectedOnlineIds.length} đang kết nối)` : 'Chọn điểm cầu đang kết nối để bật mic'} onClick={() => batchAct('mic', true)}><Mic size={13} /></button>
+          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={batchBusy || !hasSelOnline} title={hasSelOnline ? `Tắt camera (${selectedOnlineIds.length} đang kết nối)` : 'Chọn điểm cầu đang kết nối để tắt camera'} onClick={() => batchAct('camera', false)}><VideoOff size={13} /></button>
+          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={batchBusy || !hasSelOnline} title={hasSelOnline ? `Bật camera (${selectedOnlineIds.length} đang kết nối)` : 'Chọn điểm cầu đang kết nối để bật camera'} onClick={() => batchAct('camera', true)}><Video size={13} /></button>
         </div>
 
         <span className="ops-divider-v" />
 
         <div style={styles.iconGroup}>
-          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={!hasSelOnline} title={hasSelOnline ? `Tắt loa (${selectedOnlineIds.length} đang kết nối)` : 'Chọn điểm cầu đang kết nối để tắt loa'} onClick={() => batchAct('audioOut', false)}><VolumeX size={13} /></button>
-          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={!hasSelOnline} title={hasSelOnline ? `Bật loa (${selectedOnlineIds.length} đang kết nối)` : 'Chọn điểm cầu đang kết nối để bật loa'} onClick={() => batchAct('audioOut', true)}><Volume2 size={13} /></button>
-          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={!hasSelOnline} title={hasSelOnline ? `Tắt nhận hình (${selectedOnlineIds.length} đang kết nối)` : 'Chọn điểm cầu đang kết nối để tắt nhận hình'} onClick={() => batchAct('videoOut', false)}><MonitorOff size={13} /></button>
-          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={!hasSelOnline} title={hasSelOnline ? `Bật nhận hình (${selectedOnlineIds.length} đang kết nối)` : 'Chọn điểm cầu đang kết nối để bật nhận hình'} onClick={() => batchAct('videoOut', true)}><Monitor size={13} /></button>
+          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={batchBusy || !hasSelOnline} title={hasSelOnline ? `Tắt loa (${selectedOnlineIds.length} đang kết nối)` : 'Chọn điểm cầu đang kết nối để tắt loa'} onClick={() => batchAct('audioOut', false)}><VolumeX size={13} /></button>
+          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={batchBusy || !hasSelOnline} title={hasSelOnline ? `Bật loa (${selectedOnlineIds.length} đang kết nối)` : 'Chọn điểm cầu đang kết nối để bật loa'} onClick={() => batchAct('audioOut', true)}><Volume2 size={13} /></button>
+          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={batchBusy || !hasSelOnline} title={hasSelOnline ? `Tắt nhận hình (${selectedOnlineIds.length} đang kết nối)` : 'Chọn điểm cầu đang kết nối để tắt nhận hình'} onClick={() => batchAct('videoOut', false)}><MonitorOff size={13} /></button>
+          <button type="button" className="ops-icon-btn" style={styles.actBtn} disabled={batchBusy || !hasSelOnline} title={hasSelOnline ? `Bật nhận hình (${selectedOnlineIds.length} đang kết nối)` : 'Chọn điểm cầu đang kết nối để bật nhận hình'} onClick={() => batchAct('videoOut', true)}><Monitor size={13} /></button>
         </div>
 
         <span className="ops-divider-v" />
 
         <div style={styles.iconGroup}>
-          <button type="button" className="ops-btn ops-btn--xs ops-btn--emerald-soft" style={styles.actBtn} disabled={!hasSelOffline || !conf?.active} title={hasSelOffline ? `Gọi (${selectedOfflineIds.length} chưa kết nối)` : 'Chọn điểm cầu chưa kết nối để gọi'} onClick={() => batchAct('call', true)}><Phone size={12} /></button>
-          <button type="button" className="ops-btn ops-btn--xs ops-btn--red-soft" style={styles.actBtn} disabled={!hasSelOnline} title={hasSelOnline ? `Ngắt kết nối (${selectedOnlineIds.length} đang kết nối)` : 'Chọn điểm cầu đang kết nối để ngắt'} onClick={() => batchAct('disconnect', false)}><PhoneOff size={12} /></button>
+          <button type="button" className="ops-btn ops-btn--xs ops-btn--emerald-soft" style={styles.actBtn} disabled={batchBusy || !hasSelOffline || !conf?.active} title={hasSelOffline ? `Gọi (${selectedOfflineIds.length} chưa kết nối)` : 'Chọn điểm cầu chưa kết nối để gọi'} onClick={() => batchAct('call', true)}><Phone size={12} /></button>
+          <button type="button" className="ops-btn ops-btn--xs ops-btn--red-soft" style={styles.actBtn} disabled={batchBusy || !hasSelOnline} title={hasSelOnline ? `Ngắt kết nối (${selectedOnlineIds.length} đang kết nối)` : 'Chọn điểm cầu đang kết nối để ngắt'} onClick={() => batchAct('disconnect', false)}><PhoneOff size={12} /></button>
         </div>
 
         {hasSel && (
@@ -588,11 +618,11 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
           type="button"
           className="ops-btn ops-btn--xs ops-btn--emerald-soft"
           style={styles.actBtn}
-          disabled={disconnectedIds.length === 0 || !conf?.active}
+          disabled={batchBusy || disconnectedIds.length === 0 || !conf?.active}
           title={`Gọi lại tất cả điểm cầu đã ngắt (${disconnectedIds.length})`}
-          onClick={() => onAction?.('call', disconnectedIds, true)}
+          onClick={() => void runAction('call', disconnectedIds, true, true)}
         >
-          <RefreshCw size={12} />
+          <RefreshCw size={12} className={batchBusy ? 'ops-spin' : ''} />
         </button>
 
         <div className="ops-search-box" style={{ flex: '1 1 160px', maxWidth: 260, height: 26 }}>
@@ -671,32 +701,35 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
       <div
         ref={tableWrapRef}
         className="rmx-table-wrap"
-        style={isVirtualized ? { maxHeight: 460, overflowY: 'auto' } : undefined}
+        style={{ flex: 1, minHeight: 0, overflow: 'auto' }}
         onScroll={isVirtualized ? handleTableScroll : undefined}
       >
-        <table className="rmx-table">
+        <table className="rmx-table rmx-grid">
           <thead>
             <tr>
               <th style={{ width: 28, textAlign: 'center' }}>
                 <input ref={headCheckRef} type="checkbox" checked={allChecked} onChange={toggleAll} />
               </th>
               <th>Tên điểm cầu</th>
-              <th style={{ width: 92 }}>Trạng thái</th>
-              <th style={{ width: 62 }}>Giao thức</th>
-              <th style={{ width: 110 }}>Số</th>
-              <th style={{ width: 138 }}>Độ phân giải (rx / tx)</th>
-              <th style={{ width: 62 }}>FPS</th>
-              <th style={{ width: 92 }}>Bitrate</th>
-              <th style={{ width: 76 }}>Mất gói</th>
-              <th style={{ width: 70 }}>Thời lượng</th>
-              <th style={{ width: 40, textAlign: 'center' }}>Ô</th>
-              <th style={{ textAlign: 'right', width: 214 }}>Thao tác</th>
+              <th>Vai trò</th>
+              <th>Trạng thái</th>
+              <th>Giao thức</th>
+              <th>Số</th>
+              <th>Codec</th>
+              <th>Độ phân giải</th>
+              <th>FPS</th>
+              <th>Bitrate</th>
+              <th>Loss</th>
+              <th>Jitter / CH</th>
+              <th>Thời lượng</th>
+              <th style={{ textAlign: 'center' }}>Ô</th>
+              <th style={{ textAlign: 'right' }}>Thao tác</th>
             </tr>
           </thead>
           <tbody>
             {visible.length === 0 && optimisticCallingRows.length === 0 ? (
               <tr>
-                <td colSpan={12} style={{ padding: '18px 10px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                <td colSpan={15} style={{ padding: '18px 10px', textAlign: 'center', color: 'var(--text-muted)' }}>
                   {parts.length === 0 ? 'Chưa có điểm cầu nào trong hội nghị này.' : 'Không có điểm cầu nào khớp bộ lọc.'}
                 </td>
               </tr>
@@ -706,6 +739,7 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
                   <tr key={`calling:${c.id}`} style={{ backgroundColor: 'var(--surface-sub)' }}>
                     <td style={{ textAlign: 'center' }} />
                     <td style={{ fontWeight: 700 }}>{c.name || c.id}</td>
+                    <td style={{ color: 'var(--text-dim)' }}>—</td>
                     <td style={{ whiteSpace: 'nowrap' }}>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 600, color: 'var(--text-accent)', whiteSpace: 'nowrap' }}>
                         <Loader2 size={11} className="ops-spin" />
@@ -714,6 +748,8 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
                     </td>
                     <td className="ops-mono" style={{ color: 'var(--text-muted)', textTransform: 'uppercase', whiteSpace: 'nowrap' }}>{c.protocol || 'SIP'}</td>
                     <td className="ops-mono" style={{ color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{c.id}</td>
+                    <td className="ops-mono" style={{ color: 'var(--text-dim)' }}>—</td>
+                    <td className="ops-mono" style={{ color: 'var(--text-dim)' }}>—</td>
                     <td className="ops-mono" style={{ color: 'var(--text-dim)' }}>—</td>
                     <td className="ops-mono" style={{ color: 'var(--text-dim)' }}>—</td>
                     <td className="ops-mono" style={{ color: 'var(--text-dim)' }}>—</td>
@@ -737,7 +773,7 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
                 ))}
                 {padTop > 0 && (
                   <tr aria-hidden="true">
-                    <td colSpan={12} style={{ height: padTop, padding: 0, border: 'none' }} />
+                    <td colSpan={15} style={{ height: padTop, padding: 0, border: 'none' }} />
                   </tr>
                 )}
                 {sliced.map((p) => {
@@ -812,6 +848,40 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
                             ? { cursor: 'pointer' }
                             : undefined
                       }
+                      onContextMenu={(e) => {
+                        const targetRows = isSel && selParts.length > 0
+                          ? parts.filter((item) => selSet.has(item.id))
+                          : [p];
+                        if (!isSel) setSelParts([p.id]);
+                        const targetIds = targetRows.map((item) => item.id);
+                        const pinnedIds = new Set(Array.from(cellIdxMap.keys()));
+                        openMenu(
+                          e,
+                          buildParticipantMenuItems(targetRows, pinnedIds, {
+                            canStagePin: totalSlots > 0 && !!onQuickPlace,
+                            onCall: () => onAction?.('call', targetIds, true),
+                            onDisconnect: () => onAction?.('disconnect', targetIds, false),
+                            onRemove: () => onAction?.('remove', targetIds, false),
+                            onMic: (on) => onAction?.('mic', targetIds, on),
+                            onBlockMic: (blocked) => onAction?.('blockMic', targetIds, blocked),
+                            onCamera: (on) => onAction?.('camera', targetIds, on),
+                            onSetLecturer: (on) => onAction?.('lecturer', [targetIds[0]], on),
+                            onPresentation: (on) => onAction?.(on ? 'giveFloor' : 'stopPresentation', [targetIds[0]], on),
+                            onSetRole: (role) => onAction?.('role', targetIds, role === 'chair'),
+                            onPinToStage: () => {
+                              const freeIdx = Array.from({ length: totalSlots }, (_, idx) => idx).find((idx) => !cells[idx]);
+                              onQuickPlace?.(freeIdx ?? 0, p.id, p.name || p.id);
+                            },
+                            onUnpinFromStage: () => {
+                              targetRows.forEach((row) => {
+                                const idx = cellIdxMap.get(row.id);
+                                if (idx != null) onClearCell?.(idx);
+                              });
+                            },
+                            onViewProperties: () => setPropsPart(p),
+                          })
+                        );
+                      }}
                       onPointerDown={(e) => {
                         if (!touchMode) return;
                         const el = e.target as HTMLElement | null;
@@ -882,7 +952,7 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
                           title={canDragRow ? `${p.name || p.id} — kéo thả vào ô trên Sân khấu để ghim` : undefined}
                         >
                           {canDragRow && <GripVertical size={11} color="var(--text-dim)" style={{ flexShrink: 0 }} />}
-                          <span style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name || p.id}</span>
+                          <span style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{p.name || p.id}</span>
                           {p.speaking && (
                             <span title="Đang nói" style={{ display: 'inline-flex', color: 'var(--badge-emerald-text)', flexShrink: 0 }}>
                               <AudioLines size={12} />
@@ -903,6 +973,9 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
                           )}
                         </div>
                       </td>
+                      <td style={{ whiteSpace: 'nowrap', fontSize: 10.5, color: p.role === 'chair' || p.isModerator ? 'var(--text-accent)' : 'var(--text-muted)' }}>
+                        {p.role === 'chair' || p.isModerator ? 'Chủ tọa' : p.isLecturer ? 'Giảng viên' : 'Thành viên'}
+                      </td>
                       <td style={{ whiteSpace: 'nowrap' }}>
                         {isCallingRow ? (
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 600, color: 'var(--text-accent)', whiteSpace: 'nowrap' }}>
@@ -918,11 +991,17 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
                       </td>
                       <td className="ops-mono" style={{ color: 'var(--text-muted)', textTransform: 'uppercase', whiteSpace: 'nowrap' }}>{p.protocol || '—'}</td>
                       <td className="ops-mono" style={{ color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{p.id}</td>
+                      <td className="ops-mono" style={{ fontSize: 10.5, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                        {p.online ? `${st?.videoCodec || 'H264High'} / ${st?.audioCodec || 'Opus'}` : '—'}
+                      </td>
                       <td className="ops-mono ops-tabular" style={{ fontSize: 10.5, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{p.online ? resText : '—'}</td>
                       <td className="ops-mono ops-tabular" style={{ fontSize: 10.5, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{p.online ? fpsText : '—'}</td>
                       <td className="ops-mono ops-tabular" style={{ fontSize: 10.5, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{p.online ? brText : '—'}</td>
                       <td className="ops-mono ops-tabular" style={{ fontSize: 10.5, fontWeight: maxLoss != null && maxLoss >= 1 ? 700 : 500, color: p.online ? lossColor(maxLoss) : 'var(--text-muted)', whiteSpace: 'nowrap' }}>
                         {p.online ? lossText : '—'}
+                      </td>
+                      <td className="ops-mono ops-tabular" style={{ fontSize: 10.5, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                        {p.online ? `${st?.jitterMs ?? 0}ms / ${st?.channel || 'CH1'}` : '—'}
                       </td>
                       <ParticipantDurationCell anchorKey={`${conf?.id ?? ''}:${p.id}`} online={!!p.online} durationSec={dur} />
                       <td style={{ textAlign: 'center' }}>
@@ -967,8 +1046,8 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
                                 )}
                               </>
                             ) : (
-                              <button type="button" className="ops-btn ops-btn--xs ops-btn--emerald-soft" style={{ height: 22, padding: '0 7px' }} disabled={!conf?.active} onClick={() => onAction?.('call', [p.id], true)}>
-                                <RefreshCw size={10} /> Gọi lại
+                              <button type="button" className="ops-btn ops-btn--xs ops-btn--emerald-soft" style={{ height: 22, padding: '0 7px' }} disabled={!conf?.active || !!pendingPartIds[p.id]} onClick={() => void runAction('call', [p.id], true)}>
+                                <RefreshCw size={10} className={pendingPartIds[p.id] ? 'ops-spin' : ''} /> Gọi lại
                               </button>
                             )
                           ) : (
@@ -976,6 +1055,7 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
                               <button
                                 type="button"
                                 className="ops-icon-btn"
+                                disabled={!!pendingPartIds[p.id]}
                                 style={{
                                   ...styles.rowActBtn,
                                   ...(p.isLecturer
@@ -988,29 +1068,29 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
                                 title={p.isLecturer ? 'Bỏ Giảng viên' : 'Chỉ định Giảng viên'}
                                 onClick={(e) => {
                                   e.currentTarget.blur();
-                                  onAction?.('lecturer', [p.id], !p.isLecturer);
+                                  void runAction('lecturer', [p.id], !p.isLecturer);
                                 }}
                               >
                                 <Star size={12} color={p.isLecturer ? 'var(--status-warning)' : 'currentColor'} />
                               </button>
-                              <button type="button" className="ops-icon-btn" style={{ ...styles.rowActBtn, ...(!m.mic ? styles.rowActOff : {}) }} title={m.mic ? 'Tắt mic' : 'Bật mic'} onClick={() => onAction?.('mic', [p.id], !m.mic)}>
+                              <button type="button" className="ops-icon-btn" disabled={!!pendingPartIds[p.id]} style={{ ...styles.rowActBtn, ...(!m.mic ? styles.rowActOff : {}) }} title={m.mic ? 'Tắt mic' : 'Bật mic'} onClick={() => void runAction('mic', [p.id], !m.mic)}>
                                 {m.mic ? <Mic size={12} /> : <MicOff size={12} />}
                               </button>
-                              <button type="button" className="ops-icon-btn" style={{ ...styles.rowActBtn, ...(!m.camera ? styles.rowActOff : {}) }} title={m.camera ? 'Tắt camera' : 'Bật camera'} onClick={() => onAction?.('camera', [p.id], !m.camera)}>
+                              <button type="button" className="ops-icon-btn" disabled={!!pendingPartIds[p.id]} style={{ ...styles.rowActBtn, ...(!m.camera ? styles.rowActOff : {}) }} title={m.camera ? 'Tắt camera' : 'Bật camera'} onClick={() => void runAction('camera', [p.id], !m.camera)}>
                                 {m.camera ? <Video size={12} /> : <VideoOff size={12} />}
                               </button>
-                              <button type="button" className="ops-icon-btn" style={{ ...styles.rowActBtn, ...(!m.audioOut ? styles.rowActOff : {}) }} title={m.audioOut ? 'Tắt loa' : 'Bật loa'} onClick={() => onAction?.('audioOut', [p.id], !m.audioOut)}>
+                              <button type="button" className="ops-icon-btn" disabled={!!pendingPartIds[p.id]} style={{ ...styles.rowActBtn, ...(!m.audioOut ? styles.rowActOff : {}) }} title={m.audioOut ? 'Tắt loa' : 'Bật loa'} onClick={() => void runAction('audioOut', [p.id], !m.audioOut)}>
                                 {m.audioOut ? <Volume2 size={12} /> : <VolumeX size={12} />}
                               </button>
-                              <button type="button" className="ops-icon-btn" style={{ ...styles.rowActBtn, ...(!m.videoOut ? styles.rowActOff : {}) }} title={m.videoOut ? 'Tắt nhận hình' : 'Bật nhận hình'} onClick={() => onAction?.('videoOut', [p.id], !m.videoOut)}>
+                              <button type="button" className="ops-icon-btn" disabled={!!pendingPartIds[p.id]} style={{ ...styles.rowActBtn, ...(!m.videoOut ? styles.rowActOff : {}) }} title={m.videoOut ? 'Tắt nhận hình' : 'Bật nhận hình'} onClick={() => void runAction('videoOut', [p.id], !m.videoOut)}>
                                 {m.videoOut ? <Monitor size={12} /> : <MonitorOff size={12} />}
                               </button>
-                              <button type="button" className="ops-btn ops-btn--xs ops-btn--red-soft" style={styles.rowActBtn} title="Ngắt kết nối" onClick={() => onAction?.('disconnect', [p.id], false)}>
+                              <button type="button" className="ops-btn ops-btn--xs ops-btn--red-soft" disabled={!!pendingPartIds[p.id]} style={styles.rowActBtn} title="Ngắt kết nối" onClick={() => void runAction('disconnect', [p.id], false)}>
                                 <PhoneOff size={12} />
                               </button>
                             </>
                           )}
-                          <button type="button" className="ops-icon-btn" style={styles.rowActBtn} title="Xóa khỏi phòng" onClick={() => onAction?.('remove', [p.id], false)}>
+                          <button type="button" className="ops-icon-btn" disabled={!!pendingPartIds[p.id]} style={styles.rowActBtn} title="Xóa khỏi phòng" onClick={() => void runAction('remove', [p.id], false)}>
                             <Trash2 size={11} />
                           </button>
                         </div>
@@ -1020,7 +1100,7 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
                 })}
                 {padBottom > 0 && (
                   <tr aria-hidden="true">
-                    <td colSpan={12} style={{ height: padBottom, padding: 0, border: 'none' }} />
+                    <td colSpan={15} style={{ height: padBottom, padding: 0, border: 'none' }} />
                   </tr>
                 )}
               </>
@@ -1030,143 +1110,131 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
       </div>
 
       {touchSheetPart && (
-        <div
-          className="ops-modal-overlay"
-          style={{ zIndex: Z_INDEX.dialog }}
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Thao tác nhanh: ${touchSheetPart.name || touchSheetPart.id}`}
-          onClick={() => setTouchSheetPartId(null)}
+        <RmxModal
+          title={touchSheetPart.name || touchSheetPart.id}
+          ariaLabel={`Thao tác nhanh: ${touchSheetPart.name || touchSheetPart.id}`}
+          width={380}
+          closeOnBackdrop
+          onClose={() => setTouchSheetPartId(null)}
+          bodyStyle={{ padding: 12, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}
         >
-          <div className="ops-panel" style={{ width: 380, maxWidth: '94vw', overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
-            <div className="rmx-pane-header" style={{ height: 40, padding: '0 12px' }}>
-              <span style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {touchSheetPart.name || touchSheetPart.id}
-              </span>
-              <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" aria-label="Đóng" onClick={() => setTouchSheetPartId(null)}>
-                <X size={14} />
-              </button>
-            </div>
-            <div style={{ padding: 12, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          <button
+            type="button"
+            className="ops-btn ops-btn--primary"
+            style={{ gridColumn: '1 / -1', minHeight: 42, justifyContent: 'center' }}
+            onClick={() => {
+              onTouchPick?.({
+                kind: 'participant',
+                id: touchSheetPart.id,
+                conf: String(conf?.id || ''),
+                label: touchSheetPart.name || touchSheetPart.id,
+              });
+              setTouchSheetPartId(null);
+            }}
+          >
+            <LayoutGrid size={14} /> Chọn để đặt vào ô bố cục
+          </button>
+
+          {!touchSheetPart.online ? (
+            <button
+              type="button"
+              className="ops-btn ops-btn--success"
+              style={{ gridColumn: '1 / -1', minHeight: 42, justifyContent: 'center' }}
+              disabled={!conf?.active}
+              onClick={() => {
+                onAction?.('call', [touchSheetPart.id], true);
+                setTouchSheetPartId(null);
+              }}
+            >
+              <RefreshCw size={14} /> Gọi lại điểm cầu
+            </button>
+          ) : (
+            <>
               <button
                 type="button"
-                className="ops-btn ops-btn--primary"
-                style={{ gridColumn: '1 / -1', minHeight: 42, justifyContent: 'center' }}
+                className={`ops-btn ${touchSheetPart.isLecturer ? 'ops-btn--amber' : ''}`}
+                style={{ gridColumn: '1 / -1', minHeight: 40, justifyContent: 'center' }}
                 onClick={() => {
-                  onTouchPick?.({
-                    kind: 'participant',
-                    id: touchSheetPart.id,
-                    conf: String(conf?.id || ''),
-                    label: touchSheetPart.name || touchSheetPart.id,
-                  });
+                  onAction?.('lecturer', [touchSheetPart.id], !touchSheetPart.isLecturer);
                   setTouchSheetPartId(null);
                 }}
               >
-                <LayoutGrid size={14} /> Chọn để đặt vào ô bố cục
+                <Star size={14} /> {touchSheetPart.isLecturer ? 'Bỏ Giảng viên' : 'Chỉ định Giảng viên'}
               </button>
-
-              {!touchSheetPart.online ? (
-                <button
-                  type="button"
-                  className="ops-btn ops-btn--success"
-                  style={{ gridColumn: '1 / -1', minHeight: 42, justifyContent: 'center' }}
-                  disabled={!conf?.active}
-                  onClick={() => {
-                    onAction?.('call', [touchSheetPart.id], true);
-                    setTouchSheetPartId(null);
-                  }}
-                >
-                  <RefreshCw size={14} /> Gọi lại điểm cầu
-                </button>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    className={`ops-btn ${touchSheetPart.isLecturer ? 'ops-btn--amber' : ''}`}
-                    style={{ gridColumn: '1 / -1', minHeight: 40, justifyContent: 'center' }}
-                    onClick={() => {
-                      onAction?.('lecturer', [touchSheetPart.id], !touchSheetPart.isLecturer);
-                      setTouchSheetPartId(null);
-                    }}
-                  >
-                    <Star size={14} /> {touchSheetPart.isLecturer ? 'Bỏ Giảng viên' : 'Chỉ định Giảng viên'}
-                  </button>
-                  <button
-                    type="button"
-                    className={`ops-btn ${!touchSheetPart.media?.mic ? 'ops-btn--red-soft' : ''}`}
-                    style={{ minHeight: 40, justifyContent: 'center' }}
-                    onClick={() => {
-                      onAction?.('mic', [touchSheetPart.id], !touchSheetPart.media?.mic);
-                      setTouchSheetPartId(null);
-                    }}
-                  >
-                    {touchSheetPart.media?.mic ? <MicOff size={14} /> : <Mic size={14} />}
-                    {touchSheetPart.media?.mic ? 'Tắt Mic' : 'Bật Mic'}
-                  </button>
-                  <button
-                    type="button"
-                    className={`ops-btn ${!touchSheetPart.media?.camera ? 'ops-btn--red-soft' : ''}`}
-                    style={{ minHeight: 40, justifyContent: 'center' }}
-                    onClick={() => {
-                      onAction?.('camera', [touchSheetPart.id], !touchSheetPart.media?.camera);
-                      setTouchSheetPartId(null);
-                    }}
-                  >
-                    {touchSheetPart.media?.camera ? <VideoOff size={14} /> : <Video size={14} />}
-                    {touchSheetPart.media?.camera ? 'Tắt Cam' : 'Bật Cam'}
-                  </button>
-                  <button
-                    type="button"
-                    className={`ops-btn ${!touchSheetPart.media?.audioOut ? 'ops-btn--red-soft' : ''}`}
-                    style={{ minHeight: 40, justifyContent: 'center' }}
-                    onClick={() => {
-                      onAction?.('audioOut', [touchSheetPart.id], !touchSheetPart.media?.audioOut);
-                      setTouchSheetPartId(null);
-                    }}
-                  >
-                    {touchSheetPart.media?.audioOut ? <VolumeX size={14} /> : <Volume2 size={14} />}
-                    {touchSheetPart.media?.audioOut ? 'Tắt Loa' : 'Bật Loa'}
-                  </button>
-                  <button
-                    type="button"
-                    className={`ops-btn ${!touchSheetPart.media?.videoOut ? 'ops-btn--red-soft' : ''}`}
-                    style={{ minHeight: 40, justifyContent: 'center' }}
-                    onClick={() => {
-                      onAction?.('videoOut', [touchSheetPart.id], !touchSheetPart.media?.videoOut);
-                      setTouchSheetPartId(null);
-                    }}
-                  >
-                    {touchSheetPart.media?.videoOut ? <MonitorOff size={14} /> : <Monitor size={14} />}
-                    {touchSheetPart.media?.videoOut ? 'Tắt Hình' : 'Bật Hình'}
-                  </button>
-                  <button
-                    type="button"
-                    className="ops-btn ops-btn--danger"
-                    style={{ minHeight: 40, justifyContent: 'center' }}
-                    onClick={() => {
-                      onAction?.('disconnect', [touchSheetPart.id], false);
-                      setTouchSheetPartId(null);
-                    }}
-                  >
-                    <PhoneOff size={14} /> Ngắt kết nối
-                  </button>
-                </>
-              )}
-
               <button
                 type="button"
-                className="ops-btn ops-btn--red-soft"
-                style={{ minHeight: 40, justifyContent: 'center', ...(touchSheetPart.online ? {} : { gridColumn: '1 / -1' }) }}
+                className={`ops-btn ${!touchSheetPart.media?.mic ? 'ops-btn--red-soft' : ''}`}
+                style={{ minHeight: 40, justifyContent: 'center' }}
                 onClick={() => {
-                  onAction?.('remove', [touchSheetPart.id], false);
+                  onAction?.('mic', [touchSheetPart.id], !touchSheetPart.media?.mic);
                   setTouchSheetPartId(null);
                 }}
               >
-                <Trash2 size={14} /> Xóa khỏi phòng
+                {touchSheetPart.media?.mic ? <MicOff size={14} /> : <Mic size={14} />}
+                {touchSheetPart.media?.mic ? 'Tắt Mic' : 'Bật Mic'}
               </button>
-            </div>
-          </div>
-        </div>
+              <button
+                type="button"
+                className={`ops-btn ${!touchSheetPart.media?.camera ? 'ops-btn--red-soft' : ''}`}
+                style={{ minHeight: 40, justifyContent: 'center' }}
+                onClick={() => {
+                  onAction?.('camera', [touchSheetPart.id], !touchSheetPart.media?.camera);
+                  setTouchSheetPartId(null);
+                }}
+              >
+                {touchSheetPart.media?.camera ? <VideoOff size={14} /> : <Video size={14} />}
+                {touchSheetPart.media?.camera ? 'Tắt Cam' : 'Bật Cam'}
+              </button>
+              <button
+                type="button"
+                className={`ops-btn ${!touchSheetPart.media?.audioOut ? 'ops-btn--red-soft' : ''}`}
+                style={{ minHeight: 40, justifyContent: 'center' }}
+                onClick={() => {
+                  onAction?.('audioOut', [touchSheetPart.id], !touchSheetPart.media?.audioOut);
+                  setTouchSheetPartId(null);
+                }}
+              >
+                {touchSheetPart.media?.audioOut ? <VolumeX size={14} /> : <Volume2 size={14} />}
+                {touchSheetPart.media?.audioOut ? 'Tắt Loa' : 'Bật Loa'}
+              </button>
+              <button
+                type="button"
+                className={`ops-btn ${!touchSheetPart.media?.videoOut ? 'ops-btn--red-soft' : ''}`}
+                style={{ minHeight: 40, justifyContent: 'center' }}
+                onClick={() => {
+                  onAction?.('videoOut', [touchSheetPart.id], !touchSheetPart.media?.videoOut);
+                  setTouchSheetPartId(null);
+                }}
+              >
+                {touchSheetPart.media?.videoOut ? <MonitorOff size={14} /> : <Monitor size={14} />}
+                {touchSheetPart.media?.videoOut ? 'Tắt Hình' : 'Bật Hình'}
+              </button>
+              <button
+                type="button"
+                className="ops-btn ops-btn--danger"
+                style={{ minHeight: 40, justifyContent: 'center' }}
+                onClick={() => {
+                  onAction?.('disconnect', [touchSheetPart.id], false);
+                  setTouchSheetPartId(null);
+                }}
+              >
+                <PhoneOff size={14} /> Ngắt kết nối
+              </button>
+            </>
+          )}
+
+          <button
+            type="button"
+            className="ops-btn ops-btn--red-soft"
+            style={{ minHeight: 40, justifyContent: 'center', ...(touchSheetPart.online ? {} : { gridColumn: '1 / -1' }) }}
+            onClick={() => {
+              onAction?.('remove', [touchSheetPart.id], false);
+              setTouchSheetPartId(null);
+            }}
+          >
+            <Trash2 size={14} /> Xóa khỏi phòng
+          </button>
+        </RmxModal>
       )}
 
       {activePinMenu &&
@@ -1224,6 +1292,38 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
           }}
         />
       )}
+      {propsPart && (
+        <RmxModal
+          title={`Thông số kênh truyền · ${propsPart.name || propsPart.id}`}
+          ariaLabel="Thông số kênh truyền"
+          width={440}
+          onClose={() => setPropsPart(null)}
+          bodyStyle={{ padding: 14, display: 'grid', gridTemplateColumns: '140px 1fr', gap: '6px 10px', fontSize: 12 }}
+          footer={
+            <button type="button" className="ops-btn ops-btn--sm" onClick={() => setPropsPart(null)}>
+              Đóng
+            </button>
+          }
+        >
+          <span style={{ color: 'var(--text-muted)' }}>ID / Số:</span>
+          <span className="ops-mono">{propsPart.id}</span>
+          <span style={{ color: 'var(--text-muted)' }}>Giao thức:</span>
+          <span className="ops-mono">{propsPart.protocol || 'SIP'}</span>
+          <span style={{ color: 'var(--text-muted)' }}>Video Codec:</span>
+          <span className="ops-mono">{propsPart.stats?.videoCodec || 'H264High'}</span>
+          <span style={{ color: 'var(--text-muted)' }}>Audio Codec:</span>
+          <span className="ops-mono">{propsPart.stats?.audioCodec || 'Opus'}</span>
+          <span style={{ color: 'var(--text-muted)' }}>Độ phân giải RX / TX:</span>
+          <span className="ops-mono">{propsPart.stats?.rxResolution || '—'} / {propsPart.stats?.txResolution || '—'}</span>
+          <span style={{ color: 'var(--text-muted)' }}>Bitrate RX / TX:</span>
+          <span className="ops-mono">{fmtKbps(propsPart.stats?.rxBitrate)} / {fmtKbps(propsPart.stats?.txBitrate)}</span>
+          <span style={{ color: 'var(--text-muted)' }}>Mất gói (Loss):</span>
+          <span className="ops-mono">{propsPart.stats?.rxLossPct ?? 0}% / {propsPart.stats?.txLossPct ?? 0}%</span>
+          <span style={{ color: 'var(--text-muted)' }}>Jitter / Kênh (CH):</span>
+          <span className="ops-mono">{propsPart.stats?.jitterMs ?? 0} ms / {propsPart.stats?.channel || 'CH1'}</span>
+        </RmxModal>
+      )}
+      <ContextMenu open={menuState.open} x={menuState.x} y={menuState.y} items={menuState.items} onClose={closeMenu} />
     </div>
   );
 };
@@ -1234,7 +1334,7 @@ const styles: Record<string, CSSProperties> = {
   wrap: { display: 'flex', flexDirection: 'column', gap: 6 },
   toolbar: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
   iconGroup: { display: 'inline-flex', alignItems: 'center', gap: 2 },
-  actBtn: { width: 24, height: 24, padding: 0 },
+  actBtn: { width: 21, height: 21, padding: 0 },
   selectDrop: {
     position: 'fixed',
     minWidth: 215,
@@ -1266,7 +1366,7 @@ const styles: Record<string, CSSProperties> = {
     color: 'var(--text-muted)',
   },
   transferBar: { display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', flexWrap: 'wrap' },
-  rowActBtn: { width: 23, height: 22, padding: 0 },
+  rowActBtn: { width: 21, height: 21, padding: 0 },
   rowActOff: {
     backgroundColor: 'var(--badge-red-bg)',
     borderColor: 'var(--badge-red-border)',

@@ -1,6 +1,6 @@
 import { useState, type FC } from 'react';
-import { MessageSquare } from 'lucide-react';
-import type { ConferenceSummary } from '@/types/vinteo';
+import { MessageSquare, SlidersHorizontal } from 'lucide-react';
+import { BANDWIDTH_KBPS_OPTIONS, type ConferenceSummary } from '@/types/vinteo';
 
 export interface BannerStyleOptions {
   size?: number;
@@ -17,6 +17,11 @@ export interface BannerPanelProps {
   conf: ConferenceSummary;
   selectedIds: string[];
   onSendMessage: (text: string, ids?: string[], style?: BannerStyleOptions) => Promise<boolean | void>;
+  onSaveMediaConfig?: (cfg: {
+    audioChannels?: number;
+    maxBandwidthTx?: number;
+    maxBandwidthRx?: number;
+  }) => Promise<void>;
 }
 
 const FONT_SIZES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
@@ -37,7 +42,7 @@ const SPEEDS = [
 ] as const;
 const REPEATS = [0, 1, 2, 3, 5, 10] as const;
 
-export const BannerPanel: FC<BannerPanelProps> = ({ conf, selectedIds, onSendMessage }) => {
+export const BannerPanel: FC<BannerPanelProps> = ({ conf, selectedIds, onSendMessage, onSaveMediaConfig }) => {
   const [bannerText, setBannerText] = useState('');
   const [size, setSize] = useState<number>(6);
   const [position, setPosition] = useState<number>(1);
@@ -47,6 +52,10 @@ export const BannerPanel: FC<BannerPanelProps> = ({ conf, selectedIds, onSendMes
   const [color, setColor] = useState('#ffffff');
   const [background, setBackground] = useState('#000000');
   const [sending, setSending] = useState(false);
+  const [audioChannels, setAudioChannels] = useState<number>(conf.audioChannels ?? 2);
+  const [maxBwTx, setMaxBwTx] = useState<number>(conf.maxBandwidthTx ?? 2048);
+  const [maxBwRx, setMaxBwRx] = useState<number>(conf.maxBandwidthRx ?? 2048);
+  const [savingCfg, setSavingCfg] = useState(false);
 
   const handleClear = async () => {
     if (!conf.active || sending) return;
@@ -59,7 +68,7 @@ export const BannerPanel: FC<BannerPanelProps> = ({ conf, selectedIds, onSendMes
   };
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div className="ops-subpanel" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 12 }}>
           <MessageSquare size={13} color="var(--text-accent)" />
@@ -83,10 +92,10 @@ export const BannerPanel: FC<BannerPanelProps> = ({ conf, selectedIds, onSendMes
             }
           }}
         >
-          <div style={{ display: 'flex', gap: 6 }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <input
               className="ops-input ops-input--sm"
-              style={{ flex: 1 }}
+              style={{ flex: '1 1 200px', minWidth: 0 }}
               aria-label="Nội dung thông báo chữ chạy"
               placeholder="Nhập nội dung thông báo..."
               value={bannerText}
@@ -184,12 +193,12 @@ export const BannerPanel: FC<BannerPanelProps> = ({ conf, selectedIds, onSendMes
 
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--text-secondary)' }} title="Màu chữ">
               <span>Chữ:</span>
-              <input type="color" value={color} onChange={(e) => setColor(e.target.value)} style={{ width: 22, height: 20, padding: 0, border: '1px solid var(--border-default)', borderRadius: 3, cursor: 'pointer' }} />
+              <input type="color" value={color} onChange={(e) => setColor(e.target.value)} style={{ width: 22, height: 20, padding: 0, border: '1px solid var(--border-default)', borderRadius: 0, cursor: 'pointer' }} />
             </label>
 
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--text-secondary)' }} title="Màu nền">
               <span>Nền:</span>
-              <input type="color" value={background} onChange={(e) => setBackground(e.target.value)} style={{ width: 22, height: 20, padding: 0, border: '1px solid var(--border-default)', borderRadius: 3, cursor: 'pointer' }} />
+              <input type="color" value={background} onChange={(e) => setBackground(e.target.value)} style={{ width: 22, height: 20, padding: 0, border: '1px solid var(--border-default)', borderRadius: 0, cursor: 'pointer' }} />
             </label>
           </div>
         </form>
@@ -200,17 +209,81 @@ export const BannerPanel: FC<BannerPanelProps> = ({ conf, selectedIds, onSendMes
         </div>
       </div>
 
-      <div className="ops-subpanel" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <div style={{ fontWeight: 700, fontSize: 12 }}>Thông tin phiên hội nghị</div>
-        <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', display: 'grid', gridTemplateColumns: '110px 1fr', gap: '4px 8px' }}>
-          <span style={{ color: 'var(--text-muted)' }}>Số phòng:</span>
-          <span className="ops-mono" style={{ fontWeight: 700 }}>{conf.number || conf.id}</span>
-          <span style={{ color: 'var(--text-muted)' }}>Tên hội nghị:</span>
-          <span style={{ fontWeight: 600 }}>{conf.name}</span>
-          <span style={{ color: 'var(--text-muted)' }}>Trạng thái:</span>
-          <span>{conf.active ? 'Đang hoạt động' : 'Chưa bật'}</span>
-          <span style={{ color: 'var(--text-muted)' }}>Ghi hình (REC):</span>
-          <span>{conf.recording ? 'Đang ghi hình' : 'Tắt'}</span>
+      <div className="ops-subpanel" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 12 }}>
+            <SlidersHorizontal size={13} color="var(--text-accent)" />
+            Cấu hình phòng · Media & Băng thông
+          </span>
+          <span className="ops-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+            #{conf.number || conf.id}
+          </span>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, fontSize: 11 }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 3, color: 'var(--text-secondary)' }}>
+            <span>Audio channels</span>
+            <select
+              className="ops-select ops-select--sm"
+              value={audioChannels}
+              onChange={(e) => setAudioChannels(Number(e.target.value))}
+            >
+              <option value={1}>Mono (1 CH)</option>
+              <option value={2}>Stereo (2 CH)</option>
+              <option value={4}>Multi (4 CH)</option>
+            </select>
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 3, color: 'var(--text-secondary)' }}>
+            <span>Max BW TX (kbps)</span>
+            <select
+              className="ops-select ops-select--sm"
+              value={maxBwTx}
+              onChange={(e) => setMaxBwTx(Number(e.target.value))}
+            >
+              {BANDWIDTH_KBPS_OPTIONS.map((v) => (
+                <option key={v} value={v}>{v} kbps</option>
+              ))}
+            </select>
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 3, color: 'var(--text-secondary)' }}>
+            <span>Max BW RX (kbps)</span>
+            <select
+              className="ops-select ops-select--sm"
+              value={maxBwRx}
+              onChange={(e) => setMaxBwRx(Number(e.target.value))}
+            >
+              {BANDWIDTH_KBPS_OPTIONS.map((v) => (
+                <option key={v} value={v}>{v} kbps</option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11, color: 'var(--text-muted)' }}>
+          <span>
+            Trạng thái: <b style={{ color: 'var(--text-primary)' }}>{conf.active ? 'Đang hoạt động' : 'Chưa bật'}</b>
+            {conf.locked ? ' · Đã khóa' : ''}
+          </span>
+          <button
+            type="button"
+            className="ops-btn ops-btn--xs ops-btn--primary"
+            disabled={savingCfg || !onSaveMediaConfig}
+            onClick={async () => {
+              if (!onSaveMediaConfig) return;
+              setSavingCfg(true);
+              try {
+                await onSaveMediaConfig({
+                  audioChannels,
+                  maxBandwidthTx: maxBwTx,
+                  maxBandwidthRx: maxBwRx,
+                });
+              } finally {
+                setSavingCfg(false);
+              }
+            }}
+          >
+            {savingCfg ? 'Đang lưu...' : 'Áp dụng cấu hình'}
+          </button>
         </div>
       </div>
     </div>

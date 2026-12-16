@@ -57,7 +57,7 @@ export class VinteoAdapter extends McuAdapter {
     const body: any = { ...rest };
     if (name != null) body.description = name;
     if (layout != null) body.mosaic = String(layout);
-    const { data } = await this.client.v1('POST', `/conference/${enc(id)}`, { body });
+    const { data } = await this.client.v1('PATCH', `/conference/${enc(id)}`, { body });
     return mapConference(data?.conference ?? data);
   }
 
@@ -394,6 +394,7 @@ export function mapConference(c: any = {}) {
     number: String(c.number ?? c.id ?? ''),
     name: c.description ?? '',
     active: toBool(c.active),
+    locked: toBool(c.locked ?? c.settings?.locked),
     recording: toBool(c.recording),
     webcast: toBool(c.webcast),
     presentation: toBool(c.presentation),
@@ -447,8 +448,8 @@ export function mapParticipant(p: any = {}) {
       audioOut: toBool(prm.audio, true),
       videoOut: toBool(prm.video, true),
     },
-    isLecturer: toBool(p.isLecturer),
-    isModerator: toBool(p.isModerator),
+    isLecturer: toBool(p.isLecturer ?? p.lecturer ?? prm.isLecturer),
+    isModerator: toBool(p.isModerator ?? p.moderator ?? prm.isModerator),
     isAnonymous: toBool(p.isAnonymous),
     requestingFloor: toBool(p.requestWord),
     spectator: toBool(prm.spectator),

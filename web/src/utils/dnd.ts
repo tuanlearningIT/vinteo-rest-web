@@ -35,6 +35,30 @@ export function setDrag(e: DragEvent, payload: DragPayload): void {
     }
     e.dataTransfer.setData('text/plain', payload.label || '');
     e.dataTransfer.effectAllowed = 'copyMove';
+    if (typeof document !== 'undefined' && e.dataTransfer.setDragImage) {
+      const ghost = document.createElement('div');
+      const count = payload.kind === 'folder' ? payload.items.length : 1;
+      const text = payload.label || (payload.kind === 'participant' ? payload.id : 'Điểm cầu');
+      ghost.textContent = count > 1 ? `${text} (${count})` : text;
+      Object.assign(ghost.style, {
+        position: 'fixed',
+        top: '-1000px',
+        left: '-1000px',
+        padding: '4px 10px',
+        background: 'var(--accent-primary)',
+        color: 'var(--rmx-pane-head-active-fg)',
+        fontSize: '11.5px',
+        fontWeight: '700',
+        border: '1px solid var(--border-strong)',
+        borderRadius: '0px',
+        whiteSpace: 'nowrap',
+        pointerEvents: 'none',
+        zIndex: '9999',
+      });
+      document.body.appendChild(ghost);
+      e.dataTransfer.setDragImage(ghost, 12, 12);
+      requestAnimationFrame(() => ghost.remove());
+    }
   } catch {
     // Fallback to in-memory activePayload
   }

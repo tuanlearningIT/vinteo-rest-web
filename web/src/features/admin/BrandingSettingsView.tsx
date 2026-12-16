@@ -1,8 +1,8 @@
 import { useState, type ChangeEvent, type CSSProperties, type FC } from 'react';
-import { Palette, Save, Trash2, Upload } from 'lucide-react';
+import { Palette, RotateCcw, Save, Trash2, Upload } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { opsApi } from '@/services';
-import { DEFAULT_BRAND_ACCENT, type BrandingConfig } from '@/types/vinteo';
+import { DEFAULT_BRAND_ACCENT, DEFAULT_BRANDING, type BrandingConfig } from '@/types/vinteo';
 import { getErrorMessage } from '@/utils/formatters';
 
 export interface BrandingSettingsViewProps {
@@ -15,6 +15,7 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
   const [draft, setDraft] = useState<BrandingConfig | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmDeleteLogo, setConfirmDeleteLogo] = useState(false);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'info' | 'error'; text: string } | null>(null);
 
   const form = draft ?? branding;
@@ -61,13 +62,33 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
     }
   };
 
+  const handleResetDefaults = async () => {
+    setConfirmResetOpen(false);
+    setSaving(true);
+    setNotice(null);
+    try {
+      if (branding.logoUrl) {
+        await opsApi.deleteLogo().catch(() => undefined);
+      }
+      const saved = await opsApi.saveBranding({ ...DEFAULT_BRANDING });
+      setDraft(null);
+      onBrandingChange(saved);
+      say('Đã khôi phục nhận diện mặc định');
+      setNotice({ tone: 'info', text: 'Đã khôi phục toàn bộ nhận diện thương hiệu về mặc định hệ thống.' });
+    } catch (err) {
+      setNotice({ tone: 'error', text: getErrorMessage(err) });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <div className="ops-subpanel" style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div className="ops-subpanel" style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Palette size={16} color="var(--text-accent)" />
-          <strong style={{ fontSize: 13.5, color: 'var(--text-primary)' }}>
-            Nhận diện Thương hiệu Khách hàng (Console, Login &amp; Portal)
+          <Palette size={15} color="var(--text-accent)" />
+          <strong style={{ fontSize: 13, color: 'var(--text-primary)' }}>
+            Nhận diện Thương hiệu Khách hàng (Giao diện Console, Calendar &amp; Login)
           </strong>
         </div>
 
@@ -78,7 +99,7 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
               className="ops-input ops-input--sm"
               value={form.appName || ''}
               onChange={(e) => setForm({ ...form, appName: e.target.value })}
-              placeholder="Vinteo Operations Console"
+              placeholder={DEFAULT_BRANDING.appName}
             />
           </div>
 
@@ -98,47 +119,48 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
               className="ops-input ops-input--sm"
               value={form.subtitle || ''}
               onChange={(e) => setForm({ ...form, subtitle: e.target.value })}
-              placeholder="Điều hành phòng họp đa luồng · Layout Pinning · Live Monitor"
+              placeholder={DEFAULT_BRANDING.subtitle}
             />
           </div>
 
           <div style={styles.field}>
             <label style={styles.label}>Màu nhấn chủ đạo (Accent Color)</label>
-            <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
               <input
                 type="color"
                 aria-label="Chọn màu nhấn chủ đạo"
                 value={colorPickerValue}
                 onChange={(e) => setForm({ ...form, accent: e.target.value })}
-                style={{ width: 42, height: 34, border: '1px solid var(--border-default)', padding: 2, background: 'var(--surface-panel)', cursor: 'pointer' }}
+                style={{ width: 38, height: 30, border: '1px solid var(--border-default)', padding: 0, background: 'transparent', cursor: 'pointer' }}
               />
               <input
                 className="ops-input ops-input--sm ops-mono"
                 aria-label="Mã màu hex"
-                style={{ width: 130 }}
+                style={{ width: 110 }}
                 value={form.accent || DEFAULT_BRAND_ACCENT}
                 onChange={(e) => setForm({ ...form, accent: e.target.value })}
               />
             </div>
           </div>
 
-          <div style={{ ...styles.field, gridColumn: 'span 2' }}>
+          <div style={styles.field}>
             <label style={styles.label}>Logo đơn vị (PNG / SVG / WEBP ≤ 512KB)</label>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               {branding.logoUrl && (
                 <img src={branding.logoUrl} alt="Logo" style={styles.previewImg} />
               )}
               <label className="ops-btn ops-btn--sm" style={{ cursor: 'pointer' }}>
-                <Upload size={13} /> Chọn file Logo
+                <Upload size={12} /> Chọn Logo
                 <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" style={{ display: 'none' }} onChange={handleLogoUpload} />
               </label>
               {branding.logoUrl && (
                 <button
                   type="button"
-                  className="ops-btn ops-btn--sm ops-btn--red-soft"
+                  className="ops-btn ops-btn--xs ops-btn--danger"
                   onClick={() => setConfirmDeleteLogo(true)}
+                  title="Xóa logo tùy chỉnh"
                 >
-                  <Trash2 size={13} /> Xóa Logo
+                  <Trash2 size={11} /> Xóa logo
                 </button>
               )}
             </div>
@@ -159,17 +181,37 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
           </div>
         )}
 
-        <div>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', paddingTop: 4 }}>
+          <button
+            type="button"
+            className="ops-btn ops-btn--sm"
+            disabled={saving}
+            onClick={() => setConfirmResetOpen(true)}
+            title="Đặt lại tên, màu sắc và logo về mặc định gốc của hệ thống"
+          >
+            <RotateCcw size={12} /> Khôi phục mặc định
+          </button>
           <button
             type="button"
             className="ops-btn ops-btn--sm ops-btn--primary"
             disabled={saving}
             onClick={() => void handleSave()}
           >
-            <Save size={13} /> {saving ? 'Đang lưu...' : 'Lưu nhận diện thương hiệu'}
+            <Save size={13} /> {saving ? 'Đang lưu...' : 'Lưu nhận diện'}
           </button>
         </div>
       </div>
+
+      {confirmResetOpen && (
+        <ConfirmDialog
+          title="Khôi phục nhận diện mặc định"
+          message="Đặt lại toàn bộ Tên hệ thống, Màu nhấn chủ đạo và Logo về giá trị mặc định gốc?"
+          confirmLabel="Khôi phục mặc định"
+          danger
+          onCancel={() => setConfirmResetOpen(false)}
+          onConfirm={() => void handleResetDefaults()}
+        />
+      )}
 
       {confirmDeleteLogo && (
         <ConfirmDialog

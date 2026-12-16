@@ -1,5 +1,6 @@
 import { useEffect, useState, type FC, type FormEvent } from 'react';
-import { Plus, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Loader2, Plus, X } from 'lucide-react';
 import { Z_INDEX } from '@/styles/zIndex';
 
 export interface PromptDialogProps {
@@ -8,7 +9,7 @@ export interface PromptDialogProps {
   placeholder?: string;
   initialValue?: string;
   submitLabel?: string;
-  onSubmit: (value: string) => void;
+  onSubmit: (value: string) => void | Promise<void>;
   onCancel: () => void;
 }
 
@@ -22,33 +23,42 @@ export const PromptDialog: FC<PromptDialogProps> = ({
   onCancel,
 }) => {
   const [val, setVal] = useState(initialValue);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCancel();
+      if (e.key === 'Escape' && !busy) onCancel();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onCancel]);
+  }, [busy, onCancel]);
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     const trimmed = val.trim();
     if (!trimmed) return;
-    onSubmit(trimmed);
+    setBusy(true);
+    try {
+      await onSubmit(trimmed);
+    } finally {
+      setBusy(false);
+    }
   };
 
-  return (
+  const dialog = (
     <div
       className="ops-modal-overlay"
+      data-blocking-modal="true"
+      data-no-window-drag="true"
       style={{ zIndex: Z_INDEX.dialog }}
       role="dialog"
       aria-modal="true"
       aria-label={title}
       onClick={onCancel}
     >
-      <div className="ops-panel" style={{ width: 400, maxWidth: '94vw', overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
-        <div className="rmx-pane-header" style={{ height: 34, padding: '0 12px' }}>
+      <div className="ops-panel rmx-modal-window" style={{ width: 400, maxWidth: '94vw' }} onClick={(e) => e.stopPropagation()}>
+        <div className="rmx-pane-header rmx-modal-header">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <Plus size={13} color="var(--text-accent)" />
             {title}
@@ -57,23 +67,26 @@ export const PromptDialog: FC<PromptDialogProps> = ({
             <X size={13} />
           </button>
         </div>
-        <form onSubmit={handleSubmit} style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12, fontWeight: 600 }}>
-            {label}
-            <input
-              className="ops-input"
-              placeholder={placeholder}
-              value={val}
-              onChange={(e) => setVal(e.target.value)}
-              autoFocus
-              required
-            />
-          </label>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 2 }}>
-            <button type="button" className="ops-btn ops-btn--sm" onClick={onCancel}>
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+          <div className="rmx-modal-body" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12, fontWeight: 600 }}>
+              {label}
+              <input
+                className="ops-input"
+                placeholder={placeholder}
+                value={val}
+                onChange={(e) => setVal(e.target.value)}
+                autoFocus
+                required
+              />
+            </label>
+          </div>
+          <div className="rmx-modal-footer" style={{ justifyContent: 'flex-end', gap: 8 }}>
+            <button type="button" className="ops-btn ops-btn--sm" disabled={busy} onClick={onCancel}>
               Hủy
             </button>
-            <button type="submit" className="ops-btn ops-btn--sm ops-btn--primary" disabled={!val.trim()}>
+            <button type="submit" className="ops-btn ops-btn--sm ops-btn--primary" disabled={busy || !val.trim()}>
+              {busy && <Loader2 size={12} className="ops-spin" />}
               {submitLabel}
             </button>
           </div>
@@ -81,4 +94,6 @@ export const PromptDialog: FC<PromptDialogProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(dialog, document.body) : dialog;
 };

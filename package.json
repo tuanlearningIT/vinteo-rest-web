@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/dev-all.mjs",
-    "start": "npm --prefix server start",
+    "start": "node scripts/start-all.mjs",
     "build": "npm --prefix server run build && npm --prefix web run build",
     "typecheck": "npm --prefix server run typecheck && npm --prefix web run typecheck",
     "lint": "eslint .",

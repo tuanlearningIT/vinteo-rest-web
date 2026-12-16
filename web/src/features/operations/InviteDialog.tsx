@@ -1,5 +1,6 @@
 import { useEffect, useState, type FC, type FormEvent } from 'react';
-import { PhoneOutgoing, Search, UserPlus, X } from 'lucide-react';
+import { Loader2, PhoneOutgoing, Search, UserPlus } from 'lucide-react';
+import { RmxModal } from '@/components/RmxModal';
 import type { DirectoryEntry } from '@/types/vinteo';
 
 export interface InviteDialogProps {
@@ -16,6 +17,7 @@ export const InviteDialog: FC<InviteDialogProps> = ({ roomLabel, directory, onIn
   const [invPicked, setInvPicked] = useState<string[]>([]);
   const [directAddr, setDirectAddr] = useState('');
   const [directProto, setDirectProto] = useState<'SIP' | 'H323'>('SIP');
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -33,36 +35,48 @@ export const InviteDialog: FC<InviteDialogProps> = ({ roomLabel, directory, onIn
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     if (invTab === 'mcu') {
       if (!invPicked.length) return;
-      const ok = await onInvite(invPicked);
-      if (ok !== false) {
-        setInvPicked([]);
-        onClose();
+      setSubmitting(true);
+      try {
+        const ok = await onInvite(invPicked);
+        if (ok !== false) {
+          setInvPicked([]);
+          onClose();
+        }
+      } finally {
+        setSubmitting(false);
       }
     } else {
       if (!directAddr.trim()) return;
-      const ok = await onDial(directAddr.trim(), directProto);
-      if (ok !== false) {
-        setDirectAddr('');
-        onClose();
+      setSubmitting(true);
+      try {
+        const ok = await onDial(directAddr.trim(), directProto);
+        if (ok !== false) {
+          setDirectAddr('');
+          onClose();
+        }
+      } finally {
+        setSubmitting(false);
       }
     }
   };
 
   return (
-    <div className="ops-modal-overlay" role="dialog" aria-modal="true" aria-label="Mời điểm cầu" onClick={onClose}>
-      <div className="ops-panel" style={{ width: 520, maxWidth: '94vw', overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
-        <div className="rmx-pane-header" style={{ height: 36, padding: '0 12px' }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <UserPlus size={14} /> Mời điểm cầu vào phòng {roomLabel}
-          </span>
-          <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" onClick={onClose} aria-label="Đóng">
-            <X size={14} />
-          </button>
-        </div>
-
-        <div className="ops-workbench-tabs">
+    <RmxModal
+      title={
+        <>
+          <UserPlus size={14} /> Mời điểm cầu vào phòng {roomLabel}
+        </>
+      }
+      ariaLabel="Mời điểm cầu"
+      width={520}
+      closeOnBackdrop
+      onClose={onClose}
+      rawContent
+    >
+      <div className="ops-workbench-tabs">
           <button
             type="button"
             className={`ops-workbench-tab${invTab === 'mcu' ? ' ops-workbench-tab--active' : ''}`}
@@ -79,7 +93,8 @@ export const InviteDialog: FC<InviteDialogProps> = ({ roomLabel, directory, onIn
           </button>
         </div>
 
-        <form onSubmit={(e) => void handleSubmit(e)} style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <form onSubmit={(e) => void handleSubmit(e)} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+          <div className="rmx-modal-body" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
           {invTab === 'mcu' ? (
             <>
               <div className="ops-search-box" style={{ height: 28 }}>
@@ -134,18 +149,20 @@ export const InviteDialog: FC<InviteDialogProps> = ({ roomLabel, directory, onIn
             </div>
           )}
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
-            <button type="button" className="ops-btn ops-btn--sm" onClick={onClose}>Hủy</button>
+          </div>
+
+          <div className="rmx-modal-footer" style={{ justifyContent: 'flex-end', gap: 8 }}>
+            <button type="button" className="ops-btn ops-btn--sm" disabled={submitting} onClick={onClose}>Hủy</button>
             <button
               type="submit"
               className="ops-btn ops-btn--sm ops-btn--primary"
-              disabled={invTab === 'mcu' ? invPicked.length === 0 : !directAddr.trim()}
+              disabled={submitting || (invTab === 'mcu' ? invPicked.length === 0 : !directAddr.trim())}
             >
-              <PhoneOutgoing size={13} /> {invTab === 'mcu' ? `Gọi mời (${invPicked.length})` : 'Gọi ngay'}
+              {submitting ? <Loader2 size={13} className="ops-spin" /> : <PhoneOutgoing size={13} />}{' '}
+              {submitting ? 'Đang gọi...' : invTab === 'mcu' ? `Gọi mời (${invPicked.length})` : 'Gọi ngay'}
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </RmxModal>
   );
 };

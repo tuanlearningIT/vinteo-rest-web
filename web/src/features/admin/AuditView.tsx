@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FC } from 'react';
 import { RefreshCw } from 'lucide-react';
+import { useListVirtualizer } from '@/hooks';
 import { opsApi } from '@/services';
 import type { AuditEntry } from '@/types/vinteo';
 import { formatDateTimeVi, getErrorMessage } from '@/utils/formatters';
@@ -15,6 +16,15 @@ export const AuditView: FC<AuditViewProps> = ({ refreshSignal = 0 }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reqSeqRef = useRef(0);
+
+  const {
+    containerRef: tableRef,
+    isVirtualized,
+    handleScroll,
+    visibleItems,
+    topSpacerHeight,
+    bottomSpacerHeight,
+  } = useListVirtualizer(auditList, { rowHeight: 36, threshold: 80, resetKey: debouncedSearch });
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(search), 300);
@@ -48,7 +58,7 @@ export const AuditView: FC<AuditViewProps> = ({ refreshSignal = 0 }) => {
   }, [load, refreshSignal]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1, minHeight: 0 }}>
       {error && <div className="ops-error-box">{error}</div>}
       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
         <input
@@ -66,8 +76,13 @@ export const AuditView: FC<AuditViewProps> = ({ refreshSignal = 0 }) => {
         </button>
       </div>
 
-      <div className="rmx-table-wrap">
-        <table className="rmx-table">
+      <div
+        ref={tableRef}
+        className="rmx-table-wrap"
+        style={{ flex: 1, minHeight: 180, overflow: 'auto' }}
+        onScroll={isVirtualized ? handleScroll : undefined}
+      >
+        <table className="rmx-table rmx-grid">
           <thead>
             <tr>
               <th>Thời gian</th>
@@ -85,7 +100,13 @@ export const AuditView: FC<AuditViewProps> = ({ refreshSignal = 0 }) => {
                 </td>
               </tr>
             ) : (
-              auditList.map((a, idx) => (
+              <>
+              {topSpacerHeight > 0 && (
+                <tr aria-hidden="true">
+                  <td colSpan={5} style={{ height: topSpacerHeight, padding: 0, border: 0 }} />
+                </tr>
+              )}
+              {visibleItems.map((a, idx) => (
                 <tr key={`${a.ts}_${idx}`}>
                   <td className="ops-mono" style={{ whiteSpace: 'nowrap' }}>{formatDateTimeVi(a.ts)}</td>
                   <td style={{ fontWeight: 600 }}>{a.user || 'system'}</td>
@@ -97,7 +118,13 @@ export const AuditView: FC<AuditViewProps> = ({ refreshSignal = 0 }) => {
                     {a.detail ? JSON.stringify(a.detail) : '—'}
                   </td>
                 </tr>
-              ))
+              ))}
+              {bottomSpacerHeight > 0 && (
+                <tr aria-hidden="true">
+                  <td colSpan={5} style={{ height: bottomSpacerHeight, padding: 0, border: 0 }} />
+                </tr>
+              )}
+              </>
             )}
           </tbody>
         </table>

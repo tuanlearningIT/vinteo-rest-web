@@ -5,6 +5,7 @@ import { mcuOf, type ApiDeps } from './types.ts';
 
 const PARTICIPANT_ACTIONS = new Set([
   'mic',
+  'blockMic',
   'camera',
   'audioOut',
   'videoOut',
@@ -12,6 +13,7 @@ const PARTICIPANT_ACTIONS = new Set([
   'call',
   'remove',
   'lecturer',
+  'role',
   'giveFloor',
   'stopPresentation',
 ]);
@@ -78,6 +80,46 @@ export function registerConferenceRoutes(r: ApiRouter, { hub, userOf }: ApiDeps)
     )
   );
 
+  r.post('/api/mcus/:mcu/conferences/:conf/lock', { perm: 'console' }, ({ req, params, body }) =>
+    hub.act(actCtx(req, params, body?.locked ? 'conference.lock' : 'conference.unlock'), (a) =>
+      a.updateConference(params.conf, { locked: !!body?.locked })
+    )
+  );
+
+  r.post('/api/mcus/:mcu/conferences/:conf/mute-guests', { perm: 'console' }, ({ req, params, body }) =>
+    hub.act(actCtx(req, params, 'conference.muteGuests', { on: !!body?.on }), async (a) => {
+      const list = await a.listParticipants(params.conf);
+      const guests = (list.items || [])
+        .filter((p: { online?: boolean; isModerator?: boolean; isLecturer?: boolean }) => p.online && !p.isModerator && !p.isLecturer)
+        .map((p: { id: string | number }) => String(p.id));
+      if (guests.length > 0) await a.setMic(params.conf, guests, !body?.on);
+      return { ok: true, count: guests.length };
+    })
+  );
+
+  r.post('/api/mcus/:mcu/conferences/:conf/presentation', { perm: 'console' }, ({ req, params, body }) =>
+    hub.act(actCtx(req, params, body?.on ? 'presentation.enable' : 'presentation.disable'), (a) =>
+      a.setPresentation(params.conf, !!body?.on)
+    )
+  );
+
+  r.post('/api/mcus/:mcu/conferences/:conf/webcast', { perm: 'console' }, ({ req, params, body }) =>
+    hub.act(actCtx(req, params, body?.on ? 'webcast.enable' : 'webcast.disable'), (a) =>
+      a.setWebcast(params.conf, !!body?.on)
+    )
+  );
+
+  r.put('/api/mcus/:mcu/conferences/:conf/media-config', { perm: 'console' }, ({ req, params, body }) =>
+    hub.act(actCtx(req, params, 'conference.mediaConfig', body), (a) =>
+      a.updateConference(params.conf, {
+        audioChannels: body?.audioChannels,
+        maxBandwidthTx: body?.maxBandwidthTx,
+        maxBandwidthRx: body?.maxBandwidthRx,
+        imageOverlay: body?.imageOverlay,
+      })
+    )
+  );
+
   // ---------- Participants ----------
   r.post('/api/mcus/:mcu/conferences/:conf/participants/action', { perm: 'console' }, async ({ req, params, body }) => {
     mcuOf(hub, params);
@@ -89,7 +131,8 @@ export function registerConferenceRoutes(r: ApiRouter, { hub, userOf }: ApiDeps)
     return hub.act(actCtx(req, params, `participant.${action}`, { ids: list, on }), async (a) => {
       switch (action) {
         case 'mic':
-          return a.setMic(c, list, on);
+        case 'blockMic':
+          return a.setMic(c, list, action === 'blockMic' ? !on : on);
         case 'camera':
           return a.setCamera(c, list, on);
         case 'audioOut':
@@ -107,6 +150,8 @@ export function registerConferenceRoutes(r: ApiRouter, { hub, userOf }: ApiDeps)
         }
         case 'lecturer':
           return a.setLecturer(c, list[0], on);
+        case 'role':
+          return a.setLecturer(c, list[0], body?.role === 'chair' || on);
         case 'giveFloor':
           await a.setMic(c, [list[0]], true);
           return a.setLecturer(c, list[0], true);

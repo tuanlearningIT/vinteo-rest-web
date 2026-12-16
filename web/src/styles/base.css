@@ -1,3 +1,5 @@
+@import "tailwindcss";
+
 *,
 *::before,
 *::after {
@@ -138,7 +140,7 @@ textarea::placeholder {
   min-height: 0;
   min-width: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 5px var(--right-rail-w);
+  grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
 }
 
@@ -181,11 +183,12 @@ textarea::placeholder {
   flex-direction: column;
   overflow-y: auto;
   padding: 6px 8px 8px;
-  gap: 6px;
   contain: layout style;
 }
 
 .cockpit-right {
+  width: var(--right-rail-w);
+  flex-shrink: 0;
   min-width: 0;
   min-height: 0;
   background-color: var(--surface-rail);
@@ -210,6 +213,7 @@ textarea::placeholder {
 }
 
 @media (max-width: 1024px) {
+
   html,
   body,
   #root {
@@ -217,19 +221,23 @@ textarea::placeholder {
     min-height: calc(100vh / var(--ui-zoom, 1));
     overflow: visible;
   }
+
   .cockpit-resizer {
     display: none;
   }
+
   .ops-cockpit-shell {
     height: auto;
     min-height: calc(100vh / var(--ui-zoom, 1));
     overflow: visible;
     grid-template-rows: auto minmax(0, 1fr) auto;
   }
+
   .cockpit-body {
     flex-direction: column;
     overflow: visible;
   }
+
   .cockpit-left,
   .cockpit-left--collapsed {
     width: 100%;
@@ -237,18 +245,22 @@ textarea::placeholder {
     border-bottom: 1px solid var(--border-subtle);
     max-height: 220px;
   }
+
   .cockpit-room-grid {
     grid-template-columns: 1fr;
     overflow: visible;
   }
+
   .cockpit-center,
   .cockpit-right {
     overflow: visible;
   }
+
   .cockpit-right {
     border-left: none;
     border-top: 1px solid var(--border-subtle);
   }
+
   .ops-stage-canvas--expanded {
     min-height: 280px;
   }
@@ -258,9 +270,11 @@ textarea::placeholder {
   0% {
     box-shadow: 0 0 0 0 var(--status-success-ring), inset 0 0 0 1px var(--status-success);
   }
+
   50% {
     box-shadow: 0 0 0 4px var(--status-success-ring), inset 0 0 0 1px var(--status-success);
   }
+
   100% {
     box-shadow: 0 0 0 0 var(--status-success-ring), inset 0 0 0 1px var(--status-success);
   }
@@ -271,11 +285,13 @@ textarea::placeholder {
 }
 
 @keyframes liveDotPulse {
+
   0%,
   100% {
     opacity: 1;
     transform: scale(1);
   }
+
   50% {
     opacity: 0.45;
     transform: scale(0.82);
@@ -290,6 +306,7 @@ textarea::placeholder {
   from {
     transform: rotate(0deg);
   }
+
   to {
     transform: rotate(360deg);
   }
@@ -300,6 +317,7 @@ textarea::placeholder {
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   .slot-speaking,
   .ops-live-dot,
   .ops-spin {
@@ -308,19 +326,58 @@ textarea::placeholder {
 }
 
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 13px;
+  height: 13px;
 }
 
 ::-webkit-scrollbar-track {
-  background: var(--scrollbar-track);
+  background: var(--surface-sub);
 }
 
 ::-webkit-scrollbar-thumb {
   background: var(--scrollbar-thumb);
-  border-radius: var(--radius-full);
+  border: 2px solid transparent;
+  background-clip: content-box;
+  border-radius: 0;
 }
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--scrollbar-thumb-hover);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-corner {
+  background: var(--surface-sub);
+}
+
+::-webkit-scrollbar-button:single-button {
+  display: block;
+  width: 13px;
+  height: 13px;
+  background-color: var(--surface-sub);
+  border: 1px solid var(--border-default);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 7px 7px;
+}
+
+::-webkit-scrollbar-button:single-button:hover {
+  background-color: var(--surface-row-hover);
+}
+
+::-webkit-scrollbar-button:single-button:vertical:decrement {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath fill='%23475569' d='M4 2L7.5 6H.5z'/%3E%3C/svg%3E");
+}
+
+::-webkit-scrollbar-button:single-button:vertical:increment {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath fill='%23475569' d='M4 6L.5 2h7z'/%3E%3C/svg%3E");
+}
+
+::-webkit-scrollbar-button:single-button:horizontal:decrement {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath fill='%23475569' d='M2 4L6 .5v7z'/%3E%3C/svg%3E");
+}
+
+::-webkit-scrollbar-button:single-button:horizontal:increment {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Cpath fill='%23475569' d='M6 4L2 7.5V.5z'/%3E%3C/svg%3E");
 }

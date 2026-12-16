@@ -1,0 +1,88 @@
+import type { CSSProperties, FC, ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { X } from 'lucide-react';
+import { Z_INDEX } from '@/styles/zIndex';
+
+export interface RmxModalProps {
+  title: ReactNode;
+  ariaLabel?: string;
+  onClose: () => void;
+  children: ReactNode;
+  footer?: ReactNode;
+  width?: number | string;
+  maxWidth?: number | string;
+  maxHeight?: number | string;
+  zIndex?: number;
+  bodyStyle?: CSSProperties;
+  footerStyle?: CSSProperties;
+  windowStyle?: CSSProperties;
+  blocking?: boolean;
+  closeOnBackdrop?: boolean;
+  rawContent?: boolean;
+  dataTestId?: string;
+}
+
+export const RmxModal: FC<RmxModalProps> = ({
+  title,
+  ariaLabel,
+  onClose,
+  children,
+  footer,
+  width = 420,
+  maxWidth = '94vw',
+  maxHeight,
+  zIndex = Z_INDEX.dialog,
+  bodyStyle,
+  footerStyle,
+  windowStyle,
+  blocking = false,
+  closeOnBackdrop = false,
+  rawContent = false,
+  dataTestId,
+}) => {
+  const modal = (
+    <div
+      className="ops-modal-overlay"
+      style={{ zIndex }}
+      role="dialog"
+      aria-modal="true"
+      aria-label={ariaLabel}
+      data-testid={dataTestId}
+      data-no-window-drag={blocking ? 'true' : undefined}
+      data-blocking-modal={blocking ? 'true' : undefined}
+      onClick={closeOnBackdrop ? onClose : undefined}
+    >
+      <div
+        className="ops-panel rmx-modal-window"
+        style={{ width, maxWidth, ...(maxHeight ? { maxHeight } : {}), ...windowStyle }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="rmx-pane-header rmx-modal-header" data-modal-drag-handle={blocking ? undefined : 'true'}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 700 }}>
+            {title}
+          </span>
+          <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" aria-label="Đóng" onClick={onClose}>
+            <X size={13} />
+          </button>
+        </div>
+
+        {rawContent ? (
+          children
+        ) : (
+          <>
+            <div className="rmx-modal-body" style={bodyStyle}>
+              {children}
+            </div>
+            {footer && (
+              <div className="rmx-modal-footer" style={{ justifyContent: 'flex-end', gap: 8, ...footerStyle }}>
+                {footer}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+
+  return typeof document !== 'undefined' ? createPortal(modal, document.body) : modal;
+};

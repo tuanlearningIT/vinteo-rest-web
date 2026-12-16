@@ -3,14 +3,22 @@
 export type ThemeMode = 'light' | 'dark';
 
 export type AdminModuleKey =
-  | 'recordings'
-  | 'schedule'
+  | 'users'
   | 'addressbook'
+  | 'schedule'
+  | 'recordings'
+  | 'cdr'
+  | 'audit'
+  | 'security-logs'
+  | 'developer-logs'
+  | 'system-status'
+  | 'gateways'
+  | 'licenses'
+  | 'settings'
+  | 'webhooks'
+  | 'oauth-keys'
   | 'templates'
   | 'conferences'
-  | 'audit'
-  | 'cdr'
-  | 'users'
   | 'branding';
 
 export interface BrandingConfig {
@@ -45,6 +53,8 @@ export interface ConferenceSummary {
   number?: string;
   name?: string;
   active?: boolean;
+  locked?: boolean;
+  muteGuests?: boolean;
   recording?: boolean;
   webcast?: boolean;
   presentation?: boolean;
@@ -55,10 +65,21 @@ export interface ConferenceSummary {
   participantsOnline?: number;
   participantsTotal?: number;
   pin?: string | null;
+  audioChannels?: number;
+  maxBandwidthTx?: number;
+  maxBandwidthRx?: number;
+  imageOverlay?: {
+    enabled?: boolean;
+    text?: string;
+    position?: 'top' | 'bottom' | 'top-left' | 'bottom-left';
+    bgColor?: string;
+    textColor?: string;
+  };
 }
 
 export interface ParticipantMedia {
   mic?: boolean;
+  micBlocked?: boolean;
   camera?: boolean;
   audioOut?: boolean;
   videoOut?: boolean;
@@ -67,6 +88,8 @@ export interface ParticipantMedia {
 export interface ParticipantStats {
   videoRx?: string | null;
   videoTx?: string | null;
+  videoCodec?: string | null;
+  audioCodec?: string | null;
   rxResolution?: string | null;
   txResolution?: string | null;
   rxFPS?: number | null;
@@ -77,6 +100,8 @@ export interface ParticipantStats {
   txLossPct?: number | null;
   durationSec?: number | null;
   jitterBuffer?: unknown;
+  jitterMs?: number | null;
+  channel?: string | null;
   fps?: number | null;
   bitrate?: number;
   loss?: number;
@@ -92,6 +117,7 @@ export interface ParticipantInfo {
   speaking?: boolean;
   isLecturer?: boolean;
   isModerator?: boolean;
+  role?: 'chair' | 'participant';
   isAnonymous?: boolean;
   spectator?: boolean;
   clientType?: string | null;
@@ -132,6 +158,7 @@ export interface DirectoryEntry {
 export interface AddressGroup {
   id: string;
   name: string;
+  parentId?: string | null;
 }
 
 export interface AddressEntry {
@@ -259,8 +286,100 @@ export interface VinteoLicenseSummary {
   updatedAt: number;
 }
 
+export interface VinteoSystemNode {
+  id: string;
+  name: string;
+  host: string;
+  role: 'primary' | 'media' | 'edge';
+  status: 'online' | 'degraded' | 'offline';
+  cpuPct: number;
+  memPct: number;
+  version?: string;
+}
+
+export interface VinteoGateway {
+  id: string;
+  name: string;
+  protocol: 'SIP' | 'H323' | 'WebRTC' | 'RTMP';
+  address: string;
+  port: number;
+  status: 'active' | 'inactive' | 'error';
+  activeCalls: number;
+  maxCalls: number;
+  tls?: boolean;
+}
+
+export interface VinteoSystemStatus {
+  mcuId: string;
+  cpuPct: number;
+  memPct: number;
+  diskPct: number;
+  uptimeSec: number;
+  version: string;
+  nodes: VinteoSystemNode[];
+  gatewaysOnline: number;
+  gatewaysTotal: number;
+  updatedAt: number;
+}
+
+export interface VinteoSystemSettings {
+  defaultMosaic: string;
+  defaultBandwidthKbps: number;
+  defaultAudioChannels: number;
+  autoRecordNewRooms: boolean;
+  webrtcMode: 'client' | 'server';
+  sipDomain: string;
+  h323Gatekeeper: string;
+  ntpServer: string;
+  sessionTimeoutMin: number;
+}
+
+export interface VinteoWebhookConfig {
+  id: string;
+  name: string;
+  url: string;
+  events: string[];
+  enabled: boolean;
+  secretMasked?: string;
+  lastTriggeredAt?: number | null;
+  lastStatus?: number | null;
+}
+
+export interface OAuthApiKeyEntry {
+  id: string;
+  name: string;
+  type: 'oauth2' | 'apikey';
+  clientId: string;
+  prefix?: string;
+  scopes: string[];
+  enabled: boolean;
+  createdAt: number;
+  lastUsedAt?: number | null;
+}
+
+export interface SecurityLogEntry {
+  id: string;
+  ts: number;
+  actor: string;
+  ip: string;
+  event: string;
+  severity: 'info' | 'warn' | 'critical';
+  detail?: string;
+}
+
+export interface DeveloperLogEntry {
+  id: string;
+  ts: number;
+  source: 'vinteo-api' | 'webhook' | 'ws' | 'scheduler';
+  method: string;
+  path: string;
+  status: number;
+  durationMs: number;
+  message?: string;
+}
+
 export type DragPayload =
-  | { kind: 'participant'; id: string; conf: string; label?: string }
+  | { kind: 'participant'; id: string; conf: string; label?: string; sourceIndex?: number }
   | { kind: 'account'; number: string; label?: string }
   | { kind: 'address'; address: string; protocol?: string; label?: string }
   | { kind: 'cell'; index: number; label?: string }

@@ -1,30 +1,39 @@
 import { useEffect, useRef, useState, type CSSProperties, type FC } from 'react';
 import {
+  Activity,
+  Bell,
   BookUser,
+  Calendar,
   CalendarClock,
   ChevronDown,
+  Code2,
   FileClock,
   FileText,
-  Hand,
   HelpCircle,
   History,
+  Key,
   KeyRound,
   LogOut,
   Moon,
+  Network,
   Palette,
-  PanelLeft,
   Radio,
   RotateCcw,
   Server,
+  Settings,
   Shield,
+  ShieldAlert,
   Sun,
+  Trash2,
+  Webhook,
+  X,
   ZoomIn,
 } from 'lucide-react';
 import { Z_INDEX } from '@/styles/zIndex';
-import { STORAGE_KEYS, type AdminModuleKey, type AuthUser, type BrandingConfig, type Permission, type ThemeMode } from '@/types/vinteo';
-import { readStorage, writeStorage } from '@/utils/formatters';
+import { STORAGE_KEYS, type AdminModuleKey, type AlertItem, type AuthUser, type BrandingConfig, type Permission, type ThemeMode } from '@/types/vinteo';
+import { formatTimeVi, readStorage, writeStorage } from '@/utils/formatters';
 
-type MenuKey = 'view' | 'admin' | 'help' | 'user' | null;
+type MenuKey = 'view' | 'admin' | 'help' | 'user' | 'alerts' | null;
 
 const ZOOM_OPTIONS = ['50%', '60%', '70%', '75%', '80%', '90%', '100%', '110%', '125%', '140%', '150%'] as const;
 
@@ -55,6 +64,10 @@ export interface AppHeaderProps {
   onOpenChangePassword?: () => void;
   onLogout?: () => void;
   activeMcuHost?: string;
+  alerts?: AlertItem[];
+  unreadAlerts?: number;
+  onMarkAlertsRead?: () => void;
+  onClearAlerts?: () => void;
 }
 
 export const AppHeader: FC<AppHeaderProps> = ({
@@ -62,15 +75,15 @@ export const AppHeader: FC<AppHeaderProps> = ({
   user,
   theme,
   onToggleTheme,
-  touchMode = false,
-  onToggleTouch,
-  leftCollapsed,
-  onToggleLeft,
   onResetLayout,
   onOpenModule,
   onOpenChangePassword,
   onLogout,
   activeMcuHost,
+  alerts = [],
+  unreadAlerts = 0,
+  onMarkAlertsRead,
+  onClearAlerts,
 }) => {
   const [openMenu, setOpenMenu] = useState<MenuKey>(null);
   const [zoom, setZoom] = useState<string>(loadSavedZoom);
@@ -117,15 +130,6 @@ export const AppHeader: FC<AppHeaderProps> = ({
   return (
     <header ref={barRef} style={styles.bar}>
       <div style={styles.zone}>
-        <button
-          type="button"
-          style={styles.iconTrigger}
-          onClick={onToggleLeft}
-          title={leftCollapsed ? 'Mở thanh MCU & Hội nghị' : 'Thu gọn thanh MCU & Hội nghị'}
-        >
-          <PanelLeft size={14} />
-        </button>
-
         <div style={styles.brand}>
           {branding?.logoUrl ? (
             <img src={branding.logoUrl} alt="" style={styles.brandLogo} />
@@ -220,9 +224,37 @@ export const AppHeader: FC<AppHeaderProps> = ({
                   <History size={13} color="var(--text-muted)" /> Lịch sử cuộc gọi (CDR)
                 </button>
               )}
+              {hasPerm('audit.view') && (
+                <>
+                  <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('security-logs')}>
+                    <ShieldAlert size={13} color="var(--text-muted)" /> Nhật ký bảo mật (Security)
+                  </button>
+                  <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('developer-logs')}>
+                    <Code2 size={13} color="var(--text-muted)" /> Nhật ký API/Webhook (Dev)
+                  </button>
+                </>
+              )}
               {hasPerm('admin') && (
                 <>
                   <div style={styles.dropDivider} />
+                  <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('system-status')}>
+                    <Activity size={13} color="var(--text-accent)" /> Trạng thái Hệ thống (Status)
+                  </button>
+                  <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('gateways')}>
+                    <Network size={13} color="var(--text-accent)" /> Cổng kết nối (Gateways)
+                  </button>
+                  <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('licenses')}>
+                    <Key size={13} color="var(--text-accent)" /> Bản quyền (Licenses)
+                  </button>
+                  <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('settings')}>
+                    <Settings size={13} color="var(--text-muted)" /> Cấu hình hệ thống (Settings)
+                  </button>
+                  <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('webhooks')}>
+                    <Webhook size={13} color="var(--text-muted)" /> Webhooks
+                  </button>
+                  <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('oauth-keys')}>
+                    <KeyRound size={13} color="var(--text-muted)" /> OAuth 2.0 / API Keys
+                  </button>
                   <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('users')}>
                     <Shield size={13} color="var(--status-warning-end)" /> Người dùng & Phân quyền
                   </button>
@@ -277,17 +309,100 @@ export const AppHeader: FC<AppHeaderProps> = ({
       </div>
 
       <div style={styles.zone}>
-        <button
-          type="button"
-          className={`ops-btn ops-btn--xs${touchMode ? ' ops-btn--amber' : ''}`}
-          style={{ height: 24, gap: 5 }}
-          aria-pressed={touchMode}
-          onClick={onToggleTouch}
-          title="Chế độ cảm ứng: nút lớn, chạm để chọn, giữ tay để mở thao tác, chạm ô để đặt người"
-        >
-          <Hand size={12} color={touchMode ? '#ffffff' : 'var(--status-warning-end)'} />
-          <span>Cảm ứng: {touchMode ? 'Bật' : 'Tắt'}</span>
-        </button>
+        <div style={styles.menuWrap}>
+          <button
+            type="button"
+            style={{ ...styles.iconTrigger, position: 'relative' }}
+            onClick={() => {
+              const next = openMenu === 'alerts' ? null : 'alerts';
+              setOpenMenu(next);
+              if (next === 'alerts') onMarkAlertsRead?.();
+            }}
+            title="Cảnh báo hệ thống"
+          >
+            <Bell size={13} color={unreadAlerts > 0 ? 'var(--status-warning-end)' : 'var(--rmx-brandbar-emblem-fg)'} />
+            {unreadAlerts > 0 && (
+              <span className="ops-badge ops-badge--red" style={{ fontSize: 9, padding: '0 3px', height: 13, position: 'absolute', top: -3, right: -3 }}>
+                {unreadAlerts}
+              </span>
+            )}
+          </button>
+          {openMenu === 'alerts' && (
+            <div
+              className="ops-popover"
+              style={{
+                ...styles.dropdown,
+                right: 0,
+                left: 'auto',
+                width: 440,
+                maxWidth: 'calc(100vw / var(--ui-zoom, 1) - 24px)',
+                padding: 12,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 6, borderBottom: '1px solid var(--border-subtle)' }}>
+                <span style={{ fontSize: 12, fontWeight: 700 }}>Nhật ký Cảnh báo Hệ thống ({alerts.length})</span>
+                <div style={{ display: 'flex', gap: 4 }}>
+                  {alerts.length > 0 && (
+                    <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" onClick={onClearAlerts}>
+                      <Trash2 size={11} /> Xóa hết
+                    </button>
+                  )}
+                  <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" onClick={() => setOpenMenu(null)}>
+                    <X size={12} />
+                  </button>
+                </div>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5, maxHeight: 300, overflowY: 'auto' }}>
+                {alerts.length === 0 ? (
+                  <div style={{ padding: '18px 8px', textAlign: 'center', fontSize: 12, color: 'var(--text-muted)' }}>
+                    Chưa có cảnh báo nào.
+                  </div>
+                ) : (
+                  alerts.slice(0, 40).map((al) => (
+                    <div
+                      key={al.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        padding: '6px 9px',
+                        backgroundColor: 'var(--surface-sub)',
+                        borderLeft: `3px solid ${
+                          al.level === 'error'
+                            ? 'var(--status-danger)'
+                            : al.level === 'warn'
+                              ? 'var(--status-warning)'
+                              : 'var(--status-info)'
+                        }`,
+                      }}
+                    >
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-primary)' }}>{al.text}</div>
+                        <div className="ops-mono" style={{ fontSize: 10, color: 'var(--text-dim)', marginTop: 2 }}>
+                          {formatTimeVi(al.ts)}
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {hasPerm('console') && (
+          <button
+            type="button"
+            style={styles.iconTrigger}
+            onClick={() => openAdmin('schedule')}
+            title="Lịch họp tự động"
+          >
+            <Calendar size={13} color="var(--rmx-brandbar-emblem-fg)" />
+          </button>
+        )}
 
         <span style={styles.divider} />
 
@@ -366,8 +481,8 @@ const styles: Record<string, CSSProperties> = {
   },
   zone: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 },
   iconTrigger: {
-    width: 24,
-    height: 24,
+    width: 26,
+    height: 26,
     padding: 0,
     border: '1px solid var(--rmx-brandbar-btn-border)',
     backgroundColor: 'var(--rmx-brandbar-btn-bg)',
@@ -390,7 +505,7 @@ const styles: Record<string, CSSProperties> = {
     justifyContent: 'center',
     flexShrink: 0,
   },
-  brandTitle: { fontSize: 12.5, fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--rmx-brandbar-fg)', whiteSpace: 'nowrap' },
+  brandTitle: { fontSize: 12, fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--rmx-brandbar-fg)', whiteSpace: 'nowrap' },
   divider: { width: 1, height: 16, backgroundColor: 'var(--rmx-brandbar-divider)', flexShrink: 0, margin: '0 2px' },
   menuWrap: { position: 'relative' },
   dropdown: {
@@ -430,7 +545,7 @@ const styles: Record<string, CSSProperties> = {
     color: 'var(--text-primary)',
   },
   userTrigger: {
-    height: 24,
+    height: 26,
     padding: '0 7px 0 4px',
     border: '1px solid var(--rmx-brandbar-btn-border)',
     backgroundColor: 'var(--rmx-brandbar-btn-bg)',

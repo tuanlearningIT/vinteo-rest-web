@@ -5,10 +5,16 @@ import type {
   AuditLogEntry,
   AuthUser,
   BrandingConfig,
+  DeveloperLogEntry,
+  OAuthApiKeyEntry,
   Permission,
   ScheduleItem,
+  SecurityLogEntry,
   TemplateItem,
   UserRole,
+  VinteoGateway,
+  VinteoSystemSettings,
+  VinteoWebhookConfig,
 } from '../../../shared/index.ts';
 
 export type {
@@ -17,10 +23,16 @@ export type {
   AuditLogEntry,
   AuthUser,
   BrandingConfig,
+  DeveloperLogEntry,
+  OAuthApiKeyEntry,
   Permission,
   ScheduleItem,
+  SecurityLogEntry,
   TemplateItem,
   UserRole,
+  VinteoGateway,
+  VinteoSystemSettings,
+  VinteoWebhookConfig,
 };
 
 export interface StoredUser {

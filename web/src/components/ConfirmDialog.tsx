@@ -1,5 +1,6 @@
-import { useEffect, type FC } from 'react';
-import { AlertTriangle, X } from 'lucide-react';
+import { useEffect, useState, type FC } from 'react';
+import { createPortal } from 'react-dom';
+import { AlertTriangle, Loader2, X } from 'lucide-react';
 import { Z_INDEX } from '@/styles/zIndex';
 
 export interface ConfirmDialogProps {
@@ -7,7 +8,7 @@ export interface ConfirmDialogProps {
   message: string;
   confirmLabel?: string;
   danger?: boolean;
-  onConfirm: () => void;
+  onConfirm: () => void | Promise<void>;
   onCancel: () => void;
 }
 
@@ -19,25 +20,39 @@ export const ConfirmDialog: FC<ConfirmDialogProps> = ({
   onConfirm,
   onCancel,
 }) => {
+  const [busy, setBusy] = useState(false);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCancel();
+      if (e.key === 'Escape' && !busy) onCancel();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onCancel]);
+  }, [busy, onCancel]);
 
-  return (
+  const handleConfirm = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await onConfirm();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const dialog = (
     <div
       className="ops-modal-overlay"
+      data-blocking-modal="true"
+      data-no-window-drag="true"
       style={{ zIndex: Z_INDEX.dialog }}
       role="dialog"
       aria-modal="true"
       aria-label={title}
       onClick={onCancel}
     >
-      <div className="ops-panel" style={{ width: 400, maxWidth: '94vw', overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
-        <div className="rmx-pane-header" style={{ height: 34, padding: '0 12px' }}>
+      <div className="ops-panel rmx-modal-window" style={{ width: 400, maxWidth: '94vw' }} onClick={(e) => e.stopPropagation()}>
+        <div className="rmx-pane-header rmx-modal-header">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <AlertTriangle size={13} color={danger ? 'var(--status-danger)' : 'var(--status-warning)'} />
             {title}
@@ -46,23 +61,27 @@ export const ConfirmDialog: FC<ConfirmDialogProps> = ({
             <X size={13} />
           </button>
         </div>
-        <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="rmx-modal-body" style={{ padding: 14 }}>
           <div style={{ fontSize: 12.5, color: 'var(--text-primary)', lineHeight: 1.5 }}>{message}</div>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-            <button type="button" className="ops-btn ops-btn--sm" onClick={onCancel}>
-              Hủy
-            </button>
-            <button
-              type="button"
-              className={`ops-btn ops-btn--sm ${danger ? 'ops-btn--danger' : 'ops-btn--primary'}`}
-              onClick={onConfirm}
-              autoFocus
-            >
-              {confirmLabel}
-            </button>
-          </div>
+        </div>
+        <div className="rmx-modal-footer" style={{ justifyContent: 'flex-end', gap: 8 }}>
+          <button type="button" className="ops-btn ops-btn--sm" disabled={busy} onClick={onCancel}>
+            Hủy
+          </button>
+          <button
+            type="button"
+            className={`ops-btn ops-btn--sm ${danger ? 'ops-btn--danger' : 'ops-btn--primary'}`}
+            disabled={busy}
+            onClick={() => void handleConfirm()}
+            autoFocus
+          >
+            {busy && <Loader2 size={12} className="ops-spin" />}
+            {confirmLabel}
+          </button>
         </div>
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(dialog, document.body) : dialog;
 };

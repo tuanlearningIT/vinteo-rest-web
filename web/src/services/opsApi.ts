@@ -10,9 +10,16 @@ import type {
   ConferenceSummary,
   DirectoryEntry,
   McuInfo,
+  OAuthApiKeyEntry,
   ScheduleItem,
+  SecurityLogEntry,
   SharedAddressbook,
   TemplateItem,
+  VinteoGateway,
+  VinteoSystemSettings,
+  VinteoSystemStatus,
+  VinteoWebhookConfig,
+  DeveloperLogEntry,
 } from '@/types/vinteo';
 
 export class OpsApiError extends Error {
@@ -98,6 +105,20 @@ export const opsApi = {
   stop: (m: string, c: string) => req('POST', `${C(m, c)}/stop`, {}),
   recording: (m: string, c: string, on: boolean) => req('POST', `${C(m, c)}/recording`, { on }),
   lecturerMode: (m: string, c: string, on: boolean) => req('POST', `${C(m, c)}/lecturer-mode`, { on }),
+  lockConference: (m: string, c: string, locked: boolean) => req('POST', `${C(m, c)}/lock`, { locked }),
+  muteGuests: (m: string, c: string, on: boolean) => req('POST', `${C(m, c)}/mute-guests`, { on }),
+  setPresentation: (m: string, c: string, on: boolean) => req('POST', `${C(m, c)}/presentation`, { on }),
+  setWebcast: (m: string, c: string, on: boolean) => req('POST', `${C(m, c)}/webcast`, { on }),
+  updateMediaConfig: (
+    m: string,
+    c: string,
+    cfg: {
+      audioChannels?: number;
+      maxBandwidthTx?: number;
+      maxBandwidthRx?: number;
+      imageOverlay?: Record<string, unknown>;
+    }
+  ) => req('PUT', `${C(m, c)}/media-config`, cfg),
 
   // Participants & Layout
   action: (m: string, c: string, action: string, ids: string[], on?: boolean) =>
@@ -183,6 +204,26 @@ export const opsApi = {
   saveBranding: (b: Partial<BrandingConfig>) => req<BrandingConfig>('PUT', '/api/branding', b),
   uploadLogo: (data: string, ext?: string) => req<BrandingConfig>('POST', '/api/branding/logo', { data, ext }),
   deleteLogo: () => req<BrandingConfig>('DELETE', '/api/branding/logo'),
+
+  // System, Gateways, Settings, Webhooks, OAuth2/API Keys & Extended Logs
+  systemStatus: (m: string) => req<VinteoSystemStatus>('GET', `/api/mcus/${e(m)}/system/status`),
+  gateways: (m: string) => req<VinteoGateway[]>('GET', `/api/mcus/${e(m)}/gateways`),
+  saveGateway: (m: string, gw: Partial<VinteoGateway>) =>
+    req<VinteoGateway>('POST', `/api/mcus/${e(m)}/gateways`, gw),
+  deleteGateway: (m: string, id: string) => req<{ ok: boolean }>('DELETE', `/api/mcus/${e(m)}/gateways/${e(id)}`),
+  systemSettings: (m: string) => req<VinteoSystemSettings>('GET', `/api/mcus/${e(m)}/settings`),
+  saveSystemSettings: (m: string, patch: Partial<VinteoSystemSettings>) =>
+    req<VinteoSystemSettings>('PUT', `/api/mcus/${e(m)}/settings`, patch),
+  webhooks: (m: string) => req<VinteoWebhookConfig[]>('GET', `/api/mcus/${e(m)}/webhooks`),
+  saveWebhook: (m: string, wh: Partial<VinteoWebhookConfig> & { secret?: string }) =>
+    req<VinteoWebhookConfig>('POST', `/api/mcus/${e(m)}/webhooks`, wh),
+  deleteWebhook: (m: string, id: string) => req<{ ok: boolean }>('DELETE', `/api/mcus/${e(m)}/webhooks/${e(id)}`),
+  oauthKeys: () => req<OAuthApiKeyEntry[]>('GET', '/api/oauth-keys'),
+  saveOAuthKey: (k: Partial<OAuthApiKeyEntry>) =>
+    req<OAuthApiKeyEntry & { secretOnce?: string }>('POST', '/api/oauth-keys', k),
+  deleteOAuthKey: (id: string) => req<{ ok: boolean }>('DELETE', `/api/oauth-keys/${e(id)}`),
+  securityLogs: (limit = 100) => req<SecurityLogEntry[]>('GET', `/api/logs/security?limit=${limit}`),
+  developerLogs: (limit = 100) => req<DeveloperLogEntry[]>('GET', `/api/logs/developer?limit=${limit}`),
 };
 
 export { opsApi as api };

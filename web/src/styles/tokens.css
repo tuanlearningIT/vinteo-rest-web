@@ -19,13 +19,14 @@
   --space-5: 20px;
   --space-6: 24px;
 
-  /* Unified Border-Radius Scale (Login screen & standalone views) */
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 7px;
-  --radius-lg: 9px;
-  --radius-xl: 11px;
-  --radius-full: 9999px;
+  /* Unified Border-Radius Scale (100% Square 0px across all surfaces) */
+  --radius-cockpit: 0px;
+  --radius-xs: 0px;
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --radius-full: 0px;
 
   /* Unified Typography Scale */
   --text-2xs: 10px;
@@ -51,13 +52,18 @@
   --z-dialog: 1000;
 
   /* Layer 3: Cockpit Component Dimensions (High-Density Operator Workstation) */
-  --topbar-h: 36px;
-  --cmdbar-h: 34px;
+  --topbar-h: 34px;
+  --cmdbar-h: 32px;
   --worktabs-h: 28px;
   --footer-h: 24px;
-  --modal-header-h: 42px;
-  --left-rail-w: 268px;
-  --right-rail-w: 248px;
+  --modal-header-h: 34px;
+  --rmx-pane-head-h: 23px;
+  --rmx-modal-bar-h: 34px;
+  --rmx-pane-head-active-bg: var(--accent-primary);
+  --rmx-pane-head-active-fg: #ffffff;
+  --rmx-pane-head-active-border: var(--accent-primary-end);
+  --left-rail-w: 248px;
+  --right-rail-w: 340px;
   --table-cell-pad: 4px 6px;
 
   /* Primitive Palette Anchors */

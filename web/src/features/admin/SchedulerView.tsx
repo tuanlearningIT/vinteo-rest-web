@@ -1,9 +1,13 @@
-import { useCallback, useEffect, useState, type FC, type FormEvent } from 'react';
-import { CalendarClock, Play, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState, type FC, type FormEvent } from 'react';
+import { Calendar, CalendarClock, ChevronLeft, ChevronRight, List, Play, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { SmartLayoutPicker } from '@/components/SmartLayoutPicker';
+import { ContextMenu, useContextMenu } from '@/components/context-menu';
+import { buildScheduleMenuItems } from '@/components/context-menu/contextMenuActions';
 import { opsApi } from '@/services';
 import type { ConferenceSummary, ScheduleItem } from '@/types/vinteo';
 import { getErrorMessage } from '@/utils/formatters';
+
+type CalMode = 'list' | 'day' | 'week' | 'month';
 
 export interface SchedulerViewProps {
   mcuId: string;
@@ -16,6 +20,9 @@ export const SchedulerView: FC<SchedulerViewProps> = ({ mcuId, confs, say, refre
   const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [calMode, setCalMode] = useState<CalMode>('week');
+  const [cursorDate, setCursorDate] = useState(() => new Date());
+  const { menuState, openMenu, closeMenu } = useContextMenu();
   const [form, setForm] = useState({
     title: '',
     conf: '',
@@ -23,7 +30,6 @@ export const SchedulerView: FC<SchedulerViewProps> = ({ mcuId, confs, say, refre
     endAt: '',
     mosaic: '105',
     banner: '',
-    autoRecord: false,
     autoEnd: true,
   });
 
@@ -55,7 +61,7 @@ export const SchedulerView: FC<SchedulerViewProps> = ({ mcuId, confs, say, refre
     setError(null);
     try {
       await opsApi.createSchedule({ ...form, title: form.title.trim(), mcu: mcuId });
-      setForm({ title: '', conf: '', startAt: '', endAt: '', mosaic: '105', banner: '', autoRecord: false, autoEnd: true });
+      setForm({ title: '', conf: '', startAt: '', endAt: '', mosaic: '105', banner: '', autoEnd: true });
       say('Đã tạo lịch họp tự động');
       await load();
     } catch (err) {
@@ -63,9 +69,118 @@ export const SchedulerView: FC<SchedulerViewProps> = ({ mcuId, confs, say, refre
     }
   };
 
+  const calDays = useMemo(() => {
+    const d = new Date(cursorDate);
+    d.setHours(0, 0, 0, 0);
+    if (calMode === 'day') return [d];
+    if (calMode === 'week') {
+      const day = (d.getDay() + 6) % 7;
+      d.setDate(d.getDate() - day);
+      return Array.from({ length: 7 }, (_, i) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + i));
+    }
+    const first = new Date(d.getFullYear(), d.getMonth(), 1);
+    const offset = (first.getDay() + 6) % 7;
+    first.setDate(first.getDate() - offset);
+    return Array.from({ length: 35 }, (_, i) => new Date(first.getFullYear(), first.getMonth(), first.getDate() + i));
+  }, [calMode, cursorDate]);
+
+  const shiftCursor = (delta: number) => {
+    setCursorDate((prev) => {
+      if (calMode === 'day') return new Date(prev.getFullYear(), prev.getMonth(), prev.getDate() + delta);
+      if (calMode === 'week') return new Date(prev.getFullYear(), prev.getMonth(), prev.getDate() + delta * 7);
+      return new Date(prev.getFullYear(), prev.getMonth() + delta, 1);
+    });
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       {error && <div className="ops-error-box">{error}</div>}
+
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+        <div className="ops-segmented">
+          {(
+            [
+              { id: 'day', label: 'Ngày' },
+              { id: 'week', label: 'Tuần' },
+              { id: 'month', label: 'Tháng' },
+              { id: 'list', label: 'Danh sách' },
+            ] as const
+          ).map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className={`ops-segmented__btn${calMode === m.id ? ' ops-segmented__btn--active' : ''}`}
+              onClick={() => setCalMode(m.id)}
+            >
+              {m.id === 'list' ? <List size={11} /> : <Calendar size={11} />} {m.label}
+            </button>
+          ))}
+        </div>
+        {calMode !== 'list' && (
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <button type="button" className="ops-btn ops-btn--xs" onClick={() => shiftCursor(-1)}><ChevronLeft size={12} /></button>
+            <button type="button" className="ops-btn ops-btn--xs" onClick={() => setCursorDate(new Date())}>Hôm nay</button>
+            <button type="button" className="ops-btn ops-btn--xs" onClick={() => shiftCursor(1)}><ChevronRight size={12} /></button>
+            <span className="ops-mono" style={{ fontSize: 12, fontWeight: 700, marginLeft: 4 }}>
+              Tháng {cursorDate.getMonth() + 1}/{cursorDate.getFullYear()}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {calMode !== 'list' && (
+        <div
+          className="ops-subpanel vinteo-calendar-root"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: calMode === 'day' ? '1fr' : 'repeat(7, minmax(0, 1fr))',
+            gap: 1,
+            backgroundColor: 'var(--cal-border, var(--border-default))',
+          }}
+        >
+          {calDays.map((day) => {
+            const isoDay = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+            const dayItems = schedules.filter((s) => String(s.startAt || '').startsWith(isoDay));
+            return (
+              <div
+                key={isoDay}
+                style={{
+                  minHeight: calMode === 'month' ? 68 : 110,
+                  padding: 6,
+                  backgroundColor: 'var(--surface-panel)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                }}
+              >
+                <div className="ops-mono" style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-muted)' }}>
+                  {day.getDate()}/{day.getMonth() + 1}
+                </div>
+                {dayItems.map((s) => (
+                  <div
+                    key={s.id}
+                    className="ops-badge ops-badge--sky"
+                    style={{ justifyContent: 'flex-start', cursor: 'pointer', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                    title={`${s.title} (${s.conf}) · ${s.startAt}`}
+                    onContextMenu={(e) =>
+                      openMenu(
+                        e,
+                        buildScheduleMenuItems(s, {
+                          onRunNow: () => void opsApi.runScheduleNow(s.id).then(() => load()),
+                          onEdit: () => setForm({ ...form, title: s.title, conf: s.conf, startAt: s.startAt, endAt: s.endAt || '', mosaic: s.mosaic || '105', banner: s.banner || '', autoEnd: s.autoEnd !== false }),
+                          onDelete: () => void opsApi.deleteSchedule(s.id).then(() => load()),
+                        })
+                      )
+                    }
+                  >
+                    {s.title}
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       <form
         className="ops-subpanel"
@@ -107,10 +222,6 @@ export const SchedulerView: FC<SchedulerViewProps> = ({ mcuId, confs, say, refre
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap', fontSize: 12.5 }}>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-            <input type="checkbox" checked={form.autoRecord} onChange={(e) => setForm({ ...form, autoRecord: e.target.checked })} />
-            Tự động bật Ghi hình (REC)
-          </label>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
             <input type="checkbox" checked={form.autoEnd} onChange={(e) => setForm({ ...form, autoEnd: e.target.checked })} />
             Tự động kết thúc phòng khi hết giờ
           </label>
@@ -144,13 +255,24 @@ export const SchedulerView: FC<SchedulerViewProps> = ({ mcuId, confs, say, refre
               </tr>
             ) : (
               schedules.map((s) => (
-                <tr key={s.id}>
+                <tr
+                  key={s.id}
+                  onContextMenu={(e) =>
+                    openMenu(
+                      e,
+                      buildScheduleMenuItems(s, {
+                        onRunNow: () => void opsApi.runScheduleNow(s.id).then(() => load()),
+                        onEdit: () => setForm({ ...form, title: s.title, conf: s.conf, startAt: s.startAt, endAt: s.endAt || '', mosaic: s.mosaic || '105', banner: s.banner || '', autoEnd: s.autoEnd !== false }),
+                        onDelete: () => void opsApi.deleteSchedule(s.id).then(() => load()),
+                      })
+                    )
+                  }
+                >
                   <td style={{ fontWeight: 700 }}>{s.title}</td>
                   <td className="ops-mono">{s.conf}</td>
                   <td className="ops-mono">{s.startAt}{s.endAt ? ` → ${s.endAt}` : ''}</td>
                   <td>
                     <div style={{ display: 'inline-flex', gap: 4 }}>
-                      {s.autoRecord && <span className="ops-badge ops-badge--red">REC</span>}
                       {s.autoEnd !== false && <span className="ops-badge ops-badge--sky">Tự tắt</span>}
                     </div>
                   </td>
@@ -200,6 +322,7 @@ export const SchedulerView: FC<SchedulerViewProps> = ({ mcuId, confs, say, refre
           </tbody>
         </table>
       </div>
+      <ContextMenu open={menuState.open} x={menuState.x} y={menuState.y} items={menuState.items} onClose={closeMenu} />
     </div>
   );
 };

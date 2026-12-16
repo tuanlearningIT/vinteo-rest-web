@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { PromptDialog } from '@/components/PromptDialog';
+import { RmxModal } from '@/components/RmxModal';
 import { opsApi } from '@/services';
 import { Z_INDEX } from '@/styles/zIndex';
 import type { ConferenceGroupNode, ConferenceSummary, DirectoryEntry } from '@/types/vinteo';
@@ -139,6 +140,8 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
   const [memberSearch, setMemberSearch] = useState('');
   const [pickedNumbers, setPickedNumbers] = useState<string[]>([]);
   const [manualNumber, setManualNumber] = useState('');
+  const [savingMembers, setSavingMembers] = useState(false);
+  const [syncingOrg, setSyncingOrg] = useState(false);
 
   useEffect(() => {
     if (!ctxMenu) return;
@@ -210,7 +213,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
   }, [directory, memberSearch]);
 
   const handleSaveMembers = async () => {
-    if (!addTargetGroup || !mcuId) return;
+    if (savingMembers || !addTargetGroup || !mcuId) return;
     const extras = manualNumber
       .split(/[,;\s]+/)
       .map((x) => x.trim())
@@ -221,13 +224,18 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
       return;
     }
     const targetId = addTargetGroup.id;
-    setAddTargetGroup(null);
-    await run(
-      `Thêm ${allNums.length} thành viên vào nhóm`,
-      () => opsApi.addGroupMembers(targetId, allNums.map((number) => ({ mcu: mcuId, number })))
-    );
-    setExpandedIds((cur) => ({ ...cur, [targetId]: true }));
-    await onGroupsChanged?.();
+    setSavingMembers(true);
+    try {
+      await run(
+        `Thêm ${allNums.length} thành viên vào nhóm`,
+        () => opsApi.addGroupMembers(targetId, allNums.map((number) => ({ mcu: mcuId, number })))
+      );
+      setAddTargetGroup(null);
+      setExpandedIds((cur) => ({ ...cur, [targetId]: true }));
+      await onGroupsChanged?.();
+    } finally {
+      setSavingMembers(false);
+    }
   };
 
   const renderNode = (node: ConferenceGroupNode, depth = 0) => {
@@ -451,13 +459,20 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
             type="button"
             className="ops-icon-btn"
             style={{ width: 24, height: 24 }}
+            disabled={syncingOrg}
             title="Đồng bộ nhóm theo đơn vị tổ chức (LDAP / MCU)"
             onClick={async () => {
-              await run('Đồng bộ nhóm tổ chức', () => opsApi.syncOrgGroups());
-              await onGroupsChanged?.();
+              if (syncingOrg) return;
+              setSyncingOrg(true);
+              try {
+                await run('Đồng bộ nhóm tổ chức', () => opsApi.syncOrgGroups());
+                await onGroupsChanged?.();
+              } finally {
+                setSyncingOrg(false);
+              }
             }}
           >
-            <RefreshCw size={12} />
+            <RefreshCw size={12} className={syncingOrg ? 'ops-spin' : ''} />
           </button>
           <span className="ops-divider-v" />
           <button
@@ -647,119 +662,108 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
         )}
 
       {addTargetGroup && (
-        <div
-          className="ops-modal-overlay"
-          style={{ zIndex: Z_INDEX.dialog }}
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Thêm thành viên vào nhóm ${addTargetGroup.name}`}
-          onClick={() => setAddTargetGroup(null)}
-        >
-          <div
-            className="ops-panel"
-            style={{ width: 440, maxWidth: '94vw', maxHeight: '80vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="rmx-pane-header" style={{ height: 36, padding: '0 12px' }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 12.5 }}>
-                <UserPlus size={14} color="var(--text-accent)" />
-                Thêm thành viên · {addTargetGroup.name}
-              </span>
-              <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" onClick={() => setAddTargetGroup(null)}>
-                <X size={13} />
+        <RmxModal
+          title={
+            <>
+              <UserPlus size={14} color="var(--text-accent)" />
+              Thêm thành viên · {addTargetGroup.name}
+            </>
+          }
+          ariaLabel={`Thêm thành viên vào nhóm ${addTargetGroup.name}`}
+          width={440}
+          maxHeight="80vh"
+          closeOnBackdrop
+          onClose={() => setAddTargetGroup(null)}
+          bodyStyle={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}
+          footer={
+            <>
+              <button type="button" className="ops-btn ops-btn--sm" disabled={savingMembers} onClick={() => setAddTargetGroup(null)}>
+                Hủy
               </button>
-            </div>
-
-            <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0, flex: 1 }}>
-              <div className="ops-search-box" style={{ height: 30 }}>
-                <Search size={12} color="var(--text-dim)" />
-                <input
-                  className="ops-bare-input"
-                  style={{ fontSize: 12 }}
-                  placeholder="Tìm điểm cầu trong danh bạ MCU..."
-                  value={memberSearch}
-                  onChange={(e) => setMemberSearch(e.target.value)}
-                />
-                {memberSearch && (
-                  <button type="button" className="ops-search-clear" onClick={() => setMemberSearch('')}>
-                    <X size={11} />
-                  </button>
-                )}
-              </div>
-
-              <div style={{ flex: 1, minHeight: 140, maxHeight: 260, overflowY: 'auto', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)', padding: 4, display: 'flex', flexDirection: 'column', gap: 2 }}>
-                {filteredDir.length === 0 ? (
-                  <div style={{ padding: 16, textAlign: 'center', fontSize: 11.5, color: 'var(--text-muted)' }}>
-                    Không có mục danh bạ nào khớp. Bạn có thể nhập số trực tiếp ở ô bên dưới.
-                  </div>
-                ) : (
-                  filteredDir.map((d) => {
-                    const reason = branchMemberReasons.get(d.number);
-                    const already = Boolean(reason);
-                    const checked = already || pickedNumbers.includes(d.number);
-                    return (
-                      <label
-                        key={d.number}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 8,
-                          padding: '6px 8px',
-                          borderRadius: 'var(--radius-sm)',
-                          cursor: already ? 'default' : 'pointer',
-                          opacity: already ? 0.6 : 1,
-                          backgroundColor: checked && !already ? 'var(--surface-tab-active)' : 'transparent',
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          disabled={already}
-                          onChange={() =>
-                            setPickedNumbers((cur) =>
-                              cur.includes(d.number) ? cur.filter((x) => x !== d.number) : [...cur, d.number]
-                            )
-                          }
-                        />
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {d.name || d.number}
-                          </div>
-                          <div className="ops-mono" style={{ fontSize: 10.5, color: 'var(--text-dim)' }}>
-                            {d.number}{d.org ? ` · ${d.org}` : ''}
-                          </div>
-                        </div>
-                        {reason && <span className="ops-badge">{reason}</span>}
-                      </label>
-                    );
-                  })
-                )}
-              </div>
-
-              <input
-                className="ops-input ops-input--sm"
-                style={{ width: '100%', height: 32 }}
-                placeholder="Hoặc nhập thêm số điểm cầu thủ công (VD: 105, 106)..."
-                value={manualNumber}
-                onChange={(e) => setManualNumber(e.target.value)}
-              />
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                <button type="button" className="ops-btn ops-btn--sm" onClick={() => setAddTargetGroup(null)}>
-                  Hủy
-                </button>
-                <button
-                  type="button"
-                  className="ops-btn ops-btn--sm ops-btn--primary"
-                  disabled={pickedNumbers.length === 0 && !manualNumber.trim()}
-                  onClick={() => void handleSaveMembers()}
-                >
-                  <Plus size={12} /> Thêm vào nhóm
-                </button>
-              </div>
-            </div>
+              <button
+                type="button"
+                className="ops-btn ops-btn--sm ops-btn--primary"
+                disabled={savingMembers || (pickedNumbers.length === 0 && !manualNumber.trim())}
+                onClick={() => void handleSaveMembers()}
+              >
+                <Plus size={12} /> {savingMembers ? 'Đang lưu...' : 'Thêm vào nhóm'}
+              </button>
+            </>
+          }
+        >
+          <div className="ops-search-box" style={{ height: 30 }}>
+            <Search size={12} color="var(--text-dim)" />
+            <input
+              className="ops-bare-input"
+              style={{ fontSize: 12 }}
+              placeholder="Tìm điểm cầu trong danh bạ MCU..."
+              value={memberSearch}
+              onChange={(e) => setMemberSearch(e.target.value)}
+            />
+            {memberSearch && (
+              <button type="button" className="ops-search-clear" onClick={() => setMemberSearch('')}>
+                <X size={11} />
+              </button>
+            )}
           </div>
-        </div>
+
+          <div style={{ flex: 1, minHeight: 140, maxHeight: 260, overflowY: 'auto', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)', padding: 4, display: 'flex', flexDirection: 'column', gap: 2 }}>
+            {filteredDir.length === 0 ? (
+              <div style={{ padding: 16, textAlign: 'center', fontSize: 11.5, color: 'var(--text-muted)' }}>
+                Không có mục danh bạ nào khớp. Bạn có thể nhập số trực tiếp ở ô bên dưới.
+              </div>
+            ) : (
+              filteredDir.map((d) => {
+                const reason = branchMemberReasons.get(d.number);
+                const already = Boolean(reason);
+                const checked = already || pickedNumbers.includes(d.number);
+                return (
+                  <label
+                    key={d.number}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      padding: '6px 8px',
+                      borderRadius: 'var(--radius-sm)',
+                      cursor: already ? 'default' : 'pointer',
+                      opacity: already ? 0.6 : 1,
+                      backgroundColor: checked && !already ? 'var(--surface-tab-active)' : 'transparent',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={already}
+                      onChange={() =>
+                        setPickedNumbers((cur) =>
+                          cur.includes(d.number) ? cur.filter((x) => x !== d.number) : [...cur, d.number]
+                        )
+                      }
+                    />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {d.name || d.number}
+                      </div>
+                      <div className="ops-mono" style={{ fontSize: 10.5, color: 'var(--text-dim)' }}>
+                        {d.number}{d.org ? ` · ${d.org}` : ''}
+                      </div>
+                    </div>
+                    {reason && <span className="ops-badge">{reason}</span>}
+                  </label>
+                );
+              })
+            )}
+          </div>
+
+          <input
+            className="ops-input ops-input--sm"
+            style={{ width: '100%', height: 32 }}
+            placeholder="Hoặc nhập thêm số điểm cầu thủ công (VD: 105, 106)..."
+            value={manualNumber}
+            onChange={(e) => setManualNumber(e.target.value)}
+          />
+        </RmxModal>
       )}
 
       {createParent.open && (

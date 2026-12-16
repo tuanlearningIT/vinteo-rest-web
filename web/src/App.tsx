@@ -13,8 +13,10 @@ import {
 import { LoginScreen } from '@/features/auth';
 import { ClusterSidebar, ClusterStatusFooter } from '@/features/cluster';
 import { useResizableSidebars, useRoomTabs, useThemeMode, useTouchMode } from '@/hooks';
-import { AppHeader, RoomWorkspace, type RoomWorkspaceActions } from '@/pages/ops-cockpit';
+import { AppHeader, RightStudioRail, RoomWorkspace, type RoomWorkspaceActions } from '@/pages/ops-cockpit';
+import { useSystemStatusQuery } from '@/queries';
 import { opsApi } from '@/services';
+import { connectRealtimeBridge, disconnectRealtimeBridge, setRealtimeWatch } from '@/stores';
 import type { AdminModuleKey } from '@/types/vinteo';
 import { readStorage, writeStorage } from '@/utils/formatters';
 
@@ -38,6 +40,7 @@ export default function App() {
 
   const confs = useConferencesForMcu(selectedMcu);
   const detail = useConferenceDetail(selectedMcu, activeConfId);
+  const { data: systemStatus = null } = useSystemStatusQuery(selectedMcu, !!user && !!selectedMcu);
 
   const [leftCollapsed, setLeftCollapsed] = useState(() => readStorage(LEFT_COLLAPSED_KEY) === '1');
   const [rightOpen, setRightOpen] = useState(true);
@@ -86,8 +89,14 @@ export default function App() {
     }
   }, [selectedMcu, activeConfId, confs, ensureDefaultTab]);
 
-  // Sync SSE watch target & fetch active conference detail
+  // Sync SSE & WebSocket watch target + fetch active conference detail
   useEffect(() => {
+    if (user) connectRealtimeBridge();
+    else disconnectRealtimeBridge();
+  }, [user]);
+
+  useEffect(() => {
+    setRealtimeWatch(selectedMcu, activeConfId);
     roomStore.setWatch(selectedMcu, activeConfId);
     if (selectedMcu && activeConfId) {
       void roomStore.refreshDetail(selectedMcu, activeConfId);
@@ -121,15 +130,20 @@ export default function App() {
         );
         await Promise.all([refreshMcuData(true), roomStore.refreshDetail(selectedMcu, activeConfId)]);
       },
-      recording: async (on) => {
+      lockConference: async (locked) => {
         if (!selectedMcu || !activeConfId) return;
-        await run(on ? 'Bắt đầu ghi hình' : 'Dừng ghi hình', () => opsApi.recording(selectedMcu, activeConfId, on));
+        await run(locked ? 'Khóa phòng' : 'Mở khóa phòng', () => opsApi.lockConference(selectedMcu, activeConfId, locked));
         await Promise.all([refreshMcuData(true), roomStore.refreshDetail(selectedMcu, activeConfId)]);
       },
-      lecturerMode: async (on) => {
+      muteGuests: async (on) => {
         if (!selectedMcu || !activeConfId) return;
-        await run('Chế độ Giảng viên', () => opsApi.lecturerMode(selectedMcu, activeConfId, on));
+        await run(on ? 'Tắt mic khách' : 'Mở mic khách', () => opsApi.muteGuests(selectedMcu, activeConfId, on));
         await roomStore.refreshDetail(selectedMcu, activeConfId);
+      },
+      updateMediaConfig: async (cfg) => {
+        if (!selectedMcu || !activeConfId) return;
+        await run('Cập nhật cấu hình phòng', () => opsApi.updateMediaConfig(selectedMcu, activeConfId, cfg));
+        await Promise.all([refreshMcuData(true), roomStore.refreshDetail(selectedMcu, activeConfId)]);
       },
       mosaic: async (code) => {
         if (!selectedMcu || !activeConfId) return;
@@ -194,12 +208,13 @@ export default function App() {
         const val = on !== false;
         if (action !== 'call') {
           roomStore.patchDetail(selectedMcu, activeConfId, (cur) => {
+            const list = cur.participants || [];
             if (action === 'remove') {
-              return { ...cur, participants: cur.participants.filter((p) => !idSet.has(String(p.id))) };
+              return { ...cur, participants: list.filter((p) => !idSet.has(String(p.id))) };
             }
             return {
               ...cur,
-              participants: cur.participants.map((p) => {
+              participants: list.map((p) => {
                 if (!idSet.has(String(p.id))) {
                   if ((action === 'lecturer' || action === 'giveFloor') && val && p.isLecturer) {
                     return { ...p, isLecturer: false };
@@ -272,7 +287,6 @@ export default function App() {
           await opsApi.start(m, c);
           if (tpl.mosaic) await opsApi.mosaic(m, c, tpl.mosaic);
           if (tpl.banner) await opsApi.message(m, c, tpl.banner);
-          if (tpl.autoRecord) await opsApi.recording(m, c, true);
           return true;
         });
         if (ok) say(`Đã khởi chạy mẫu "${tpl.name}"`);
@@ -329,6 +343,10 @@ export default function App() {
         onOpenModule={setActiveModule}
         onOpenChangePassword={() => setShowChangePw(true)}
         activeMcuHost={activeMcu?.host}
+        alerts={alerts}
+        unreadAlerts={unreadAlerts}
+        onMarkAlertsRead={markAlertsRead}
+        onClearAlerts={clearAlerts}
         onLogout={async () => {
           setActiveModule(null);
           await logout();
@@ -344,10 +362,41 @@ export default function App() {
           onSelectMcu={setSelectedMcu}
           conferences={confs}
           selectedConf={activeConfId}
-          onSelectConf={selectTab}
+          onSelectConf={(id) => {
+            if (!id && activeConfId) closeTab(activeConfId);
+            else if (id) selectTab(id);
+          }}
           onCreateConf={openCreateConf}
           onRefresh={handleRefreshMcu}
           busy={busy}
+          systemStatus={systemStatus}
+          licenseSummary={licenseSummary}
+          onConfAction={{
+            startStop: (cid, on) => {
+              void run(on ? 'Bật phòng' : 'Tắt phòng', () =>
+                on ? opsApi.start(selectedMcu, cid) : opsApi.stop(selectedMcu, cid)
+              ).then(() => refreshMcuData(true));
+            },
+            lock: (cid, locked) => {
+              void run(locked ? 'Khóa phòng' : 'Mở khóa phòng', () =>
+                opsApi.lockConference(selectedMcu, cid, locked)
+              ).then(() => refreshMcuData(true));
+            },
+            openBannerOverlay: (cid) => {
+              selectTab(cid);
+              window.dispatchEvent(new CustomEvent('ops:open-room-config'));
+            },
+            openSettings: (cid) => {
+              selectTab(cid);
+              window.dispatchEvent(new CustomEvent('ops:open-room-config'));
+            },
+            deleteConf: (cid) => {
+              void run('Xóa phòng', () => opsApi.deleteConference(selectedMcu, cid)).then(() => {
+                closeTab(cid);
+                void refreshMcuData(true);
+              });
+            },
+          }}
         />
 
         {!leftCollapsed && (
@@ -385,25 +434,61 @@ export default function App() {
             touchMode={touchMode}
             rightOpen={rightOpen}
             onToggleRight={toggleRight}
-            onResizeRightStart={startResizeRight}
-            onResetRightWidth={resetRightWidth}
             actions={actions}
             run={run}
             say={say}
           />
         </main>
+
+        {rightOpen && (
+          <>
+            <div
+              className="cockpit-resizer"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Điều chỉnh độ rộng thanh bên phải"
+              onPointerDown={startResizeRight}
+              onDoubleClick={resetRightWidth}
+              style={{ touchAction: 'none' }}
+              title="Kéo để thay đổi độ rộng · Nhấp đúp để khôi phục mặc định"
+            />
+            <RightStudioRail
+              mcuId={selectedMcu}
+              confId={activeConfId}
+              conf={activeConf}
+              confs={confs}
+              parts={parts}
+              directory={directory}
+              groups={groups}
+              onGroupsChanged={refreshGroups}
+              sharedAddressbook={sharedAb}
+              templates={templates}
+              touchMode={touchMode}
+              onInviteNumber={(num) => {
+                void actions.invite([num]);
+              }}
+              onInviteGroup={(groupId, label) => {
+                void actions.inviteGroup(groupId, label);
+              }}
+              onDialAddress={(addr, proto) => {
+                void actions.dial(addr, proto);
+              }}
+              onRunTemplate={actions.runTemplate}
+              onCloseRightRail={toggleRight}
+              run={run}
+            />
+          </>
+        )}
       </div>
 
       <ClusterStatusFooter
         online={online}
         alerts={alerts}
-        unreadAlerts={unreadAlerts}
-        onMarkAlertsRead={markAlertsRead}
-        onClearAlerts={clearAlerts}
         portUsed={portUsed}
         portTotal={portTotal}
         licenseSummary={licenseSummary}
         mcuOk={activeMcu ? !!activeMcu.status?.ok : true}
+        cpuPct={systemStatus?.cpuPct ?? null}
       />
 
       {activeModule && (

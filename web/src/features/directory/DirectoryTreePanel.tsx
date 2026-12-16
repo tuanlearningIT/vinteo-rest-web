@@ -1,13 +1,25 @@
-import { memo, useMemo, useState, type FC } from 'react';
-import { ChevronDown, ChevronRight, Folder, FolderOpen, GripVertical, Loader2, Phone, RefreshCw, Search, X } from 'lucide-react';
+import { memo, useCallback, useMemo, useState, type FC, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { ChevronDown, ChevronRight, Folder, FolderOpen, FolderPlus, Loader2, Phone, Plus, Search, UserPlus, X } from 'lucide-react';
+import { getCurrentUiZoom } from '@/constants/layout';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { PromptDialog } from '@/components/PromptDialog';
+import { RmxModal } from '@/components/RmxModal';
+import { ContextMenu, useContextMenu } from '@/components/context-menu';
+import { buildAddressBookEntryMenuItems, buildAddressBookGroupMenuItems } from '@/components/context-menu/contextMenuActions';
 import { StatusDot } from '@/components/StatusDot';
-import type { ConferenceSummary, DirectoryEntry, DragPayload, ParticipantInfo, SharedAddressbook } from '@/types/vinteo';
+import { useOpsDirectory, useOpsInfra } from '@/context';
+import { useListVirtualizer } from '@/hooks';
+import { opsApi } from '@/services';
+import type { AddressEntry, ConferenceGroupNode, ConferenceSummary, DirectoryEntry, DragPayload, ParticipantInfo, SharedAddressbook } from '@/types/vinteo';
+import { buildAddressBookTree, type AddressTreeNode } from '@/utils/addressTree';
 import { setDrag } from '@/utils/dnd';
 
 const stripProtoPrefix = (s: string): string => s.replace(/^(?:SIP|H323)\//i, '');
 
 interface FolderItem {
   key: string;
+  entryId?: string;
+  groupId?: string | null;
   kind: 'account' | 'address';
   name: string;
   number?: string;
@@ -17,36 +29,97 @@ interface FolderItem {
 }
 
 export interface DirectoryTreePanelProps {
+  mcuId?: string;
   conf: ConferenceSummary | null;
   parts: ParticipantInfo[];
   callingIds?: Set<string>;
   directory: DirectoryEntry[];
+  groups?: ConferenceGroupNode[];
   sharedAddressbook: SharedAddressbook;
   touchMode?: boolean;
   touchPick?: DragPayload | null;
   onTouchPick?: (payload: DragPayload | null) => void;
   onInviteNumber?: (num: string) => void;
+  onInviteGroup?: (groupId: string, label?: string) => void;
   onDialAddress?: (addr: string, proto: string) => void;
   onCancelCalling?: (id: string) => void;
 }
 
+const EMPTY_GROUPS: ConferenceGroupNode[] = [];
+
 const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
+  mcuId = '',
   conf,
   parts,
   callingIds,
   directory,
+  groups = EMPTY_GROUPS,
   sharedAddressbook,
   touchMode = false,
   touchPick = null,
   onTouchPick,
   onInviteNumber,
+  onInviteGroup,
   onDialAddress,
-  onCancelCalling,
 }) => {
   const [query, setQuery] = useState('');
   const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
-  const [quickAddr, setQuickAddr] = useState('');
-  const [quickProto, setQuickProto] = useState<'SIP' | 'H323'>('SIP');
+  const [selectedEntryKey, setSelectedEntryKey] = useState<string>('');
+  const [groupPrompt, setGroupPrompt] = useState<{ scope: 'ab' | 'conf'; mode: 'create' | 'rename'; parentId?: string | null; id?: string; initial?: string; title: string } | null>(null);
+  const [entryModal, setEntryModal] = useState<{ id?: string; name: string; address: string; protocol: 'SIP' | 'H323'; groupId: string | null } | null>(null);
+  const [savingEntry, setSavingEntry] = useState(false);
+  const [confirmDel, setConfirmDel] = useState<{ kind: 'ab-group' | 'conf-group' | 'entry'; id: string; name: string } | null>(null);
+  const { refreshGroups } = useOpsDirectory();
+  const { refreshAll } = useOpsInfra();
+  const { menuState, openMenu, closeMenu } = useContextMenu();
+
+  const reloadDirectory = async () => {
+    await Promise.all([refreshGroups(), refreshAll()]);
+  };
+
+  const [hierarchyWidth, setHierarchyWidth] = useState<number>(() => {
+    const raw = Number(localStorage.getItem('vinteo.abHierarchyWidth'));
+    return Number.isFinite(raw) && raw >= 90 && raw <= 360 ? raw : 148;
+  });
+
+  const onHierarchyResizeDown = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      const zoom = getCurrentUiZoom();
+      const startX = e.clientX;
+      const startW = hierarchyWidth;
+      let latest = startW;
+
+      document.body.style.cursor = 'col-resize';
+      document.body.style.userSelect = 'none';
+
+      const onMove = (ev: PointerEvent) => {
+        latest = Math.max(90, Math.min(360, Math.round(startW + (ev.clientX - startX) / zoom)));
+        setHierarchyWidth(latest);
+      };
+
+      const finish = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', finish);
+        window.removeEventListener('pointercancel', finish);
+        window.removeEventListener('blur', finish);
+        document.body.style.cursor = '';
+        document.body.style.userSelect = '';
+        try {
+          localStorage.setItem('vinteo.abHierarchyWidth', String(latest));
+        } catch {
+          // ignore storage errors
+        }
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', finish);
+      window.addEventListener('pointercancel', finish);
+      window.addEventListener('blur', finish);
+    },
+    [hierarchyWidth]
+  );
 
   const partMap = useMemo(() => {
     const m = new Map<string, ParticipantInfo>();
@@ -59,37 +132,31 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
     return m;
   }, [parts]);
 
+  const abTree = useMemo(
+    () => buildAddressBookTree(sharedAddressbook?.groups || [], sharedAddressbook?.entries || [], query),
+    [sharedAddressbook, query]
+  );
+
   const folders = useMemo(() => {
     const q = query.trim().toLowerCase();
     const out: Array<{ id: string; name: string; items: FolderItem[] }> = [];
 
-    const abGroups = sharedAddressbook?.groups || [];
-    const abEntries = sharedAddressbook?.entries || [];
-    const byGroup = new Map<string, FolderItem[]>();
-    const ungroupedAb: FolderItem[] = [];
-    for (const e of abEntries) {
-      if (q && !`${e.name} ${e.address}`.toLowerCase().includes(q)) continue;
-      const item: FolderItem = {
-        key: `ab:${e.id}`,
-        kind: 'address',
-        name: e.name,
-        address: e.address,
-        protocol: e.protocol || 'SIP',
-        online: null,
-      };
-      if (e.groupId) {
-        const list = byGroup.get(e.groupId);
-        if (list) list.push(item);
-        else byGroup.set(e.groupId, [item]);
-      } else {
-        ungroupedAb.push(item);
-      }
+    if (abTree.ungrouped.length) {
+      out.push({
+        id: 'ab_other',
+        name: 'Danh bạ dùng chung',
+        items: abTree.ungrouped.map((e) => ({
+          key: `ab:${e.id}`,
+          entryId: e.id,
+          groupId: e.groupId ?? null,
+          kind: 'address',
+          name: e.name,
+          address: e.address,
+          protocol: e.protocol || 'SIP',
+          online: null,
+        })),
+      });
     }
-    for (const g of abGroups) {
-      const items = byGroup.get(g.id) ?? [];
-      if (items.length || !q) out.push({ id: `abg_${g.id}`, name: g.name, items });
-    }
-    if (ungroupedAb.length) out.push({ id: 'ab_other', name: 'Danh bạ dùng chung', items: ungroupedAb });
 
     const mcuItems: FolderItem[] = directory
       .filter((d) => !q || `${d.name || ''} ${d.number || ''} ${d.protocol || ''}`.toLowerCase().includes(q))
@@ -105,23 +172,123 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
     out.push({ id: 'mcu_dir', name: 'Thiết bị Vinteo MCU', items: mcuItems });
 
     return out;
-  }, [directory, sharedAddressbook, query]);
+  }, [abTree.ungrouped, directory, query]);
 
-  const allCollapsed = folders.length > 0 && folders.every((f) => collapsedFolders[f.id]);
-  const toggleAllFolders = () => {
-    if (allCollapsed) setCollapsedFolders({});
-    else setCollapsedFolders(Object.fromEntries(folders.map((f) => [f.id, true])));
-  };
+  const toFolderItem = (e: AddressEntry): FolderItem => ({
+    key: `ab:${e.id}`,
+    entryId: e.id,
+    groupId: e.groupId ?? null,
+    kind: 'address',
+    name: e.name,
+    address: e.address,
+    protocol: e.protocol || 'SIP',
+    online: null,
+  });
+
+  const dirMap = useMemo(() => {
+    const m = new Map<string, DirectoryEntry>();
+    for (const d of directory) m.set(String(d.number), d);
+    return m;
+  }, [directory]);
+
+  const groupMemberItems = useMemo(() => {
+    const collect = (node: ConferenceGroupNode): FolderItem[] => {
+      const own = (node.members || [])
+        .filter((m) => !mcuId || !m.mcu || m.mcu === mcuId)
+        .map((m) => {
+          const d = dirMap.get(String(m.number));
+          return {
+            key: `grp:${node.id}:${m.number}`,
+            kind: 'account' as const,
+            name: d?.name || m.number,
+            number: String(m.number),
+            address: String(m.number),
+            protocol: d?.protocol || 'H323',
+            online: d ? !!d.online : null,
+          };
+        });
+      const sub = (node.children || []).flatMap(collect);
+      return [...own, ...sub];
+    };
+    const map = new Map<string, { node: ConferenceGroupNode; items: FolderItem[] }>();
+    const walk = (nodes: ConferenceGroupNode[]) => {
+      for (const n of nodes) {
+        map.set(`cgrp_${n.id}`, { node: n, items: collect(n) });
+        if (n.children?.length) walk(n.children);
+      }
+    };
+    walk(groups);
+    return map;
+  }, [dirMap, groups, mcuId]);
+
+  const [selectedNodeId, setSelectedNodeId] = useState<string>('mcu_dir');
+  const effectiveNodeId = useMemo(() => {
+    if (selectedNodeId === 'mcu_dir' || selectedNodeId === 'ab_other' || groupMemberItems.has(selectedNodeId)) {
+      return selectedNodeId;
+    }
+    const exists = abTree.roots.some(function hasId(n: AddressTreeNode): boolean {
+      return `abg_${n.group.id}` === selectedNodeId || n.children.some(hasId);
+    });
+    if (exists) return selectedNodeId;
+    if (abTree.roots.length > 0) return `abg_${abTree.roots[0].group.id}`;
+    if (groups.length > 0) return `cgrp_${groups[0].id}`;
+    if (abTree.ungrouped.length > 0) return 'ab_other';
+    return 'mcu_dir';
+  }, [abTree.roots, abTree.ungrouped.length, groupMemberItems, groups, selectedNodeId]);
+
+  const selectedItems = useMemo(() => {
+    if (groupMemberItems.has(effectiveNodeId)) return groupMemberItems.get(effectiveNodeId)!.items;
+    if (effectiveNodeId === 'ab_other') return abTree.ungrouped.map(toFolderItem);
+    if (effectiveNodeId === 'mcu_dir') return folders.find((f) => f.id === 'mcu_dir')?.items ?? [];
+    const findNode = (nodes: AddressTreeNode[]): AddressTreeNode | null => {
+      for (const n of nodes) {
+        if (`abg_${n.group.id}` === effectiveNodeId) return n;
+        const hit = findNode(n.children);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    const node = findNode(abTree.roots);
+    return node ? node.allEntries.map(toFolderItem) : [];
+  }, [abTree.roots, abTree.ungrouped, effectiveNodeId, folders, groupMemberItems]);
+
+  const selectedTitle = useMemo(() => {
+    if (groupMemberItems.has(effectiveNodeId)) return groupMemberItems.get(effectiveNodeId)!.node.name;
+    if (effectiveNodeId === 'ab_other') return 'Danh bạ dùng chung';
+    if (effectiveNodeId === 'mcu_dir') return 'Thiết bị Vinteo MCU';
+    const findNode = (nodes: AddressTreeNode[]): AddressTreeNode | null => {
+      for (const n of nodes) {
+        if (`abg_${n.group.id}` === effectiveNodeId) return n;
+        const hit = findNode(n.children);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    return findNode(abTree.roots)?.group.name || 'Danh bạ';
+  }, [abTree.roots, effectiveNodeId, groupMemberItems]);
+
+  const {
+    containerRef: dirTableRef,
+    isVirtualized: dirVirtualized,
+    handleScroll: handleDirScroll,
+    visibleItems: visibleDirItems,
+    topSpacerHeight: dirTopPad,
+    bottomSpacerHeight: dirBottomPad,
+  } = useListVirtualizer(selectedItems, {
+    rowHeight: 26,
+    threshold: 80,
+    resetKey: `${effectiveNodeId}:${query}`,
+  });
 
   return (
     <div style={{ flex: 1, minHeight: 0, minWidth: 0, width: '100%', display: 'flex', flexDirection: 'column' }}>
-      <div className="rmx-pane-toolbar" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 5, minWidth: 0 }}>
-        <div className="ops-search-box" style={{ height: 26, width: '100%', minWidth: 0 }}>
-          <Search size={12} color="var(--text-dim)" />
+      <div className="rmx-pane-toolbar" style={{ padding: '4px 6px', minWidth: 0 }}>
+        <div className="ops-search-box" style={{ height: 22, width: '100%', minWidth: 0 }}>
+          <Search size={11} color="var(--text-dim)" />
           <input
             className="ops-bare-input"
-            style={{ fontSize: 11.5 }}
-            placeholder="Tìm tên, alias, IP..."
+            style={{ fontSize: 11 }}
+            placeholder="Tìm danh bạ..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -131,248 +298,539 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
             </button>
           )}
         </div>
+      </div>
 
-        <form
-          style={{ display: 'flex', alignItems: 'center', gap: 4, width: '100%', minWidth: 0 }}
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!conf?.active || !quickAddr.trim()) return;
-            onDialAddress?.(quickAddr.trim(), quickProto);
-            setQuickAddr('');
+      {/* 2-Column Split: Hierarchy (left) + Draggable Splitter + Endpoints Table (right) */}
+      <div style={{ flex: 1, minHeight: 0, display: 'flex', borderTop: '1px solid var(--border-default)' }}>
+        {/* Left: Hierarchy */}
+        <div style={{ width: hierarchyWidth, flexShrink: 0, display: 'flex', flexDirection: 'column', minHeight: 0, backgroundColor: 'var(--surface-panel-alt)' }}>
+          <div style={{ padding: '4px 6px', fontSize: 10.5, fontWeight: 700, borderBottom: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+            <span>Hierarchy</span>
+          </div>
+          <div
+            style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '2px 0' }}
+            onContextMenu={(e) => {
+              if ((e.target as HTMLElement).closest('.rmx-tree-header')) return;
+              openMenu(e, [
+                {
+                  id: 'abg-root-create',
+                  label: 'Thêm Nhóm mới',
+                  icon: <FolderPlus size={13} color="var(--text-accent)" />,
+                  onSelect: () => setGroupPrompt({ scope: 'ab', mode: 'create', parentId: null, title: 'Tạo nhóm danh bạ mới' }),
+                },
+              ]);
+            }}
+          >
+            {abTree.roots.map((rootNode) => {
+              const renderTreeNode = (node: AddressTreeNode) => {
+                const fid = `abg_${node.group.id}`;
+                const isCollapsed = !!collapsedFolders[fid];
+                const isSel = effectiveNodeId === fid;
+                const branchItems = node.allEntries.map(toFolderItem);
+                const dialableBranch = branchItems.filter(
+                  (it) => !partMap.get(it.address)?.online && !(callingIds && callingIds.has(it.address))
+                );
+                const canDragBranch = !!conf?.active && !touchMode && dialableBranch.length > 0;
+                return (
+                  <div key={fid}>
+                    <div
+                      className={`rmx-tree-header${isSel ? ' rmx-row--selected' : ''}`}
+                      draggable={canDragBranch}
+                      style={{
+                        paddingLeft: 4 + node.depth * 10,
+                        paddingRight: 4,
+                        height: 24,
+                        cursor: canDragBranch ? 'grab' : 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 3,
+                      }}
+                      onClick={() => setSelectedNodeId(fid)}
+                      onDoubleClick={() => setCollapsedFolders((m) => ({ ...m, [fid]: !m[fid] }))}
+                      onContextMenu={(e) => {
+                        e.stopPropagation();
+                        openMenu(
+                          e,
+                          buildAddressBookGroupMenuItems(node.group, !!conf?.active, dialableBranch.length, {
+                            onDialGroup: () => {
+                              dialableBranch.forEach((it) => onDialAddress?.(it.address, it.protocol));
+                            },
+                            onNewSubgroup: () =>
+                              setGroupPrompt({
+                                scope: 'ab',
+                                mode: 'create',
+                                parentId: node.group.id,
+                                title: `Thêm nhóm con trong "${node.group.name}"`,
+                              }),
+                            onRename: () =>
+                              setGroupPrompt({
+                                scope: 'ab',
+                                mode: 'rename',
+                                id: node.group.id,
+                                parentId: node.group.parentId ?? null,
+                                initial: node.group.name,
+                                title: 'Đổi tên nhóm danh bạ',
+                              }),
+                            onDelete: () => setConfirmDel({ kind: 'ab-group', id: node.group.id, name: node.group.name }),
+                          })
+                        );
+                      }}
+                      onDragStart={(e) => {
+                        if (!canDragBranch) {
+                          e.preventDefault();
+                          return;
+                        }
+                        setDrag(e, {
+                          kind: 'folder',
+                          label: node.group.name,
+                          items: dialableBranch.map((it) => ({
+                            kind: it.kind,
+                            address: it.address,
+                            protocol: it.protocol,
+                            label: it.name,
+                          })),
+                        });
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className="ops-btn ops-btn--xs ops-btn--ghost"
+                        style={{ width: 14, height: 14, padding: 0, flexShrink: 0 }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setCollapsedFolders((m) => ({ ...m, [fid]: !m[fid] }));
+                        }}
+                      >
+                        {node.children.length > 0 ? (isCollapsed ? <ChevronRight size={10} /> : <ChevronDown size={10} />) : null}
+                      </button>
+                      {isCollapsed ? <Folder size={11} color="var(--text-muted)" /> : <FolderOpen size={11} color="var(--text-accent)" />}
+                      <span style={{ flex: 1, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{node.group.name}</span>
+                      <span className="ops-mono" style={{ fontSize: 9.5, color: 'var(--text-dim)' }}>{node.allEntries.length}</span>
+                    </div>
+                    {!isCollapsed && node.children.map(renderTreeNode)}
+                  </div>
+                );
+              };
+              return renderTreeNode(rootNode);
+            })}
+
+            {groups.map((grp) => {
+              const renderGroupNode = (gNode: ConferenceGroupNode, depth: number) => {
+                const gid = `cgrp_${gNode.id}`;
+                const isCollapsed = !!collapsedFolders[gid];
+                const isSel = effectiveNodeId === gid;
+                const info = groupMemberItems.get(gid);
+                const count = info?.items.length ?? 0;
+                const canDragGrp = !!conf?.active && !touchMode && count > 0;
+                return (
+                  <div key={gid}>
+                    <div
+                      className={`rmx-tree-header${isSel ? ' rmx-row--selected' : ''}`}
+                      draggable={canDragGrp}
+                      style={{ paddingLeft: 4 + depth * 10, paddingRight: 4, height: 24, cursor: canDragGrp ? 'grab' : 'pointer', display: 'flex', alignItems: 'center', gap: 3 }}
+                      onClick={() => setSelectedNodeId(gid)}
+                      onContextMenu={(e) => {
+                        e.stopPropagation();
+                        openMenu(
+                          e,
+                          buildAddressBookGroupMenuItems({ id: gNode.id, name: gNode.name }, !!conf?.active, count, {
+                            onDialGroup: () => onInviteGroup?.(gNode.id, gNode.name),
+                            onNewSubgroup: () =>
+                              setGroupPrompt({
+                                scope: 'conf',
+                                mode: 'create',
+                                parentId: gNode.id,
+                                title: `Thêm nhóm con trong "${gNode.name}"`,
+                              }),
+                            onRename: () =>
+                              setGroupPrompt({
+                                scope: 'conf',
+                                mode: 'rename',
+                                id: gNode.id,
+                                initial: gNode.name,
+                                title: 'Đổi tên nhóm',
+                              }),
+                            ...(!gNode.auto
+                              ? { onDelete: () => setConfirmDel({ kind: 'conf-group', id: gNode.id, name: gNode.name }) }
+                              : {}),
+                          })
+                        );
+                      }}
+                      onDragStart={(e) => {
+                        if (!canDragGrp) {
+                          e.preventDefault();
+                          return;
+                        }
+                        setDrag(e, { kind: 'group', id: gNode.id, label: gNode.name });
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className="ops-btn ops-btn--xs ops-btn--ghost"
+                        style={{ width: 14, height: 14, padding: 0, flexShrink: 0 }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setCollapsedFolders((m) => ({ ...m, [gid]: !m[gid] }));
+                        }}
+                      >
+                        {gNode.children?.length ? (isCollapsed ? <ChevronRight size={10} /> : <ChevronDown size={10} />) : null}
+                      </button>
+                      {isCollapsed ? <Folder size={11} color="var(--text-muted)" /> : <FolderOpen size={11} color="var(--text-accent)" />}
+                      <span style={{ flex: 1, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{gNode.name}</span>
+                      <span className="ops-mono" style={{ fontSize: 9.5, color: 'var(--text-dim)' }}>{count}</span>
+                    </div>
+                    {!isCollapsed && gNode.children?.map((ch) => renderGroupNode(ch, depth + 1))}
+                  </div>
+                );
+              };
+              return renderGroupNode(grp, 0);
+            })}
+
+            {folders.map((folder) => {
+              const isSel = effectiveNodeId === folder.id;
+              return (
+                <div
+                  key={folder.id}
+                  className={`rmx-tree-header${isSel ? ' rmx-row--selected' : ''}`}
+                  style={{ paddingLeft: 6, paddingRight: 4, height: 24, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}
+                  onClick={() => setSelectedNodeId(folder.id)}
+                  onContextMenu={(e) => {
+                    e.stopPropagation();
+                    openMenu(
+                      e,
+                      buildAddressBookGroupMenuItems({ id: folder.id, name: folder.name }, !!conf?.active, folder.items.length, {
+                        onDialGroup: () => {
+                          folder.items.forEach((it) => {
+                            if (it.kind === 'account' && it.number) onInviteNumber?.(it.number);
+                            else onDialAddress?.(it.address, it.protocol);
+                          });
+                        },
+                        onNewSubgroup: () =>
+                          setGroupPrompt({ scope: 'ab', mode: 'create', parentId: null, title: 'Tạo nhóm danh bạ mới' }),
+                      })
+                    );
+                  }}
+                >
+                  <Folder size={11} color={isSel ? 'var(--text-accent)' : 'var(--text-muted)'} />
+                  <span style={{ flex: 1, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{folder.name}</span>
+                  <span className="ops-mono" style={{ fontSize: 9.5, color: 'var(--text-dim)' }}>{folder.items.length}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Resizable Splitter */}
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          title="Kéo để thay đổi độ rộng Hierarchy (nháy đúp để khôi phục)"
+          onPointerDown={onHierarchyResizeDown}
+          onDoubleClick={() => {
+            setHierarchyWidth(148);
+            try {
+              localStorage.removeItem('vinteo.abHierarchyWidth');
+            } catch {
+              // ignore storage errors
+            }
           }}
-        >
-          <input
-            className="ops-input ops-input--sm"
-            style={{ flex: '1 1 0', minWidth: 0, width: 0 }}
-            aria-label="Địa chỉ IP hoặc SIP URI"
-            placeholder="Gọi IP / SIP URI..."
-            value={quickAddr}
-            onChange={(e) => setQuickAddr(e.target.value)}
-          />
-          <select
-            className="ops-select ops-select--sm"
-            style={{ width: 58, flexShrink: 0, padding: '0 4px' }}
-            aria-label="Giao thức gọi ngoài"
-            value={quickProto}
-            onChange={(e) => setQuickProto(e.target.value as 'SIP' | 'H323')}
-          >
-            <option value="SIP">SIP</option>
-            <option value="H323">H.323</option>
-          </select>
-          <button
-            type="submit"
-            className="ops-btn ops-btn--xs ops-btn--primary"
-            style={{ flexShrink: 0, height: 'var(--ctrl-sm)' }}
-            disabled={!conf?.active || !quickAddr.trim()}
-          >
-            Gọi
-          </button>
-        </form>
+          style={{
+            width: 4,
+            flexShrink: 0,
+            cursor: 'col-resize',
+            borderLeft: '1px solid var(--border-default)',
+            borderRight: '1px solid var(--border-default)',
+            backgroundColor: 'var(--surface-sub)',
+          }}
+        />
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4, minWidth: 0, fontSize: 10.5, color: 'var(--text-muted)' }}>
-          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {!conf?.active
-              ? 'Bật phòng để gọi hoặc kéo thả'
-              : touchMode
-                ? 'Cây thư mục · Chạm để chọn đặt vào ô'
-                : 'Cây thư mục · Kéo thả để gọi'}
-          </span>
-          <button
-            type="button"
-            className="ops-btn ops-btn--xs ops-btn--ghost"
-            style={{ height: 18, padding: '0 4px', fontSize: 10.5, flexShrink: 0 }}
-            onClick={toggleAllFolders}
+        {/* Right: Endpoints Table */}
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0 }}>
+          <div style={{ padding: '4px 6px', fontSize: 10.5, fontWeight: 700, borderBottom: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {selectedTitle} ({selectedItems.length})
+            </span>
+          </div>
+          <div
+            ref={dirTableRef}
+            className="rmx-table-wrap"
+            style={{ flex: 1, minHeight: 0, overflow: 'auto' }}
+            onScroll={dirVirtualized ? handleDirScroll : undefined}
+            onContextMenu={(e) => {
+              if ((e.target as HTMLElement).closest('tbody tr[data-ab-entry="true"]')) return;
+              const activeGroupId = effectiveNodeId.startsWith('abg_') ? effectiveNodeId.slice(4) : null;
+              openMenu(e, [
+                {
+                  id: 'ab-empty-add-entry',
+                  label: 'Thêm Điểm cầu mới',
+                  icon: <UserPlus size={13} color="var(--text-accent)" />,
+                  onSelect: () => setEntryModal({ name: '', address: '', protocol: 'SIP', groupId: activeGroupId }),
+                },
+                {
+                  id: 'ab-empty-add-group',
+                  label: 'Thêm Nhóm mới',
+                  icon: <FolderPlus size={13} color="var(--text-accent)" />,
+                  onSelect: () => setGroupPrompt({ scope: 'ab', mode: 'create', parentId: activeGroupId, title: 'Tạo nhóm danh bạ mới' }),
+                },
+              ]);
+            }}
           >
-            {allCollapsed ? 'Mở tất cả' : 'Thu gọn'}
-          </button>
+            <table className="rmx-table rmx-grid">
+              <thead>
+                <tr>
+                  <th style={{ width: 28 }}>Type</th>
+                  <th>Name</th>
+                  <th>Alias / IP</th>
+                  <th>Net</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {selectedItems.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} style={{ padding: 12, textAlign: 'center', color: 'var(--text-muted)', fontSize: 11 }}>
+                      Trống
+                    </td>
+                  </tr>
+                ) : (
+                  <>
+                  {dirTopPad > 0 && (
+                    <tr aria-hidden="true">
+                      <td colSpan={5} style={{ height: dirTopPad, padding: 0, border: 0 }} />
+                    </tr>
+                  )}
+                  {visibleDirItems.map((item) => {
+                    const inRoom = partMap.get(item.address);
+                    const isOnlineInRoom = !!inRoom?.online;
+                    const isCalling = !!callingIds && (callingIds.has(item.address) || (item.number ? callingIds.has(item.number) : false));
+                    const canDrag = !!conf?.active && !touchMode && !isOnlineInRoom && !isCalling;
+                    const isPicked =
+                      touchMode &&
+                      ((item.kind === 'account' && touchPick?.kind === 'account' && touchPick.number === item.number) ||
+                        (item.kind === 'address' && touchPick?.kind === 'address' && touchPick.address === item.address));
+
+                    return (
+                      <tr
+                        key={item.key}
+                        data-ab-entry="true"
+                        className={selectedEntryKey === item.key ? 'rmx-row--selected' : undefined}
+                        draggable={canDrag}
+                        style={{
+                          cursor: canDrag ? 'grab' : conf?.active ? 'pointer' : 'default',
+                          backgroundColor: isPicked ? 'var(--surface-tab-active)' : undefined,
+                        }}
+                        title={conf?.active ? `Kéo thả, nhấp đúp hoặc chuột phải để gọi "${item.name}"` : item.name}
+                        onContextMenu={(e) => {
+                          e.stopPropagation();
+                          setSelectedEntryKey(item.key);
+                          const activeGroupId = effectiveNodeId.startsWith('abg_') ? effectiveNodeId.slice(4) : null;
+                          openMenu(
+                            e,
+                            buildAddressBookEntryMenuItems(
+                              { name: item.name, address: item.address },
+                              !!conf?.active && !isOnlineInRoom,
+                              {
+                                onDial: () => {
+                                  if (item.kind === 'account' && item.number) onInviteNumber?.(item.number);
+                                  else onDialAddress?.(item.address, item.protocol);
+                                },
+                                onAddEntry: () =>
+                                  setEntryModal({ name: '', address: '', protocol: 'SIP', groupId: activeGroupId }),
+                                onAddGroup: () =>
+                                  setGroupPrompt({ scope: 'ab', mode: 'create', parentId: activeGroupId, title: 'Tạo nhóm danh bạ mới' }),
+                                ...(item.entryId
+                                  ? {
+                                      onEdit: () =>
+                                        setEntryModal({
+                                          id: item.entryId,
+                                          name: item.name,
+                                          address: item.address,
+                                          protocol: item.protocol === 'H323' ? 'H323' : 'SIP',
+                                          groupId: item.groupId ?? null,
+                                        }),
+                                      onDelete: () =>
+                                        setConfirmDel({ kind: 'entry', id: item.entryId!, name: item.name }),
+                                    }
+                                  : {}),
+                              }
+                            )
+                          );
+                        }}
+                        onDoubleClick={() => {
+                          if (!conf?.active || isOnlineInRoom) return;
+                          if (item.kind === 'account' && item.number) onInviteNumber?.(item.number);
+                          else onDialAddress?.(item.address, item.protocol);
+                        }}
+                        onClick={() => {
+                          setSelectedEntryKey(item.key);
+                          if (!touchMode || !conf?.active) return;
+                          if (isPicked) onTouchPick?.(null);
+                          else if (item.kind === 'account' && item.number) onTouchPick?.({ kind: 'account', number: item.number, label: item.name });
+                          else onTouchPick?.({ kind: 'address', address: item.address, protocol: item.protocol, label: item.name });
+                        }}
+                        onDragStart={(e) => {
+                          if (!canDrag) {
+                            e.preventDefault();
+                            return;
+                          }
+                          if (item.kind === 'account' && item.number) {
+                            setDrag(e, { kind: 'account', number: item.number, label: item.name });
+                          } else {
+                            setDrag(e, { kind: 'address', address: item.address, protocol: item.protocol, label: item.name });
+                          }
+                        }}
+                      >
+                        <td style={{ textAlign: 'center' }}>
+                          {isCalling ? (
+                            <Loader2 size={10} className="ops-spin" color="var(--text-accent)" />
+                          ) : isOnlineInRoom ? (
+                            <StatusDot state="online" size={6} title="Đang trong phòng" />
+                          ) : (
+                            <Phone size={10} color={item.online ? 'var(--text-success)' : 'var(--text-muted)'} />
+                          )}
+                        </td>
+                        <td style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{item.name}</td>
+                        <td className="ops-mono" style={{ fontSize: 10, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                          {item.address}
+                        </td>
+                        <td className="ops-mono" style={{ fontSize: 10, whiteSpace: 'nowrap' }}>{item.protocol}</td>
+                        <td style={{ fontSize: 10, whiteSpace: 'nowrap', color: isCalling ? 'var(--text-accent)' : isOnlineInRoom ? 'var(--text-success)' : item.online ? 'var(--text-success)' : 'var(--text-dim)' }}>
+                          {isCalling ? 'Đang gọi' : isOnlineInRoom ? 'Trong phòng' : item.online === true ? 'Online' : item.online === false ? 'Offline' : 'Sẵn sàng'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {dirBottomPad > 0 && (
+                    <tr aria-hidden="true">
+                      <td colSpan={5} style={{ height: dirBottomPad, padding: 0, border: 0 }} />
+                    </tr>
+                  )}
+                  </>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
+      <ContextMenu open={menuState.open} x={menuState.x} y={menuState.y} items={menuState.items} onClose={closeMenu} />
 
-      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
-        {folders.map((folder) => {
-          const isCollapsed = !!collapsedFolders[folder.id];
-          const dialableItems = folder.items.filter(
-            (it) =>
-              !partMap.get(it.address)?.online &&
-              !(callingIds && (callingIds.has(it.address) || (it.number ? callingIds.has(it.number) : false)))
-          );
-          const canDragFolder = !!conf?.active && !touchMode && dialableItems.length > 0;
-          return (
-            <div key={folder.id} className="rmx-tree-group">
-              <div
-                role="button"
-                tabIndex={0}
-                className="rmx-tree-header"
-                draggable={canDragFolder}
-                style={{ cursor: canDragFolder ? 'grab' : 'pointer' }}
-                title={
-                  canDragFolder
-                    ? `Nhấp để mở/thu gọn · Kéo thả "${folder.name}" vào phòng để mời ${dialableItems.length} điểm cầu`
-                    : folder.name
-                }
-                onClick={() => setCollapsedFolders((m) => ({ ...m, [folder.id]: !m[folder.id] }))}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    setCollapsedFolders((m) => ({ ...m, [folder.id]: !m[folder.id] }));
-                  }
-                }}
-                onDragStart={(e) => {
-                  if (!canDragFolder) {
-                    e.preventDefault();
-                    return;
-                  }
-                  setDrag(e, {
-                    kind: 'folder',
-                    label: folder.name,
-                    items: dialableItems.map((it) => ({
-                      kind: it.kind,
-                      number: it.number,
-                      address: it.address,
-                      protocol: it.protocol,
-                      label: it.name,
-                    })),
-                  });
-                }}
-              >
-                {canDragFolder && <GripVertical size={11} color="var(--text-dim)" style={{ flexShrink: 0 }} />}
-                {isCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
-                {isCollapsed ? <Folder size={12} color="var(--text-muted)" /> : <FolderOpen size={12} color="var(--text-accent)" />}
-                <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{folder.name}</span>
-                <span style={{ fontSize: 10, color: 'var(--text-dim)' }}>{folder.items.length}</span>
-              </div>
+      {groupPrompt && (
+        <PromptDialog
+          title={groupPrompt.title}
+          label="Tên nhóm"
+          initialValue={groupPrompt.initial || ''}
+          placeholder="Nhập tên nhóm danh bạ..."
+          submitLabel={groupPrompt.mode === 'rename' ? 'Lưu tên' : 'Tạo nhóm'}
+          onCancel={() => setGroupPrompt(null)}
+          onSubmit={async (name) => {
+            const cur = groupPrompt;
+            if (cur.scope === 'conf') {
+              if (cur.mode === 'rename' && cur.id) await opsApi.updateGroup(cur.id, { name });
+              else await opsApi.createGroup(name, cur.parentId ?? null);
+            } else {
+              const payload =
+                cur.mode === 'rename'
+                  ? { id: cur.id, name, parentId: cur.parentId ?? null }
+                  : { name, parentId: cur.parentId ?? null };
+              await opsApi.saveAddressGroup(payload);
+            }
+            await reloadDirectory();
+            setGroupPrompt(null);
+          }}
+        />
+      )}
 
-              {!isCollapsed && (
-                <div className="rmx-tree-branch">
-                  {folder.items.length === 0 ? (
-                    <div style={{ padding: '8px 12px', fontSize: 11, color: 'var(--text-dim)' }}>Trống</div>
-                  ) : (
-                    folder.items.map((item) => {
-                      const inRoom = partMap.get(item.address);
-                      const isOnlineInRoom = !!inRoom?.online;
-                      const isCalling = !!callingIds && (callingIds.has(item.address) || (item.number ? callingIds.has(item.number) : false));
-                      const isDroppedInRoom = !!inRoom && !inRoom.online;
-
-                      const isPicked =
-                        touchMode &&
-                        ((item.kind === 'account' && touchPick?.kind === 'account' && touchPick.number === item.number) ||
-                          (item.kind === 'address' && touchPick?.kind === 'address' && touchPick.address === item.address));
-
-                      const canDrag = !!conf?.active && !touchMode && !isOnlineInRoom && !isCalling;
-
-                      return (
-                        <div
-                          key={item.key}
-                          className="rmx-entry-row"
-                          draggable={canDrag}
-                          onDragStart={(e) => {
-                            if (!canDrag) {
-                              e.preventDefault();
-                              return;
-                            }
-                            if (item.kind === 'account' && item.number) {
-                              setDrag(e, { kind: 'account', number: item.number, label: item.name });
-                            } else {
-                              setDrag(e, { kind: 'address', address: item.address, protocol: item.protocol, label: item.name });
-                            }
-                          }}
-                          onClick={() => {
-                            if (!touchMode || !conf?.active) return;
-                            if (isPicked) {
-                              onTouchPick?.(null);
-                            } else if (item.kind === 'account' && item.number) {
-                              onTouchPick?.({ kind: 'account', number: item.number, label: item.name });
-                            } else {
-                              onTouchPick?.({ kind: 'address', address: item.address, protocol: item.protocol, label: item.name });
-                            }
-                          }}
-                          style={{
-                            cursor: touchMode ? (conf?.active ? 'pointer' : 'default') : canDrag ? 'grab' : 'default',
-                            backgroundColor: isPicked ? 'var(--surface-tab-active)' : undefined,
-                            outline: isPicked ? '1px solid var(--accent-primary)' : undefined,
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, flex: 1 }}>
-                            {canDrag && <GripVertical size={11} color="var(--text-dim)" />}
-                            <div style={{ minWidth: 0, flex: 1 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                                {item.online !== null && <StatusDot state={item.online ? 'online' : 'disconnected'} size={6} />}
-                                <span style={{ fontSize: 11.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                  {item.name}
-                                </span>
-                                <span className="ops-mono" style={{ fontSize: 9.5, color: 'var(--text-dim)' }}>{item.protocol}</span>
-                              </div>
-                              <div className="ops-mono" style={{ fontSize: 10, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                {item.address}
-                              </div>
-                            </div>
-                          </div>
-
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
-                            {isOnlineInRoom ? (
-                              <span className="ops-badge ops-badge--emerald">Trong phòng</span>
-                            ) : isCalling ? (
-                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
-                                <button
-                                  type="button"
-                                  className="ops-btn ops-btn--xs ops-btn--sky-soft"
-                                  disabled
-                                  style={{ opacity: 1, cursor: 'default' }}
-                                >
-                                  <Loader2 size={10} className="ops-spin" /> Đang gọi
-                                </button>
-                                {onCancelCalling && (
-                                  <button
-                                    type="button"
-                                    className="ops-btn ops-btn--xs ops-btn--red-soft"
-                                    title="Hủy cuộc gọi đang thực hiện"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      onCancelCalling(item.number || item.address);
-                                    }}
-                                  >
-                                    <X size={10} /> Hủy
-                                  </button>
-                                )}
-                              </span>
-                            ) : isDroppedInRoom ? (
-                              <button
-                                type="button"
-                                className="ops-btn ops-btn--xs ops-btn--amber-soft"
-                                disabled={!conf?.active}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  if (item.kind === 'account' && item.number) onInviteNumber?.(item.number);
-                                  else onDialAddress?.(item.address, item.protocol);
-                                }}
-                              >
-                                <RefreshCw size={10} /> Gọi lại
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                className="ops-btn ops-btn--xs"
-                                disabled={!conf?.active}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  if (item.kind === 'account' && item.number) onInviteNumber?.(item.number);
-                                  else onDialAddress?.(item.address, item.protocol);
-                                }}
-                              >
-                                <Phone size={10} /> Gọi
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              )}
+      {entryModal && (
+        <RmxModal
+          title={
+            <>
+              <Plus size={13} color="var(--text-accent)" />
+              {entryModal.id ? 'Sửa điểm cầu danh bạ' : 'Thêm điểm cầu danh bạ'}
+            </>
+          }
+          ariaLabel={entryModal.id ? 'Sửa điểm cầu' : 'Thêm điểm cầu mới'}
+          width={400}
+          closeOnBackdrop
+          onClose={() => setEntryModal(null)}
+          rawContent
+        >
+          <form
+            style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}
+            onSubmit={async (e: FormEvent) => {
+              e.preventDefault();
+              if (savingEntry || !entryModal.name.trim() || !entryModal.address.trim()) return;
+              const payload = { ...entryModal, name: entryModal.name.trim(), address: entryModal.address.trim() };
+              setSavingEntry(true);
+              try {
+                await opsApi.saveAddressEntry(payload);
+                await reloadDirectory();
+                setEntryModal(null);
+              } finally {
+                setSavingEntry(false);
+              }
+            }}
+          >
+            <div className="rmx-modal-body" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 600 }}>
+                Tên điểm cầu
+                <input
+                  className="ops-input"
+                  value={entryModal.name}
+                  onChange={(e) => setEntryModal({ ...entryModal, name: e.target.value })}
+                  placeholder="VD: Phòng họp Hà Nội"
+                  autoFocus
+                  required
+                />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 600 }}>
+                Địa chỉ (IP / SIP URI / Số)
+                <input
+                  className="ops-input"
+                  value={entryModal.address}
+                  onChange={(e) => setEntryModal({ ...entryModal, address: e.target.value })}
+                  placeholder="VD: 192.168.100.10 hoặc 1001@vinteo.local"
+                  required
+                />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 600 }}>
+                Giao thức
+                <select
+                  className="ops-select"
+                  value={entryModal.protocol}
+                  onChange={(e) => setEntryModal({ ...entryModal, protocol: e.target.value as 'SIP' | 'H323' })}
+                >
+                  <option value="SIP">SIP</option>
+                  <option value="H323">H.323</option>
+                </select>
+              </label>
             </div>
-          );
-        })}
-      </div>
+            <div className="rmx-modal-footer" style={{ justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="ops-btn ops-btn--sm" disabled={savingEntry} onClick={() => setEntryModal(null)}>Hủy</button>
+              <button type="submit" className="ops-btn ops-btn--sm ops-btn--primary" disabled={savingEntry || !entryModal.name.trim() || !entryModal.address.trim()}>
+                {savingEntry ? 'Đang lưu...' : entryModal.id ? 'Lưu thay đổi' : 'Thêm điểm cầu'}
+              </button>
+            </div>
+          </form>
+        </RmxModal>
+      )}
+
+      {confirmDel && (
+        <ConfirmDialog
+          title={confirmDel.kind === 'entry' ? 'Xóa điểm cầu' : 'Xóa nhóm danh bạ'}
+          message={`Bạn có chắc muốn xóa "${confirmDel.name}" khỏi danh bạ?`}
+          confirmLabel="Xóa"
+          danger
+          onCancel={() => setConfirmDel(null)}
+          onConfirm={async () => {
+            const target = confirmDel;
+            setConfirmDel(null);
+            if (target.kind === 'ab-group') await opsApi.deleteAddressGroup(target.id);
+            else if (target.kind === 'conf-group') await opsApi.deleteGroup(target.id);
+            else await opsApi.deleteAddressEntry(target.id);
+            await reloadDirectory();
+          }}
+        />
+      )}
     </div>
   );
 };
