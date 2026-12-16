@@ -10,7 +10,7 @@ export interface LoginScreenProps {
 }
 
 export const LoginScreen: FC<LoginScreenProps> = ({ branding, onLogin }) => {
-  const [username, setUsername] = useState('operator');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -39,7 +39,7 @@ export const LoginScreen: FC<LoginScreenProps> = ({ branding, onLogin }) => {
       <form onSubmit={(e) => void handleSubmit(e)} className="ops-panel" style={styles.card}>
         <div style={styles.brandBlock}>
           {branding?.logoUrl ? (
-            <img src={branding.logoUrl} alt={appName} style={styles.logoImg} />
+            <img src={branding.logoUrl} alt={appName} referrerPolicy="no-referrer" style={styles.logoImg} />
           ) : (
             <div style={styles.emblem}>
               <Radio size={18} color="var(--text-accent)" />
@@ -51,15 +51,16 @@ export const LoginScreen: FC<LoginScreenProps> = ({ branding, onLogin }) => {
 
         <div style={styles.fieldsStack}>
           <div style={styles.field}>
-            <label style={styles.label}>Tên đăng nhập</label>
+            <label htmlFor="login-username" style={styles.label}>Tên đăng nhập</label>
             <div className="ops-input-group" style={styles.inputWrap}>
               <User size={14} color="var(--text-dim)" />
               <input
+                id="login-username"
                 className="ops-bare-input"
                 style={styles.bareInput}
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="operator"
+                placeholder="Nhập tên đăng nhập (VD: admin)"
                 autoComplete="username"
                 autoFocus
               />
@@ -67,10 +68,11 @@ export const LoginScreen: FC<LoginScreenProps> = ({ branding, onLogin }) => {
           </div>
 
           <div style={styles.field}>
-            <label style={styles.label}>Mật khẩu</label>
+            <label htmlFor="login-password" style={styles.label}>Mật khẩu</label>
             <div className="ops-input-group" style={styles.inputWrap}>
               <Lock size={14} color="var(--text-dim)" />
               <input
+                id="login-password"
                 className="ops-bare-input"
                 style={styles.bareInput}
                 type={showPassword ? 'text' : 'password'}
@@ -83,7 +85,7 @@ export const LoginScreen: FC<LoginScreenProps> = ({ branding, onLogin }) => {
                 type="button"
                 style={styles.eyeBtn}
                 onClick={() => setShowPassword((v) => !v)}
-                tabIndex={-1}
+                aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
                 title={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
               >
                 {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}

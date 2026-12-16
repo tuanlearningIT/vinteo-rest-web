@@ -93,19 +93,6 @@ export default defineConfig([
       'web/src/types/**/*.{ts,tsx}',
       'web/src/styles/**/*.{ts,tsx}',
     ],
-    // Legacy 1-line re-export shims kept temporarily for backward compatibility after FSD migration
-    ignores: [
-      'web/src/components/AdminModalShell.tsx',
-      'web/src/components/AppHeader.tsx',
-      'web/src/components/ChangePasswordModal.tsx',
-      'web/src/components/ClusterSidebar.tsx',
-      'web/src/components/ClusterStatusFooter.tsx',
-      'web/src/components/LoginScreen.tsx',
-      'web/src/components/ParticipantGroupPanel.tsx',
-      'web/src/components/RightStudioRail.tsx',
-      'web/src/components/RoomWorkspace.tsx',
-      'web/src/components/SlotStageView.tsx',
-    ],
     rules: {
       'no-restricted-imports': [
         'error',

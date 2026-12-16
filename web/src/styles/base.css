@@ -96,6 +96,8 @@ textarea::placeholder {
 
 .cockpit-body {
   display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
   min-height: 0;
   min-width: 0;
   overflow: hidden;
@@ -210,60 +212,6 @@ textarea::placeholder {
   background: var(--surface-sub);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-}
-
-@media (max-width: 1024px) {
-
-  html,
-  body,
-  #root {
-    height: auto;
-    min-height: calc(100vh / var(--ui-zoom, 1));
-    overflow: visible;
-  }
-
-  .cockpit-resizer {
-    display: none;
-  }
-
-  .ops-cockpit-shell {
-    height: auto;
-    min-height: calc(100vh / var(--ui-zoom, 1));
-    overflow: visible;
-    grid-template-rows: auto minmax(0, 1fr) auto;
-  }
-
-  .cockpit-body {
-    flex-direction: column;
-    overflow: visible;
-  }
-
-  .cockpit-left,
-  .cockpit-left--collapsed {
-    width: 100%;
-    border-right: none;
-    border-bottom: 1px solid var(--border-subtle);
-    max-height: 220px;
-  }
-
-  .cockpit-room-grid {
-    grid-template-columns: 1fr;
-    overflow: visible;
-  }
-
-  .cockpit-center,
-  .cockpit-right {
-    overflow: visible;
-  }
-
-  .cockpit-right {
-    border-left: none;
-    border-top: 1px solid var(--border-subtle);
-  }
-
-  .ops-stage-canvas--expanded {
-    min-height: 280px;
-  }
 }
 
 @keyframes speakingPulse {

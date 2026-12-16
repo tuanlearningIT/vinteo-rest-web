@@ -220,8 +220,9 @@ const styles: Record<string, CSSProperties> = {
     position: 'relative',
     zIndex: Z_INDEX.footer,
     userSelect: 'none',
+    whiteSpace: 'nowrap',
   },
-  zone: { display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 },
+  zone: { display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, overflow: 'hidden' },
   connBadge: { display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' },
   ticker: { color: 'var(--text-muted)', fontSize: 10.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 360 },
   portBtn: {

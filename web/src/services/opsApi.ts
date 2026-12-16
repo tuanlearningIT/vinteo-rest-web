@@ -40,9 +40,11 @@ interface ReqOptions {
 }
 
 async function req<T = unknown>(method: string, path: string, body?: unknown, opts?: ReqOptions): Promise<T> {
+  const headers: Record<string, string> = { 'X-Requested-With': 'XMLHttpRequest' };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
   const r = await fetch(path, {
     method,
-    headers: body !== undefined ? { 'Content-Type': 'application/json' } : {},
+    headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
     credentials: 'same-origin',
   });

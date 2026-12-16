@@ -46,8 +46,13 @@ export interface StoredUser {
   lastLoginAt: number | null;
 }
 
+export interface StoredOAuthApiKeyEntry extends OAuthApiKeyEntry {
+  secretHash?: string;
+}
+
 export interface AuthedRequest extends IncomingMessage {
   authUser?: AuthUser | null;
+  authMethod?: 'cookie' | 'basic' | 'apikey' | 'bypass' | null;
   user?: string | null;
   role?: UserRole | null;
   body?: any;

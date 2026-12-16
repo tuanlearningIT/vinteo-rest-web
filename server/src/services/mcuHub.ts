@@ -1,6 +1,6 @@
 // Keeps a live picture of every MCU and pushes changes to the browsers over SSE.
 import { VinteoAdapter } from '../mcu/vinteo/VinteoAdapter.ts';
-import { panelCount } from '../shared/mosaics.ts';
+import { panelCount } from '../../../shared/mosaics.ts';
 import type { McuConfig } from '../types/server.ts';
 
 const strip = <T extends Record<string, any>>(item: T): Omit<T, 'raw'> => {
@@ -122,15 +122,19 @@ export class McuHub {
   }
 
   listMcus() {
-    return [...this.mcus.values()].map((m) => ({
-      id: m.cfg.id,
-      name: m.cfg.name || m.cfg.id,
-      vendor: 'Vinteo',
-      host: new URL(m.cfg.baseUrl).host,
-      status: m.status,
-      capabilities: m.adapter.capabilities,
-      monitor: { displayName: m.cfg.monitor?.displayName || 'Giám sát' },
-    }));
+    return [...this.mcus.values()].map((m) => {
+      const parsed = new URL(m.cfg.baseUrl);
+      return {
+        id: m.cfg.id,
+        name: m.cfg.name || m.cfg.id,
+        vendor: 'Vinteo',
+        host: parsed.host,
+        baseUrl: parsed.origin,
+        status: m.status,
+        capabilities: m.adapter.capabilities,
+        monitor: { displayName: m.cfg.monitor?.displayName || 'Giám sát' },
+      };
+    });
   }
 
   snapshotConferences(mcuId: string) { return this.get(mcuId).conferences; }
@@ -241,6 +245,10 @@ export class McuHub {
         }
         if (row.lecturerMode !== data.conference.lecturerMode) {
           row.lecturerMode = data.conference.lecturerMode;
+          rowChanged = true;
+        }
+        if (row.locked !== data.conference.locked) {
+          row.locked = data.conference.locked;
           rowChanged = true;
         }
         if (rowChanged) {

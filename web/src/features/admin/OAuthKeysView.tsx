@@ -1,6 +1,7 @@
 import { useState, type FC, type FormEvent } from 'react';
 import { Copy, KeyRound, Plus, Trash2 } from 'lucide-react';
 import { useDeleteOAuthKeyMutation, useOAuthKeysQuery, useSaveOAuthKeyMutation } from '@/queries';
+import { getErrorMessage } from '@/utils/formatters';
 
 export const OAuthKeysView: FC<{ say: (m: string, lvl?: 'info' | 'warn' | 'error') => void }> = ({ say }) => {
   const { data: keys = [] } = useOAuthKeysQuery();
@@ -13,10 +14,23 @@ export const OAuthKeysView: FC<{ say: (m: string, lvl?: 'info' | 'warn' | 'error
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    const res = await saveMut.mutateAsync({ name: name.trim(), type });
-    setName('');
-    if (res.secretOnce) setCreatedSecret(res.secretOnce);
-    say('Đã tạo khóa truy cập mới');
+    try {
+      const res = await saveMut.mutateAsync({ name: name.trim(), type });
+      setName('');
+      if (res.secretOnce) setCreatedSecret(res.secretOnce);
+      say('Đã tạo khóa truy cập mới');
+    } catch (err) {
+      say(getErrorMessage(err, 'Không tạo được khóa truy cập'), 'error');
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    try {
+      await delMut.mutateAsync(id);
+      say('Đã thu hồi khóa truy cập');
+    } catch (err) {
+      say(getErrorMessage(err, 'Không thu hồi được khóa'), 'error');
+    }
   };
 
   return (
@@ -41,7 +55,8 @@ export const OAuthKeysView: FC<{ say: (m: string, lvl?: 'info' | 'warn' | 'error
       {createdSecret && (
         <div className="ops-subpanel" style={{ padding: 10, borderColor: 'var(--status-warning)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <div style={{ fontSize: 11.5 }}>
-            <b>Secret / Token (chỉ hiển thị 1 lần):</b> <code className="ops-mono">{createdSecret}</code>
+            <b>Secret / Token (chỉ hiển thị 1 lần — gửi qua header <code className="ops-mono">X-API-Key</code>):</b>{' '}
+            <code className="ops-mono">{createdSecret}</code>
           </div>
           <button
             type="button"
@@ -86,7 +101,7 @@ export const OAuthKeysView: FC<{ say: (m: string, lvl?: 'info' | 'warn' | 'error
                   <td className="ops-mono" style={{ fontSize: 10.5 }}>{k.scopes.join(', ')}</td>
                   <td className="ops-mono" style={{ fontSize: 11 }}>{new Date(k.createdAt).toLocaleDateString('vi-VN')}</td>
                   <td style={{ textAlign: 'right' }}>
-                    <button type="button" className="ops-btn ops-btn--xs ops-btn--red-soft" onClick={() => void delMut.mutateAsync(k.id)}>
+                    <button type="button" aria-label={`Thu hồi khóa ${k.name}`} className="ops-btn ops-btn--xs ops-btn--red-soft" onClick={() => void handleDelete(k.id)}>
                       <Trash2 size={11} />
                     </button>
                   </td>

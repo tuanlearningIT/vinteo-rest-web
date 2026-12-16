@@ -1075,7 +1075,7 @@ const styles: Record<string, CSSProperties> = {
     padding: '0 8px',
     display: 'flex',
     alignItems: 'center',
-    justifyContent: 'flex-end',
+    justifyContent: 'safe flex-end',
     gap: 6,
     flexWrap: 'nowrap',
     flexShrink: 0,

@@ -49,7 +49,6 @@ export function createStatic(root: string) {
       'Content-Length': st.size,
       'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
       'X-Content-Type-Options': 'nosniff',
-      'X-Frame-Options': 'SAMEORIGIN',
     });
     if (req.method === 'HEAD') { res.end(); return true; }
     const stream = createReadStream(file);

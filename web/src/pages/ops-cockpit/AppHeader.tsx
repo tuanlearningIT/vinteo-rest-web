@@ -9,6 +9,7 @@ import {
   Code2,
   FileClock,
   FileText,
+  Film,
   HelpCircle,
   History,
   Key,
@@ -64,6 +65,7 @@ export interface AppHeaderProps {
   onOpenChangePassword?: () => void;
   onLogout?: () => void;
   activeMcuHost?: string;
+  activeMcuBaseUrl?: string;
   alerts?: AlertItem[];
   unreadAlerts?: number;
   onMarkAlertsRead?: () => void;
@@ -80,6 +82,7 @@ export const AppHeader: FC<AppHeaderProps> = ({
   onOpenChangePassword,
   onLogout,
   activeMcuHost,
+  activeMcuBaseUrl,
   alerts = [],
   unreadAlerts = 0,
   onMarkAlertsRead,
@@ -132,7 +135,7 @@ export const AppHeader: FC<AppHeaderProps> = ({
       <div style={styles.zone}>
         <div style={styles.brand}>
           {branding?.logoUrl ? (
-            <img src={branding.logoUrl} alt="" style={styles.brandLogo} />
+            <img src={branding.logoUrl} alt="" referrerPolicy="no-referrer" style={styles.brandLogo} />
           ) : (
             <div style={styles.brandEmblem}>
               <Radio size={13} color="var(--rmx-brandbar-emblem-fg)" />
@@ -147,6 +150,8 @@ export const AppHeader: FC<AppHeaderProps> = ({
         <div style={styles.menuWrap}>
           <button
             type="button"
+            aria-haspopup="menu"
+            aria-expanded={openMenu === 'view'}
             className={`rmx-menu-trigger${openMenu === 'view' ? ' rmx-menu-trigger--open' : ''}`}
             onClick={() => setOpenMenu((m) => (m === 'view' ? null : 'view'))}
           >
@@ -186,6 +191,8 @@ export const AppHeader: FC<AppHeaderProps> = ({
         <div style={styles.menuWrap}>
           <button
             type="button"
+            aria-haspopup="menu"
+            aria-expanded={openMenu === 'admin'}
             className={`rmx-menu-trigger${openMenu === 'admin' ? ' rmx-menu-trigger--open' : ''}`}
             onClick={() => setOpenMenu((m) => (m === 'admin' ? null : 'admin'))}
           >
@@ -214,6 +221,11 @@ export const AppHeader: FC<AppHeaderProps> = ({
                 </button>
               )}
               <div style={styles.dropDivider} />
+              {hasPerm('recordings.view') && (
+                <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('recordings')}>
+                  <Film size={13} color="var(--text-accent)" /> Bản ghi cuộc họp (Recordings)
+                </button>
+              )}
               {hasPerm('audit.view') && (
                 <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('audit')}>
                   <FileClock size={13} color="var(--text-muted)" /> Nhật ký kiểm toán (Audit)
@@ -263,15 +275,15 @@ export const AppHeader: FC<AppHeaderProps> = ({
                   </button>
                 </>
               )}
-              {hasPerm('console') && activeMcuHost && (
+              {hasPerm('console') && (activeMcuBaseUrl || activeMcuHost) && (
                 <>
                   <div style={styles.dropDivider} />
                   <a
                     className="ops-menu-item"
                     style={{ ...styles.dropItem, textDecoration: 'none', color: 'var(--text-accent)' }}
-                    href={`https://${activeMcuHost}`}
+                    href={activeMcuBaseUrl || `https://${activeMcuHost}`}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     onClick={() => setOpenMenu(null)}
                   >
                     <Server size={13} /> Mở trang quản trị Vinteo ↗
@@ -286,6 +298,8 @@ export const AppHeader: FC<AppHeaderProps> = ({
         <div style={styles.menuWrap}>
           <button
             type="button"
+            aria-haspopup="menu"
+            aria-expanded={openMenu === 'help'}
             className={`rmx-menu-trigger${openMenu === 'help' ? ' rmx-menu-trigger--open' : ''}`}
             onClick={() => setOpenMenu((m) => (m === 'help' ? null : 'help'))}
           >
@@ -312,6 +326,8 @@ export const AppHeader: FC<AppHeaderProps> = ({
         <div style={styles.menuWrap}>
           <button
             type="button"
+            aria-label="Cảnh báo hệ thống"
+            aria-expanded={openMenu === 'alerts'}
             style={{ ...styles.iconTrigger, position: 'relative' }}
             onClick={() => {
               const next = openMenu === 'alerts' ? null : 'alerts';
@@ -350,7 +366,7 @@ export const AppHeader: FC<AppHeaderProps> = ({
                       <Trash2 size={11} /> Xóa hết
                     </button>
                   )}
-                  <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" onClick={() => setOpenMenu(null)}>
+                  <button type="button" aria-label="Đóng bảng cảnh báo" className="ops-btn ops-btn--xs ops-btn--ghost" onClick={() => setOpenMenu(null)}>
                     <X size={12} />
                   </button>
                 </div>
@@ -396,6 +412,7 @@ export const AppHeader: FC<AppHeaderProps> = ({
         {hasPerm('console') && (
           <button
             type="button"
+            aria-label="Lịch họp tự động"
             style={styles.iconTrigger}
             onClick={() => openAdmin('schedule')}
             title="Lịch họp tự động"
@@ -408,6 +425,7 @@ export const AppHeader: FC<AppHeaderProps> = ({
 
         <button
           type="button"
+          aria-label={theme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
           style={styles.iconTrigger}
           onClick={onToggleTheme}
           title={theme === 'dark' ? 'Chuyển sang Light Precision' : 'Chuyển sang Dark Studio'}
@@ -418,6 +436,8 @@ export const AppHeader: FC<AppHeaderProps> = ({
         <div style={styles.menuWrap}>
           <button
             type="button"
+            aria-haspopup="menu"
+            aria-expanded={openMenu === 'user'}
             style={styles.userTrigger}
             onClick={() => setOpenMenu((m) => (m === 'user' ? null : 'user'))}
           >
@@ -493,8 +513,8 @@ const styles: Record<string, CSSProperties> = {
     cursor: 'pointer',
     flexShrink: 0,
   },
-  brand: { display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 },
-  brandLogo: { width: 22, height: 22, objectFit: 'contain' },
+  brand: { display: 'flex', alignItems: 'center', gap: 7, minWidth: 0, overflow: 'hidden' },
+  brandLogo: { width: 22, height: 22, objectFit: 'contain', flexShrink: 0 },
   brandEmblem: {
     width: 22,
     height: 22,
@@ -505,9 +525,17 @@ const styles: Record<string, CSSProperties> = {
     justifyContent: 'center',
     flexShrink: 0,
   },
-  brandTitle: { fontSize: 12, fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--rmx-brandbar-fg)', whiteSpace: 'nowrap' },
+  brandTitle: {
+    fontSize: 12,
+    fontWeight: 800,
+    letterSpacing: '-0.02em',
+    color: 'var(--rmx-brandbar-fg)',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
   divider: { width: 1, height: 16, backgroundColor: 'var(--rmx-brandbar-divider)', flexShrink: 0, margin: '0 2px' },
-  menuWrap: { position: 'relative' },
+  menuWrap: { position: 'relative', flexShrink: 0 },
   dropdown: {
     position: 'absolute',
     top: 'calc(100% + 4px)',

@@ -11,6 +11,7 @@ export interface ApiDeps {
   userOf: (req: AuthedRequest) => string | null;
   jsonStore: any;
   userStore: any;
+  hashPassword: (plain: string) => Promise<string>;
   verifyPassword: (plain: string, stored: string) => boolean | Promise<boolean>;
   authService: AuthService;
   auditService: AuditService;

@@ -100,7 +100,6 @@ export function sendJson(res: ServerResponse, status: number, obj?: unknown): vo
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
-    'X-Frame-Options': 'SAMEORIGIN',
   });
   res.end(body);
 }

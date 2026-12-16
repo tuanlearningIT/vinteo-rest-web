@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState, type CSSProperties, type FC } from 'react';
-import { Maximize2, MonitorPlay, Play, RefreshCw, Square, Volume2, VolumeX } from 'lucide-react';
+import { Maximize2, MonitorPlay, Play, RefreshCw, Square } from 'lucide-react';
 import { opsApi } from '@/services';
 import type { ConferenceSummary } from '@/types/vinteo';
 
@@ -20,7 +20,6 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
     conf: null,
   });
   const [monKey, setMonKey] = useState(0);
-  const [muted, setMuted] = useState(true);
   const videoBoxRef = useRef<HTMLDivElement | null>(null);
   const reqSeqRef = useRef(0);
   const activeMonRef = useRef<{ mcu: string; conf: string } | null>(null);
@@ -153,15 +152,6 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
                 type="button"
                 className="ops-btn ops-btn--xs"
                 style={{ padding: '0 5px' }}
-                onClick={() => setMuted((m) => !m)}
-                title={muted ? 'Bật tiếng giám sát' : 'Tắt tiếng giám sát'}
-              >
-                {muted ? <VolumeX size={10} /> : <Volume2 size={10} />}
-              </button>
-              <button
-                type="button"
-                className="ops-btn ops-btn--xs"
-                style={{ padding: '0 5px' }}
                 disabled={!isLive}
                 onClick={() => {
                   if (videoBoxRef.current?.requestFullscreen) {
@@ -169,6 +159,7 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
                   }
                 }}
                 title="Toàn màn hình"
+                aria-label="Toàn màn hình"
               >
                 <Maximize2 size={10} />
               </button>

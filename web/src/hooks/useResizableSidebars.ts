@@ -62,15 +62,41 @@ export function useResizableSidebars() {
     const customLeft = leftCustomRef.current;
     const customRight = rightCustomRef.current;
 
+    const leftInDom = isSidebarVisible('.cockpit-left');
+    const rightInDom = isSidebarVisible('.cockpit-right');
+    const assumeBoth = !leftInDom && !rightInDom;
+    const leftVisible = assumeBoth || leftInDom;
+    const rightVisible = assumeBoth || rightInDom;
+    const resizersW = (leftVisible ? SINGLE_RESIZER_W : 0) + (rightVisible ? SINGLE_RESIZER_W : 0);
+
+    // When the user hasn't dragged custom widths yet, keep exact desktop defaults on wide
+    // screens and proportionally scale rails on narrower viewports so all 3 panes stay side-by-side.
     if (customLeft === null && customRight === null) {
-      rootStyle.removeProperty('--left-rail-w');
-      rootStyle.removeProperty('--right-rail-w');
+      const defaultTotal = (leftVisible ? DEFAULT_LEFT_RAIL_W : 0) + (rightVisible ? DEFAULT_RIGHT_RAIL_W : 0);
+      const comfortableSidebarsBudget = Math.min(
+        Math.floor((vw - resizersW) * 0.56),
+        vw - MIN_CENTER_W - resizersW
+      );
+      if (defaultTotal > 0 && defaultTotal > comfortableSidebarsBudget) {
+        const scale = Math.max(0, comfortableSidebarsBudget / defaultTotal);
+        if (leftVisible) {
+          const fittedLeft = clamp(DEFAULT_LEFT_RAIL_W * scale, MIN_LEFT_W, DEFAULT_LEFT_RAIL_W);
+          rootStyle.setProperty('--left-rail-w', `${fittedLeft}px`);
+        } else {
+          rootStyle.removeProperty('--left-rail-w');
+        }
+        if (rightVisible) {
+          const fittedRight = clamp(DEFAULT_RIGHT_RAIL_W * scale, MIN_RIGHT_W, DEFAULT_RIGHT_RAIL_W);
+          rootStyle.setProperty('--right-rail-w', `${fittedRight}px`);
+        } else {
+          rootStyle.removeProperty('--right-rail-w');
+        }
+      } else {
+        rootStyle.removeProperty('--left-rail-w');
+        rootStyle.removeProperty('--right-rail-w');
+      }
       return;
     }
-
-    const leftVisible = isSidebarVisible('.cockpit-left');
-    const rightVisible = isSidebarVisible('.cockpit-right');
-    const resizersW = (leftVisible ? SINGLE_RESIZER_W : 0) + (rightVisible ? SINGLE_RESIZER_W : 0);
 
     const effectiveLeft = leftVisible ? (customLeft ?? getComputedCssPx('--left-rail-w', DEFAULT_LEFT_RAIL_W)) : 0;
     const effectiveRight = rightVisible ? (customRight ?? getComputedCssPx('--right-rail-w', DEFAULT_RIGHT_RAIL_W)) : 0;
@@ -118,14 +144,13 @@ export function useResizableSidebars() {
     const onReset = () => {
       leftCustomRef.current = null;
       rightCustomRef.current = null;
-      document.documentElement.style.removeProperty('--left-rail-w');
-      document.documentElement.style.removeProperty('--right-rail-w');
       try {
         window.localStorage.removeItem(STORAGE_KEYS.leftRail);
         window.localStorage.removeItem(STORAGE_KEYS.rightRail);
       } catch {
         // ignore
       }
+      applyCustomWidths();
     };
 
     window.addEventListener('resize', scheduleApply, { passive: true });
@@ -208,13 +233,13 @@ export function useResizableSidebars() {
 
   const resetLeftWidth = useCallback(() => {
     leftCustomRef.current = null;
-    document.documentElement.style.removeProperty('--left-rail-w');
     try {
       window.localStorage.removeItem(STORAGE_KEYS.leftRail);
     } catch {
       // ignore
     }
-  }, []);
+    applyCustomWidths();
+  }, [applyCustomWidths]);
 
   const startResizeRight = useCallback(
     (e: ReactPointerEvent<HTMLElement>) => beginDrag(e, 'right', MIN_RIGHT_W, MAX_RIGHT_W),
@@ -223,13 +248,13 @@ export function useResizableSidebars() {
 
   const resetRightWidth = useCallback(() => {
     rightCustomRef.current = null;
-    document.documentElement.style.removeProperty('--right-rail-w');
     try {
       window.localStorage.removeItem(STORAGE_KEYS.rightRail);
     } catch {
       // ignore
     }
-  }, []);
+    applyCustomWidths();
+  }, [applyCustomWidths]);
 
   return {
     startResizeLeft,

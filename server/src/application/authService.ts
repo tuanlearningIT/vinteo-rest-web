@@ -2,6 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { HttpError } from '../domain/errors.ts';
+import type { JsonStore } from '../infra/jsonStore.ts';
 import { hashPassword, sanitizeUser, verifyPasswordHashAsync, type UserStore } from '../infra/userStore.ts';
 import type { AuthedRequest, AuthUser, Permission } from '../types/server.ts';
 
@@ -36,7 +37,46 @@ function isSecureRequest(req: IncomingMessage): boolean {
   return proto === 'https' || Boolean((req.socket as any)?.encrypted);
 }
 
-export function createAuthService({ userStore, authEnabled = true }: { userStore: UserStore; authEnabled?: boolean }) {
+function getClientIp(req: IncomingMessage): string {
+  const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return xff || req.socket?.remoteAddress || 'local';
+}
+
+function mapScopesToPerms(scopes: string[] = []): Permission[] {
+  const perms = new Set<Permission>();
+  for (const raw of scopes) {
+    const s = String(raw || '').trim().toLowerCase();
+    if (s === 'admin' || s === '*') {
+      perms.add('console');
+      perms.add('recordings.view');
+      perms.add('recordings.edit');
+      perms.add('recordings.delete');
+      perms.add('audit.view');
+      perms.add('admin');
+    } else if (s === 'console:read' || s === 'conference:control' || s === 'console') {
+      perms.add('console');
+    } else if (s === 'audit:read' || s === 'audit.view') {
+      perms.add('audit.view');
+    } else if (s === 'recordings:read' || s === 'recordings.view') {
+      perms.add('recordings.view');
+    } else if (s === 'recordings:write' || s === 'recordings.edit') {
+      perms.add('recordings.view');
+      perms.add('recordings.edit');
+      perms.add('recordings.delete');
+    }
+  }
+  return [...perms];
+}
+
+export function createAuthService({
+  userStore,
+  jsonStore,
+  authEnabled = true,
+}: {
+  userStore: UserStore;
+  jsonStore?: JsonStore;
+  authEnabled?: boolean;
+}) {
   const sessions = new Map<string, { userId: string; createdAt: number; expiresAt: number }>();
   const attempts = new Map<string, { count: number; lockedUntil: number; lastAt: number }>();
 
@@ -54,8 +94,7 @@ export function createAuthService({ userStore, authEnabled = true }: { userStore
   cleanupTimer.unref?.();
 
   function getClientKey(req: IncomingMessage, username: string): string {
-    const ip = req.socket?.remoteAddress || 'local';
-    return `${ip}:${String(username || '').toLowerCase()}`;
+    return `${getClientIp(req)}:${String(username || '').toLowerCase()}`;
   }
 
   function recordFailedAttempt(key: string, now: number): void {
@@ -74,8 +113,10 @@ export function createAuthService({ userStore, authEnabled = true }: { userStore
     attempts.set(key, { count, lockedUntil, lastAt: now });
   }
 
-  async function resolveSession(req: IncomingMessage): Promise<AuthUser | null> {
+  async function resolveSession(req: AuthedRequest): Promise<AuthUser | null> {
+    req.authMethod = null;
     if (!authEnabled) {
+      req.authMethod = 'bypass';
       const admin = userStore.list().find((u) => u.role === 'admin') || {
         id: 'guest',
         username: 'admin',
@@ -99,6 +140,7 @@ export function createAuthService({ userStore, authEnabled = true }: { userStore
         const u = userStore.findById(sess.userId);
         if (u && !u.disabled) {
           sess.expiresAt = Math.min(now + SESSION_TTL_MS, sess.createdAt + SESSION_MAX_AGE_MS);
+          req.authMethod = 'cookie';
           return sanitizeUser(u);
         }
       }
@@ -121,9 +163,33 @@ export function createAuthService({ userStore, authEnabled = true }: { userStore
           : (await verifyPasswordHashAsync(pass || 'x', DUMMY_HASH), false);
         if (valid && u) {
           attempts.delete(key);
+          req.authMethod = 'basic';
           return sanitizeUser(u);
         }
         recordFailedAttempt(key, now);
+      }
+    }
+
+    const rawApiKey = String(req.headers['x-api-key'] || '').trim();
+    if (rawApiKey && jsonStore) {
+      const candidates = jsonStore.listOAuthKeysInternal().filter((k) => k.enabled && k.secretHash);
+      for (const item of candidates) {
+        if (await verifyPasswordHashAsync(rawApiKey, item.secretHash!)) {
+          void jsonStore.touchOAuthKeyUsage(item.id).catch(() => {});
+          req.authMethod = 'apikey';
+          const perms = mapScopesToPerms(item.scopes);
+          return {
+            id: `apikey:${item.id}`,
+            username: `apikey:${item.clientId}`,
+            displayName: item.name,
+            role: perms.includes('admin') ? 'admin' : 'operator',
+            roleLabel: 'API Key',
+            perms,
+            disabled: false,
+            createdAt: item.createdAt || null,
+            lastLoginAt: Date.now(),
+          };
+        }
       }
     }
     return null;
@@ -157,10 +223,11 @@ export function createAuthService({ userStore, authEnabled = true }: { userStore
     }
     const token = randomBytes(32).toString('hex');
     sessions.set(token, { userId: u.id, createdAt: now, expiresAt: now + SESSION_TTL_MS });
-    const secure = isSecureRequest(req) ? '; Secure' : '';
+    const secure = isSecureRequest(req);
+    const cookieFlags = secure ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Lax';
     res.setHeader(
       'Set-Cookie',
-      `${COOKIE_NAME}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${secure}`
+      `${COOKIE_NAME}=${token}; HttpOnly; ${cookieFlags}; Path=/; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`
     );
     return sanitizeUser(u);
   }
@@ -168,8 +235,9 @@ export function createAuthService({ userStore, authEnabled = true }: { userStore
   function logout(req: IncomingMessage, res: ServerResponse): void {
     const cookies = parseCookies(req);
     if (cookies[COOKIE_NAME]) sessions.delete(cookies[COOKIE_NAME]);
-    const secure = isSecureRequest(req) ? '; Secure' : '';
-    res.setHeader('Set-Cookie', `${COOKIE_NAME}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}`);
+    const secure = isSecureRequest(req);
+    const cookieFlags = secure ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Lax';
+    res.setHeader('Set-Cookie', `${COOKIE_NAME}=; HttpOnly; ${cookieFlags}; Path=/; Max-Age=0`);
   }
 
   function revokeUserSessions(userId: string, keepReq?: IncomingMessage): void {

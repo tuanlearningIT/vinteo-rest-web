@@ -16,7 +16,6 @@ import { useResizableSidebars, useRoomTabs, useThemeMode, useTouchMode } from '@
 import { AppHeader, RightStudioRail, RoomWorkspace, type RoomWorkspaceActions } from '@/pages/ops-cockpit';
 import { useSystemStatusQuery } from '@/queries';
 import { opsApi } from '@/services';
-import { connectRealtimeBridge, disconnectRealtimeBridge, setRealtimeWatch } from '@/stores';
 import type { AdminModuleKey } from '@/types/vinteo';
 import { readStorage, writeStorage } from '@/utils/formatters';
 
@@ -89,14 +88,8 @@ export default function App() {
     }
   }, [selectedMcu, activeConfId, confs, ensureDefaultTab]);
 
-  // Sync SSE & WebSocket watch target + fetch active conference detail
+  // Sync SSE watch target + fetch active conference detail
   useEffect(() => {
-    if (user) connectRealtimeBridge();
-    else disconnectRealtimeBridge();
-  }, [user]);
-
-  useEffect(() => {
-    setRealtimeWatch(selectedMcu, activeConfId);
     roomStore.setWatch(selectedMcu, activeConfId);
     if (selectedMcu && activeConfId) {
       void roomStore.refreshDetail(selectedMcu, activeConfId);
@@ -343,6 +336,7 @@ export default function App() {
         onOpenModule={setActiveModule}
         onOpenChangePassword={() => setShowChangePw(true)}
         activeMcuHost={activeMcu?.host}
+        activeMcuBaseUrl={activeMcu?.baseUrl}
         alerts={alerts}
         unreadAlerts={unreadAlerts}
         onMarkAlertsRead={markAlertsRead}

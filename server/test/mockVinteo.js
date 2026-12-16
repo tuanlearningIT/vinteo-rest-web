@@ -36,21 +36,34 @@ const part = (number, extra = {}) => {
 
 export function initialState() {
   const positions = () => Array(150).fill('auto');
+  const nowIso = new Date().toISOString();
+  const hourAgoIso = new Date(Date.now() - 3600_000).toISOString();
   return {
     conferences: {
-      1000: { number: '1000', description: 'Giao ban Tổng công ty', active: true, recording: false, webcast: false, presentation: false, lecturerMode: false,
-        settings: { mosaic: '4', pin: 123456, streamPort: 2000 },
+      1000: { number: '1000', description: 'Giao ban Tổng công ty', active: true, locked: false, recording: false, webcast: false, presentation: false, lecturerMode: false,
+        settings: { mosaic: '4', pin: 123456, streamPort: 2000, locked: false, audioChannels: 2, maxBandwidthTx: 2048, maxBandwidthRx: 2048 },
         participants: [part('102', { isLecturer: true, isModerator: true }), part('101'), part('103', { params: { ...part('103').params, mic: false } }), part('201', { requestWord: true })],
         layout: { mosaic: '4', preset: null, positions: Object.assign(positions(), { 0: '102', 1: '101' }), positionsCanBecomeLecturer: Array(150).fill(1), nowOnScreen: [] } },
-      1001: { number: '1001', description: 'Test_Conf_2 (Temporary)', active: false, recording: false, webcast: false, presentation: false, lecturerMode: false,
-        settings: { mosaic: '105', pin: null }, participants: [],
+      1001: { number: '1001', description: 'Test_Conf_2 (Temporary)', active: false, locked: false, recording: false, webcast: false, presentation: false, lecturerMode: false,
+        settings: { mosaic: '105', pin: null, locked: false, audioChannels: 2, maxBandwidthTx: 2048, maxBandwidthRx: 2048 }, participants: [],
         layout: { mosaic: '105', preset: null, positions: positions(), positionsCanBecomeLecturer: Array(150).fill(1), nowOnScreen: [] } },
     },
+    recordings: [
+      { id: 'rec_1000_01', name: 'Giao ban Tổng công ty - Sáng nay.mp4', conference: '1000', file: 'rec_1000_01.mp4', size: 148 * 1024 * 1024, duration: 1845, date: hourAgoIso, createdAt: hourAgoIso },
+      { id: 'rec_1000_02', name: 'Họp kỹ thuật hạ tầng MCU.mp4', conference: '1000', file: 'rec_1000_02.mp4', size: 86 * 1024 * 1024, duration: 960, date: nowIso, createdAt: nowIso },
+    ],
+    cdr: [
+      { id: 'cdr_1', conference: '1000', number: '102', name: 'Phòng Ban Giám đốc', protocol: 'SIP', startTime: hourAgoIso, endTime: nowIso, duration: 3600, status: 'completed' },
+      { id: 'cdr_2', conference: '1000', number: '101', name: 'Phòng họp Tầng 12', protocol: 'H323', startTime: hourAgoIso, endTime: nowIso, duration: 3540, status: 'completed' },
+      { id: 'cdr_3', conference: '1000', number: '201', name: 'CN Hải Phòng', protocol: 'H323', startTime: hourAgoIso, endTime: nowIso, duration: 2910, status: 'completed' },
+    ],
   };
 }
 
 export async function startMockVinteo({ state = initialState() } = {}) {
   const S = { calls: [], logins: 0, refreshes: 0, validAccess: new Set(), validRefresh: new Set(), expireNextAccess: false, data: state };
+  if (!Array.isArray(S.data.recordings)) S.data.recordings = [];
+  if (!Array.isArray(S.data.cdr)) S.data.cdr = [];
 
   const json = (res, code, obj, headers = {}) => { res.writeHead(code, { 'Content-Type': 'application/json', ...headers }); res.end(JSON.stringify(obj)); };
   const ok = (res, data, code = 200, headers) => json(res, code, { status: 'success', data }, headers);
@@ -60,7 +73,8 @@ export async function startMockVinteo({ state = initialState() } = {}) {
     S.validAccess.add(token); S.validRefresh.add(refreshToken); ok(res, { token, refreshToken }, code);
   };
   const conf = (n) => S.data.conferences[String(n)];
-  const listRow = (c) => ({ number: c.number, description: c.description, active: c.active, internal: false, temporary: false, shutdown: true,
+  const listRow = (c) => ({ number: c.number, description: c.description, active: c.active, locked: !!c.locked, recording: !!c.recording, webcast: !!c.webcast, lecturerMode: !!c.lecturerMode, internal: false, temporary: false, shutdown: true,
+    settings: c.settings,
     participants: { total: c.participants.length, online: c.participants.filter((p) => p.isOnline).length }, schedules: null });
   const confDetail = (c) => { const { participants, layout, ...rest } = c; return rest; };
   const setParams = (c, ids, key, val) => c.participants.forEach((p) => { if (ids.includes(p.id)) p.params[key] = val; });
@@ -71,6 +85,12 @@ export async function startMockVinteo({ state = initialState() } = {}) {
     let body; try { body = text ? JSON.parse(text) : undefined; } catch { return fail(res, 422, 'Invalid json'); }
     const url = new URL(req.url, 'http://x'); const path = url.pathname; const M = req.method; const auth = req.headers.authorization;
     S.calls.push({ method: M, path, body, auth, apiKey: req.headers['x-api-key'] });
+
+    if (M === 'GET' && path === '/client') {
+      const confParam = String(url.searchParams.get('conference') || '').replace(/[<>"'&]/g, '');
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end(`<!doctype html><html lang="vi"><head><meta charset="utf-8"><style>body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#0f172a;color:#e2e8f0;font-family:system-ui,sans-serif;text-align:center;padding:16px;box-sizing:border-box}.card{max-width:340px;padding:18px;border:1px solid #334155;background:#1e293b;border-radius:4px}.badge{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;background:#0369a1;color:#fff;margin-bottom:8px}h3{margin:0 0 6px;font-size:14px}p{margin:0;font-size:12px;color:#94a3b8;line-height:1.5}</style></head><body><div class="card"><div class="badge">CHẾ ĐỘ MÔ PHỎNG</div><h3>Giám sát phòng #${confParam || '—'}</h3><p>Luồng video WebRTC chỉ phát trực tiếp khi kết nối với máy chủ Vinteo MCU thật.</p></div></body></html>`);
+    }
 
     if (M === 'POST' && path === '/api/v1/auth/jwt') {
       if (body?.username === 'admin' && body?.password === 'pw') { S.logins++; return issue(res, 201); }
@@ -97,13 +117,24 @@ export async function startMockVinteo({ state = initialState() } = {}) {
     if (M === 'POST' && path === '/api/v1/conferences') {
       if (!body?.description) return json(res, 422, { status: 'fail', data: { description: 'description is required' } });
       const number = String(body.number || 1000 + Object.keys(S.data.conferences).length);
-      S.data.conferences[number] = { number, description: body.description, active: false, recording: false, webcast: false, presentation: false, lecturerMode: false,
-        settings: { mosaic: body.mosaic || '105', pin: body.pin ?? null }, participants: [], layout: { mosaic: body.mosaic || '105', preset: null, positions: Array(150).fill('auto'), positionsCanBecomeLecturer: Array(150).fill(1), nowOnScreen: [] } };
+      S.data.conferences[number] = { number, description: body.description, active: false, locked: false, recording: false, webcast: false, presentation: false, lecturerMode: false,
+        settings: { mosaic: body.mosaic || '105', pin: body.pin ?? null, locked: false }, participants: [], layout: { mosaic: body.mosaic || '105', preset: null, positions: Array(150).fill('auto'), positionsCanBecomeLecturer: Array(150).fill(1), nowOnScreen: [] } };
       return ok(res, { conference: confDetail(S.data.conferences[number]) }, 201);
     }
     if ((m = path.match(/^\/api\/v1\/conference\/(\w+)$/))) {
       const c = conf(m[1]); if (!c) return fail(res, 404, 'Conference not found');
       if (M === 'GET') return ok(res, { conference: confDetail(c) });
+      if (M === 'PATCH') {
+        if (body?.description != null) c.description = String(body.description);
+        if (body?.locked != null) { c.locked = Boolean(body.locked); c.settings = { ...c.settings, locked: Boolean(body.locked) }; }
+        if (body?.pin !== undefined) c.settings = { ...c.settings, pin: body.pin };
+        if (body?.mosaic != null) { c.settings = { ...c.settings, mosaic: String(body.mosaic) }; c.layout.mosaic = String(body.mosaic); }
+        if (body?.audioChannels != null) { c.audioChannels = Number(body.audioChannels); c.settings = { ...c.settings, audioChannels: Number(body.audioChannels) }; }
+        if (body?.maxBandwidthTx != null) { c.maxBandwidthTx = Number(body.maxBandwidthTx); c.settings = { ...c.settings, maxBandwidthTx: Number(body.maxBandwidthTx) }; }
+        if (body?.maxBandwidthRx != null) { c.maxBandwidthRx = Number(body.maxBandwidthRx); c.settings = { ...c.settings, maxBandwidthRx: Number(body.maxBandwidthRx) }; }
+        if (body?.imageOverlay !== undefined) { c.imageOverlay = body.imageOverlay; c.settings = { ...c.settings, imageOverlay: body.imageOverlay }; }
+        return ok(res, { conference: confDetail(c) });
+      }
       if (M === 'DELETE') { delete S.data.conferences[m[1]]; return ok(res, {}); }
     }
     if (M === 'GET' && (m = path.match(/^\/api\/v1\/participants\/(\w+)$/))) {
@@ -134,6 +165,71 @@ export async function startMockVinteo({ state = initialState() } = {}) {
       const rows = ACCOUNTS.map((a) => ({ ...a, addressBookContact: null, VoIPSecret: 'secret', email: '', source: a.ldapInfo ? 'ldap' : 'local', groups: [], settings: { bandwidth: 2048 }, status: null }));
       return ok(res, { accounts: rows }, 200, { 'X-Total-Count': String(rows.length) });
     }
+    if (M === 'GET' && path === '/api/v1/records') {
+      const q = String(url.searchParams.get('search') || '').trim().toLowerCase();
+      const filtered = q
+        ? S.data.recordings.filter((r) => `${r.name} ${r.conference} ${r.file}`.toLowerCase().includes(q))
+        : S.data.recordings;
+      const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0);
+      const limit = Math.max(1, Number(url.searchParams.get('limit')) || 100);
+      const page = filtered.slice(offset, offset + limit);
+      return ok(res, { records: page, total: filtered.length }, 200, { 'X-Total-Count': String(filtered.length) });
+    }
+    if (M === 'DELETE' && (m = path.match(/^\/api\/v1\/record\/(.+)$/))) {
+      const recId = decodeURIComponent(m[1]);
+      const before = S.data.recordings.length;
+      S.data.recordings = S.data.recordings.filter((r) => String(r.id) !== recId);
+      if (S.data.recordings.length === before) return fail(res, 404, 'Recording not found');
+      return ok(res, {});
+    }
+    if (M === 'GET' && (m = path.match(/^\/api\/v2\/recordings\/downloadSource\/(.+)$/))) {
+      const recId = decodeURIComponent(m[1]);
+      const rec = S.data.recordings.find((r) => String(r.id) === recId);
+      if (!rec) return fail(res, 404, 'Recording not found');
+      const payload = Buffer.from(`VINTEO-SIM-RECORDING:${rec.id}`);
+      res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': String(payload.length) });
+      return res.end(payload);
+    }
+    if (M === 'GET' && path === '/api/v2/cdr/records') {
+      const q = String(url.searchParams.get('search') || '').trim().toLowerCase();
+      const filtered = q
+        ? S.data.cdr.filter((r) => `${r.conference} ${r.number} ${r.name} ${r.protocol}`.toLowerCase().includes(q))
+        : S.data.cdr;
+      const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0);
+      const limit = Math.max(1, Number(url.searchParams.get('limit')) || 50);
+      return json(res, 200, { records: filtered.slice(offset, offset + limit), total: filtered.length });
+    }
+    if ((m = path.match(/^\/api\/v2\/conferences\/([^/]+)\/connections\/([^/]+)$/))) {
+      const c = conf(decodeURIComponent(m[1]));
+      if (!c) return fail(res, 404, 'Conference not found');
+      const pid = decodeURIComponent(m[2]);
+      if (M === 'POST') {
+        const existing = c.participants.find((p) => p.id === pid);
+        if (existing) existing.isOnline = true;
+        else c.participants.push(part(pid, { isOnline: true }));
+        return json(res, 200, { ok: true, admitted: pid });
+      }
+      if (M === 'DELETE') {
+        c.participants = c.participants.filter((p) => p.id !== pid);
+        return json(res, 200, { ok: true, rejected: pid });
+      }
+    }
+    if (M === 'PATCH' && (m = path.match(/^\/api\/v2\/spectators\/([^/]+)$/))) {
+      const c = conf(decodeURIComponent(m[1]));
+      if (!c) return fail(res, 404, 'Conference not found');
+      return json(res, 200, { ok: true, conference: c.number, ...(body || {}) });
+    }
+    if (M === 'GET' && path === '/api/v2/system/licenses') {
+      const online = Object.values(S.data.conferences).reduce((sum, c) => sum + c.participants.filter((p) => p.isOnline).length, 0);
+      return json(res, 200, {
+        type: 'static',
+        fullHd: { used: online, total: 20 },
+        hd: { used: 0, total: 40 },
+        sd: { used: 0, total: 60 },
+        webRtc720: { used: 0, total: 30 },
+        spectator: { used: 0, total: 100 },
+      });
+    }
     if (M === 'GET' && path === '/api/v2/webhooks/events/types') return json(res, 200, ['*', 'participant.connected', 'participant.disconnected']);
     if (M === 'POST' && path === '/api/v2/webhooks/subscribers') return json(res, 201, { id: 7, ...body });
 
@@ -155,12 +251,29 @@ export async function startMockVinteo({ state = initialState() } = {}) {
         case 'disable_audio': setParams(c, ids, 'audio', false); break;
         case 'enable_video': setParams(c, ids, 'video', true); break;
         case 'disable_video': setParams(c, ids, 'video', false); break;
+        case 'enable_presentation': c.presentation = true; break;
         case 'disable_presentation': c.presentation = false; break;
+        case 'enable_webcast': c.webcast = true; break;
+        case 'disable_webcast': c.webcast = false; break;
+        case 'enable_lecturer_mode': c.lecturerMode = true; break;
+        case 'disable_lecturer_mode': c.lecturerMode = false; break;
+        case 'mosaic':
+          if (body?.mosaic != null) {
+            c.layout.mosaic = String(body.mosaic);
+            c.settings.mosaic = String(body.mosaic);
+          }
+          break;
         case 'disconnect': c.participants.forEach((p) => { if (ids.includes(p.id)) p.isOnline = false; }); break;
         case 'call': if (!c.active) return fail(res, 422, 'Conference is not active'); c.participants.forEach((p) => { if (ids.includes(p.id)) p.isOnline = true; }); break;
         case 'participants': for (const n of ids) if (!c.participants.some((p) => p.id === n)) c.participants.push(part(n, { isOnline: false })); break;
         case 'fast_call': if (!c.active) return fail(res, 422, 'Conference is not active'); c.participants.push(part(String(body.number), { displayName: String(body.number), type: body.type })); break;
-        case 'appoint_lecturer': c.participants.forEach((p) => { p.isLecturer = p.id === String(body.participant); }); break;
+        case 'appoint_lecturer':
+          c.participants.forEach((p) => {
+            const match = p.id === String(body.participant);
+            p.isLecturer = match;
+            if (match) p.requestWord = false;
+          });
+          break;
         case 'disappoint_lecturer': c.participants.forEach((p) => { if (p.id === String(body.participant)) p.isLecturer = false; }); break;
         case 'move': {
           for (const mv of body.participants) {
@@ -169,7 +282,7 @@ export async function startMockVinteo({ state = initialState() } = {}) {
           }
           break;
         }
-        case 'message': case 'show_titer': case 'enable_webcast': case 'disable_webcast': case 'enable_lecturer_mode': case 'disable_lecturer_mode': case 'enable_presentation': case 'mosaic': break;
+        case 'message': case 'show_titer': break;
         default: return fail(res, 404, `unknown action ${action}`);
       }
       return ok(res, {}, 201);

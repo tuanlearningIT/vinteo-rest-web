@@ -2,13 +2,17 @@
   "name": "vinteo-rest-web",
   "private": true,
   "type": "module",
+  "workspaces": [
+    "server",
+    "web"
+  ],
   "scripts": {
-    "dev": "node scripts/dev-all.mjs",
-    "start": "node scripts/start-all.mjs",
+    "dev": "npm run build && node server/dist/server/src/index.js",
+    "start": "node server/dist/server/src/index.js",
     "build": "npm --prefix server run build && npm --prefix web run build",
     "typecheck": "npm --prefix server run typecheck && npm --prefix web run typecheck",
     "lint": "eslint .",
-    "install:all": "npm install && npm --prefix server install && npm --prefix web install",
+    "install:all": "npm install",
     "test": "npm --prefix server test"
   },
   "devDependencies": {

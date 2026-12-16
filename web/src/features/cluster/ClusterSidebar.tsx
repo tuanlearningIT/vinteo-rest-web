@@ -87,7 +87,7 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
       <div style={styles.mcuSection} data-rmx-pane="mcu">
         <div className="rmx-pane-header">
           <span style={styles.paneTitle}>
-            <span>MCUS ({mcus.length})</span>
+            <span>MÁY CHỦ MCU ({mcus.length})</span>
           </span>
         </div>
 
@@ -97,12 +97,13 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
             <input
               className="ops-bare-input"
               style={{ fontSize: 11 }}
+              aria-label="Tìm máy chủ MCU"
               placeholder="Tìm node, IP..."
               value={mcuQuery}
               onChange={(e) => setMcuQuery(e.target.value)}
             />
             {mcuQuery && (
-              <button type="button" className="ops-search-clear" onClick={() => setMcuQuery('')}>
+              <button type="button" aria-label="Xóa tìm kiếm MCU" className="ops-search-clear" onClick={() => setMcuQuery('')}>
                 <X size={11} />
               </button>
             )}
@@ -113,11 +114,11 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
               <table className="rmx-table rmx-grid">
                 <thead>
                   <tr>
-                    <th>Display Name</th>
-                    <th>IP Address</th>
-                    <th style={{ width: 52, textAlign: 'right' }}>Load</th>
-                    <th>Version</th>
-                    <th>Status</th>
+                    <th>Tên máy chủ</th>
+                    <th>Địa chỉ</th>
+                    <th style={{ width: 52, textAlign: 'right' }}>Tải</th>
+                    <th>Phiên bản</th>
+                    <th>Trạng thái</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -129,8 +130,8 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
                         key={m.id}
                         className={isSel ? 'rmx-row--selected' : ''}
                         style={{ cursor: 'pointer' }}
-                        title={`${label} — Nhấp để ${isSel ? 'ẩn' : 'hiện'} danh sách hội nghị`}
-                        onClick={() => onSelectMcu(isSel ? '' : m.id)}
+                        title={`${label} — Nhấp để chọn máy chủ MCU`}
+                        onClick={() => onSelectMcu(m.id)}
                       >
                         <td style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -148,7 +149,7 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
                           {m.status?.version || (isSel ? systemStatus?.version : undefined) || '—'}
                         </td>
                         <td style={{ fontSize: 10.5, whiteSpace: 'nowrap', color: state === 'online' ? 'var(--text-success)' : state === 'error' ? 'var(--status-danger)' : 'var(--text-muted)' }}>
-                          {state === 'online' ? 'Online' : state === 'connecting' ? 'Connecting' : state === 'error' ? 'Error' : 'Offline'}
+                          {state === 'online' ? 'Trực tuyến' : state === 'connecting' ? 'Đang nối' : state === 'error' ? 'Lỗi' : 'Ngoại tuyến'}
                         </td>
                       </tr>
                     );
@@ -175,7 +176,7 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
           <div className="rmx-pane-header">
             <span style={styles.paneTitle}>
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                Conferences ({activeConfs.length})
+                PHÒNG HỌP ({filterMode === 'active' ? activeConfs.length : conferences.length})
               </span>
             </span>
           </div>
@@ -186,12 +187,13 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
               <input
                 className="ops-bare-input"
                 style={{ fontSize: 11 }}
+                aria-label="Tìm phòng hội nghị"
                 placeholder="Tìm phòng, số..."
                 value={confQuery}
                 onChange={(e) => setConfQuery(e.target.value)}
               />
               {confQuery && (
-                <button type="button" className="ops-search-clear" onClick={() => setConfQuery('')}>
+                <button type="button" aria-label="Xóa tìm kiếm phòng họp" className="ops-search-clear" onClick={() => setConfQuery('')}>
                   <X size={11} />
                 </button>
               )}
@@ -202,6 +204,7 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
               style={{ width: 22, height: 22, flexShrink: 0 }}
               onClick={onCreateConf}
               title="Tạo phòng hội nghị mới"
+              aria-label="Tạo phòng hội nghị mới"
             >
               <Plus size={12} />
             </button>
@@ -243,13 +246,13 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
               <table className="rmx-table rmx-grid">
                 <thead>
                   <tr>
-                    <th>Display Name</th>
-                    <th>Alias</th>
-                    <th style={{ textAlign: 'right' }}>Users</th>
-                    <th>Status</th>
-                    <th>Layout</th>
-                    <th>Locked</th>
-                    <th>BW (kbps)</th>
+                    <th>Tên phòng</th>
+                    <th>Số phòng</th>
+                    <th style={{ textAlign: 'right' }}>Điểm cầu</th>
+                    <th>Trạng thái</th>
+                    <th>Bố cục</th>
+                    <th>Khóa</th>
+                    <th>Băng thông</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -261,7 +264,7 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
                         key={id}
                         className={isOpen ? 'rmx-row--selected' : ''}
                         style={{ cursor: 'pointer' }}
-                        onClick={() => onSelectConf(isOpen ? '' : id)}
+                        onClick={() => onSelectConf(id)}
                         onContextMenu={(e) => {
                           openMenu(
                             e,
@@ -293,10 +296,10 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
                           {c.onlineCount ?? 0}
                         </td>
                         <td style={{ fontSize: 10.5, whiteSpace: 'nowrap', color: c.active ? 'var(--text-success)' : 'var(--text-dim)' }}>
-                          {c.active ? 'Active' : 'Idle'}
+                          {c.active ? 'Đang họp' : 'Chờ'}
                         </td>
                         <td className="ops-mono" style={{ fontSize: 10.5, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
-                          {c.layout ? MOSAICS[c.layout]?.label || c.layout : 'Auto'}
+                          {c.layout ? MOSAICS[c.layout]?.label || c.layout : 'Tự động'}
                         </td>
                         <td style={{ fontSize: 10.5, color: c.locked ? 'var(--badge-amber-text)' : 'var(--text-dim)', whiteSpace: 'nowrap' }}>
                           {c.locked ? 'Khóa' : 'Mở'}

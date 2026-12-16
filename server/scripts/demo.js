@@ -6,7 +6,7 @@ import { startMockVinteo } from '../test/mockVinteo.js';
 import { createApp } from '../dist/server/src/app.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const port = Number(process.env.PORT || 8080);
+const port = Number(process.env.PORT || 3000);
 const mock = await startMockVinteo();
 const app = await createApp({
   port,
@@ -15,7 +15,7 @@ const app = await createApp({
   store: { type: 'memory' },
   webRoot: path.resolve(here, '..', '..', 'web', 'dist'),
 });
-const addr = await app.start(port, process.env.HOST || '127.0.0.1');
+const addr = await app.start(port, process.env.HOST || '0.0.0.0');
 console.log(`Demo console: http://${addr.address}:${addr.port}  (Vinteo simulator at ${mock.baseUrl})`);
 const stop = async () => { await app.stop(); await mock.close(); process.exit(0); };
 process.on('SIGINT', stop); process.on('SIGTERM', stop);

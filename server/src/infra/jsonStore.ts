@@ -11,6 +11,7 @@ import type {
   OAuthApiKeyEntry,
   ScheduleItem,
   SecurityLogEntry,
+  StoredOAuthApiKeyEntry,
   TemplateItem,
   VinteoGateway,
   VinteoSystemSettings,
@@ -27,7 +28,7 @@ interface StorePayload {
   systemSettings: VinteoSystemSettings;
   gateways: VinteoGateway[];
   webhooks: VinteoWebhookConfig[];
-  oauthKeys: OAuthApiKeyEntry[];
+  oauthKeys: StoredOAuthApiKeyEntry[];
   securityLogs: SecurityLogEntry[];
   developerLogs: DeveloperLogEntry[];
 }
@@ -55,11 +56,7 @@ const DEFAULT_DATA: StorePayload = {
     autoReconnect: false,
   },
   systemSettings: { ...DEFAULT_SYSTEM_SETTINGS },
-  gateways: [
-    { id: 'gw_sip_main', name: 'SIP Trunk Primary', protocol: 'SIP', address: '192.168.100.26', port: 5060, status: 'active', activeCalls: 0, maxCalls: 60, tls: false },
-    { id: 'gw_h323_main', name: 'H.323 Gatekeeper', protocol: 'H323', address: '192.168.100.26', port: 1719, status: 'active', activeCalls: 0, maxCalls: 40 },
-    { id: 'gw_webrtc_edge', name: 'WebRTC Media Edge', protocol: 'WebRTC', address: '192.168.100.26', port: 443, status: 'active', activeCalls: 0, maxCalls: 120, tls: true },
-  ],
+  gateways: [],
   webhooks: [],
   oauthKeys: [],
   securityLogs: [],
@@ -73,6 +70,48 @@ const LOGO_MIMES: Record<string, string> = {
   '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
 };
+
+const DANGEROUS_SVG_PATTERNS = [
+  /<script\b/i,
+  /\bon[a-z]+\s*=/i,
+  /javascript\s*:/i,
+  /<foreignObject\b/i,
+  /data\s*:\s*text\/html/i,
+];
+
+function validateLogoBuffer(buf: Buffer, ext: string): void {
+  if (ext === '.png') {
+    const ok = buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47 && buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a;
+    if (!ok) throw new Error('Tệp PNG không đúng định dạng ảnh hợp lệ');
+    return;
+  }
+  if (ext === '.jpg' || ext === '.jpeg') {
+    const ok = buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+    if (!ok) throw new Error('Tệp JPEG không đúng định dạng ảnh hợp lệ');
+    return;
+  }
+  if (ext === '.webp') {
+    const ok = buf.length >= 12 && buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP';
+    if (!ok) throw new Error('Tệp WEBP không đúng định dạng ảnh hợp lệ');
+    return;
+  }
+  if (ext === '.svg') {
+    const text = buf.toString('utf8').trim();
+    if (!text.includes('<svg') || (!text.startsWith('<svg') && !text.startsWith('<?xml') && !text.startsWith('<!--'))) {
+      throw new Error('Tệp SVG không đúng cấu trúc hợp lệ');
+    }
+    for (const pat of DANGEROUS_SVG_PATTERNS) {
+      if (pat.test(text)) {
+        throw new Error('Tệp SVG chứa mã kịch bản hoặc thuộc tính không an toàn');
+      }
+    }
+  }
+}
+
+function sanitizeOAuthKey(entry: StoredOAuthApiKeyEntry): OAuthApiKeyEntry {
+  const { secretHash: _secretHash, ...pub } = entry;
+  return pub;
+}
 
 export async function atomicWriteJson(filePath: string, obj: unknown): Promise<void> {
   await mkdir(path.dirname(filePath), { recursive: true });
@@ -140,10 +179,15 @@ export async function createJsonStore(dataDir: string) {
     },
     async saveLogo(base64Data: string, extHint = '.png'): Promise<BrandingConfig> {
       const ext = LOGO_MIMES[extHint.toLowerCase()] ? extHint.toLowerCase() : '.png';
-      const buf = Buffer.from(base64Data, 'base64');
+      const cleanedB64 = String(base64Data || '').replace(/\s+/g, '');
+      if (!cleanedB64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleanedB64)) {
+        throw new Error('Dữ liệu ảnh base64 không hợp lệ');
+      }
+      const buf = Buffer.from(cleanedB64, 'base64');
       if (!buf.length || buf.length > 512 * 1024) {
         throw new Error('Logo không hợp lệ hoặc vượt quá 512KB');
       }
+      validateLogoBuffer(buf, ext);
       for (const e of Object.keys(LOGO_MIMES)) {
         await unlink(path.join(dataDir, `brand-logo${e}`)).catch(() => {});
       }
@@ -281,14 +325,25 @@ export async function createJsonStore(dataDir: string) {
       await persist();
     },
 
-    listOAuthKeys: () => data.oauthKeys || [],
-    async upsertOAuthKey(entry: OAuthApiKeyEntry): Promise<OAuthApiKeyEntry> {
+    listOAuthKeys: (): OAuthApiKeyEntry[] => (data.oauthKeys || []).map(sanitizeOAuthKey),
+    listOAuthKeysInternal: (): StoredOAuthApiKeyEntry[] => data.oauthKeys || [],
+    async upsertOAuthKey(entry: StoredOAuthApiKeyEntry): Promise<OAuthApiKeyEntry> {
       if (!Array.isArray(data.oauthKeys)) data.oauthKeys = [];
       const idx = data.oauthKeys.findIndex((k) => k.id === entry.id);
-      if (idx >= 0) data.oauthKeys[idx] = { ...data.oauthKeys[idx], ...entry };
-      else data.oauthKeys.push(entry);
+      if (idx >= 0) {
+        const prevHash = data.oauthKeys[idx].secretHash;
+        data.oauthKeys[idx] = { ...data.oauthKeys[idx], ...entry, secretHash: entry.secretHash ?? prevHash };
+      } else {
+        data.oauthKeys.push(entry);
+      }
       await persist();
-      return idx >= 0 ? data.oauthKeys[idx] : data.oauthKeys[data.oauthKeys.length - 1];
+      return sanitizeOAuthKey(idx >= 0 ? data.oauthKeys[idx] : data.oauthKeys[data.oauthKeys.length - 1]);
+    },
+    async touchOAuthKeyUsage(id: string): Promise<void> {
+      const item = (data.oauthKeys || []).find((k) => k.id === id);
+      if (!item) return;
+      item.lastUsedAt = Date.now();
+      await persist();
     },
     async deleteOAuthKey(id: string): Promise<void> {
       data.oauthKeys = (data.oauthKeys || []).filter((k) => k.id !== id);

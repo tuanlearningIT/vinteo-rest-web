@@ -5,14 +5,13 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createRouter, sendError, sendJson } from './http/router.ts';
 import { createSseHub } from './http/sse.ts';
-import { createWsHub } from './http/ws.ts';
 import { createStatic } from './http/static.ts';
 import { registerApi } from './http/routes/index.ts';
 import { createStore } from './store/index.ts';
 import { McuHub } from './services/mcuHub.ts';
 import { createVinteoWebhookHandler } from './mcu/vinteo/webhookHandler.ts';
 import { createJsonStore } from './infra/jsonStore.ts';
-import { createUserStore, verifyPasswordHash, verifyPasswordHashAsync } from './infra/userStore.ts';
+import { createUserStore, hashPasswordAsync, verifyPasswordHash, verifyPasswordHashAsync } from './infra/userStore.ts';
 import { createAuthService } from './application/authService.ts';
 import { createAuditService } from './application/auditService.ts';
 import { createAuditLogger } from './infra/auditLogger.ts';
@@ -34,18 +33,54 @@ const PUBLIC_API_PATHS = new Set([
   '/api/branding/logo',
 ]);
 
+const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+function isSameOriginMutationAllowed(req: AuthedRequest): boolean {
+  const expectedHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+
+  const secFetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
+  if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
+    return false;
+  }
+
+  const origin = String(req.headers.origin || '').trim();
+  if (origin) {
+    if (origin === 'null') return false;
+    try {
+      if (new URL(origin).host.toLowerCase() !== expectedHost) return false;
+    } catch {
+      return false;
+    }
+    return true;
+  }
+
+  const referer = String(req.headers.referer || '').trim();
+  if (referer) {
+    try {
+      if (new URL(referer).host.toLowerCase() !== expectedHost) return false;
+    } catch {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 export async function createApp(config: ServerConfig, { logger = console }: { logger?: Console } = {}) {
   const dataDir = config.dataDir ? path.resolve(config.dataDir) : path.resolve(serverDir, 'data');
 
   const store = await createStore(config.store);
   const jsonStore = await createJsonStore(dataDir);
   const userStore = await createUserStore(dataDir, config.auth?.users || []);
-  const authService = createAuthService({ userStore, authEnabled: config.auth?.enabled !== false });
+  const authService = createAuthService({ userStore, jsonStore, authEnabled: config.auth?.enabled !== false });
   const auditLogger = await createAuditLogger(dataDir);
 
   let lastWatched = new Set<string>();
   const handleWatchChange = () => {
-    const cur = realtimeHub.watched();
+    const cur = sse.watched();
     let hasNew = false;
     for (const k of cur) {
       if (!lastWatched.has(k)) {
@@ -57,36 +92,7 @@ export async function createApp(config: ServerConfig, { logger = console }: { lo
     if (hasNew) hub.refreshWatched().catch(() => {});
   };
 
-  const sseHub = createSseHub({ onWatchChange: handleWatchChange });
-  const wsHub = createWsHub({
-    onWatchChange: handleWatchChange,
-    resolveSession: (req) => authService.resolveSession(req as AuthedRequest),
-  });
-
-  const realtimeHub = {
-    get size() {
-      return sseHub.size + wsHub.size;
-    },
-    watched(): Set<string> {
-      const merged = new Set<string>(sseHub.watched());
-      for (const w of wsHub.watched()) merged.add(w);
-      return merged;
-    },
-    connect: sseHub.connect,
-    send(event: string, data: unknown, filter?: (c: { hasPerm: (p: string) => boolean }) => boolean): void {
-      sseHub.send(event, data, filter);
-      wsHub.send(event, data, filter);
-    },
-    closeForUser(userId: string | null | undefined): void {
-      sseHub.closeForUser(userId);
-      wsHub.closeForUser(userId);
-    },
-    close(): void {
-      sseHub.close();
-      wsHub.close();
-    },
-  };
-  const sse = realtimeHub;
+  const sse = createSseHub({ onWatchChange: handleWatchChange });
   const auditService = createAuditService({
     auditLogger,
     store,
@@ -119,6 +125,7 @@ export async function createApp(config: ServerConfig, { logger = console }: { lo
     userOf,
     jsonStore,
     userStore,
+    hashPassword: hashPasswordAsync,
     verifyPassword: verifyPasswordHashAsync,
     authService,
     auditService,
@@ -164,6 +171,15 @@ export async function createApp(config: ServerConfig, { logger = console }: { lo
         return sendJson(res, 401, { error: 'Phiên đăng nhập đã hết hạn hoặc chưa đăng nhập' });
       }
 
+      if (
+        url.pathname.startsWith('/api/') &&
+        UNSAFE_METHODS.has(String(req.method || 'GET').toUpperCase()) &&
+        areq.authMethod === 'cookie' &&
+        !isSameOriginMutationAllowed(areq)
+      ) {
+        return sendJson(res, 403, { error: 'Nguồn yêu cầu không hợp lệ' });
+      }
+
       if (url.pathname === '/api/events') {
         return sse.connect(areq, res, Object.fromEntries(url.searchParams), authUser?.perms || [], authUser?.id ?? null);
       }
@@ -176,7 +192,6 @@ export async function createApp(config: ServerConfig, { logger = console }: { lo
   });
 
   const server = http.createServer(expressApp);
-  wsHub.attach(server);
 
   return {
     server,

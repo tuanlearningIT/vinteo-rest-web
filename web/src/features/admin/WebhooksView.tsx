@@ -1,6 +1,7 @@
 import { useState, type FC, type FormEvent } from 'react';
 import { Plus, Trash2, Webhook } from 'lucide-react';
 import { useDeleteWebhookMutation, useSaveWebhookMutation, useWebhooksQuery } from '@/queries';
+import { getErrorMessage } from '@/utils/formatters';
 
 export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | 'warn' | 'error') => void }> = ({ mcuId, say }) => {
   const { data: list = [] } = useWebhooksQuery(mcuId, !!mcuId);
@@ -11,14 +12,27 @@ export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!form.name.trim() || !form.url.trim()) return;
-    await saveMut.mutateAsync({
-      name: form.name.trim(),
-      url: form.url.trim(),
-      events: form.events.split(',').map((s) => s.trim()).filter(Boolean),
-      enabled: true,
-    });
-    setForm({ name: '', url: '', events: 'conference.started,conference.stopped,participant.joined' });
-    say('Đã thêm Webhook subscriber');
+    try {
+      await saveMut.mutateAsync({
+        name: form.name.trim(),
+        url: form.url.trim(),
+        events: form.events.split(',').map((s) => s.trim()).filter(Boolean),
+        enabled: true,
+      });
+      setForm({ name: '', url: '', events: 'conference.started,conference.stopped,participant.joined' });
+      say('Đã thêm Webhook subscriber');
+    } catch (err) {
+      say(getErrorMessage(err, 'Không lưu được Webhook'), 'error');
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    try {
+      await delMut.mutateAsync(id);
+      say('Đã xóa Webhook');
+    } catch (err) {
+      say(getErrorMessage(err, 'Không xóa được Webhook'), 'error');
+    }
   };
 
   return (
@@ -73,7 +87,7 @@ export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
                     </span>
                   </td>
                   <td style={{ textAlign: 'right' }}>
-                    <button type="button" className="ops-btn ops-btn--xs ops-btn--red-soft" onClick={() => void delMut.mutateAsync(w.id)}>
+                    <button type="button" aria-label={`Xóa webhook ${w.name}`} className="ops-btn ops-btn--xs ops-btn--red-soft" onClick={() => void handleDelete(w.id)}>
                       <Trash2 size={11} />
                     </button>
                   </td>

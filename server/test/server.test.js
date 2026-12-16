@@ -240,3 +240,165 @@ test('malformed URI encoding returns 400 instead of crashing server', async () =
   const r3 = await fetch(`${base}/api/health`, { headers: { Cookie: 'vinteo_ops_session=%E0%A4%A' } });
   assert.equal(r3.status, 200);
 });
+
+test('simulator parity: lock, media-config, giveFloor clears requestWord, CDR, recordings, purgatory & honest system status', async () => {
+  // MCU origin baseUrl exposed safely
+  const mcus = (await api('GET', '/api/mcus')).body;
+  assert.equal(mcus[0].baseUrl, mock.baseUrl);
+
+  // Lock & unlock conference
+  const lockRes = await api('POST', '/api/mcus/hn1/conferences/1000/lock', { locked: true });
+  assert.equal(lockRes.status, 200);
+  const afterLock = (await api('GET', '/api/mcus/hn1/conferences/1000')).body;
+  assert.equal(afterLock.conference.locked, true);
+  await api('POST', '/api/mcus/hn1/conferences/1000/lock', { locked: false });
+
+  // Media config round-trip
+  const cfgRes = await api('PUT', '/api/mcus/hn1/conferences/1000/media-config', {
+    audioChannels: 4,
+    maxBandwidthTx: 4096,
+    maxBandwidthRx: 3072,
+  });
+  assert.equal(cfgRes.status, 200);
+  const afterCfg = (await api('GET', '/api/mcus/hn1/conferences/1000')).body;
+  assert.equal(afterCfg.conference.audioChannels, 4);
+  assert.equal(afterCfg.conference.maxBandwidthTx, 4096);
+
+  // giveFloor clears requestingFloor on simulator (participant 201 was moved to 1001 in earlier test)
+  const floorRes = await api('POST', '/api/mcus/hn1/conferences/1001/participants/action', { action: 'giveFloor', ids: ['201'] });
+  assert.equal(floorRes.status, 200);
+  const detail1001 = (await api('GET', '/api/mcus/hn1/conferences/1001')).body;
+  const p201 = detail1001.participants.find((p) => p.id === '201');
+  assert.equal(p201.isLecturer, true);
+  assert.equal(p201.requestingFloor, false);
+
+  // CDR & Recordings list/download/delete
+  const cdr = await api('GET', '/api/mcus/hn1/cdr');
+  assert.equal(cdr.status, 200);
+  assert.ok(Array.isArray(cdr.body.records) && cdr.body.records.length >= 1);
+
+  const recs = await api('GET', '/api/mcus/hn1/recordings');
+  assert.equal(recs.status, 200);
+  assert.ok(recs.body.items.length >= 2);
+  const dl = await fetch(`${base}/api/mcus/hn1/recordings/rec_1000_01/download`);
+  assert.equal(dl.status, 200);
+  assert.match(await dl.text(), /VINTEO-SIM-RECORDING/);
+  const delRec = await api('DELETE', '/api/mcus/hn1/recordings/rec_1000_02');
+  assert.equal(delRec.status, 200);
+
+  // Purgatory & spectators
+  assert.equal((await api('POST', '/api/mcus/hn1/conferences/1000/purgatory/777')).status, 200);
+  assert.equal((await api('DELETE', '/api/mcus/hn1/conferences/1000/purgatory/777')).status, 200);
+  assert.equal((await api('PATCH', '/api/mcus/hn1/conferences/1000/spectators', { mute: true })).status, 200);
+
+  // System status reports real MCU host & honest nullable diskPct
+  const sys = await api('GET', '/api/mcus/hn1/system/status');
+  assert.equal(sys.status, 200);
+  assert.equal(sys.body.diskPct, null);
+  assert.equal(sys.body.telemetrySource, 'console-host');
+  assert.equal(sys.body.nodes[0].host, new URL(mock.baseUrl).host);
+  assert.equal(sys.body.nodes[0].name, 'Vinteo HN-01');
+});
+
+test('security hardening: webhook URL validation & branding logo magic-byte / SVG script filtering', async () => {
+  assert.equal((await api('POST', '/api/mcus/hn1/webhooks', { name: 'Bad1', url: 'javascript:alert(1)' })).status, 400);
+  assert.equal((await api('POST', '/api/mcus/hn1/webhooks', { name: 'Bad2', url: 'file:///etc/passwd' })).status, 400);
+  assert.equal((await api('POST', '/api/mcus/hn1/webhooks', { name: 'Bad3', url: 'not-a-url' })).status, 400);
+  const goodWh = await api('POST', '/api/mcus/hn1/webhooks', { name: 'SIEM', url: 'https://siem.example.local/hook' });
+  assert.equal(goodWh.status, 200);
+
+  // Fake PNG payload rejected
+  const fakePng = Buffer.from('not a real png file').toString('base64');
+  assert.equal((await api('POST', '/api/branding/logo', { data: `data:image/png;base64,${fakePng}` })).status, 400);
+
+  // Malicious SVG with <script> or onload= rejected
+  const xssSvg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>').toString('base64');
+  assert.equal((await api('POST', '/api/branding/logo', { data: `data:image/svg+xml;base64,${xssSvg}` })).status, 400);
+  const onloadSvg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>').toString('base64');
+  assert.equal((await api('POST', '/api/branding/logo', { data: `data:image/svg+xml;base64,${onloadSvg}` })).status, 400);
+
+  // Valid PNG header accepted
+  const validPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]).toString('base64');
+  assert.equal((await api('POST', '/api/branding/logo', { data: `data:image/png;base64,${validPng}` })).status, 200);
+});
+
+test('security hardening: cookie CSRF Origin guard & X-API-Key scrypt authentication with scopes', async () => {
+  const { scryptSync } = await import('node:crypto');
+  const hash = `scrypt$cs4lt$${scryptSync('Adm1nPass!', 'cs4lt', 32).toString('hex')}`;
+  const authDir = await mkdtemp(path.join(os.tmpdir(), 'vinteo-ops-sec-'));
+  const secured = await createApp({
+    dataDir: authDir,
+    mcus: [],
+    store: { type: 'memory' },
+    auth: { enabled: true, users: [{ user: 'admin', password: hash, role: 'admin' }] },
+  });
+  const addr = await secured.start(0, '127.0.0.1');
+  const sbase = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    // Login to obtain HttpOnly session cookie
+    const loginRes = await fetch(`${sbase}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: 'Adm1nPass!' }),
+    });
+    assert.equal(loginRes.status, 200);
+    const cookie = (loginRes.headers.get('set-cookie') || '').split(';')[0];
+    assert.ok(cookie.startsWith('vinteo_ops_session='));
+
+    // Cross-origin POST with valid cookie is rejected with 403
+    const evilOrigin = await fetch(`${sbase}/api/oauth-keys`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: cookie,
+        Origin: 'https://evil.attacker.example',
+      },
+      body: JSON.stringify({ name: 'EvilKey', type: 'apikey' }),
+    });
+    assert.equal(evilOrigin.status, 403);
+
+    // Cross-site Sec-Fetch-Site with valid cookie is rejected with 403
+    const evilFetchSite = await fetch(`${sbase}/api/oauth-keys`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: cookie,
+        'Sec-Fetch-Site': 'cross-site',
+      },
+      body: JSON.stringify({ name: 'EvilKey2', type: 'apikey' }),
+    });
+    assert.equal(evilFetchSite.status, 403);
+
+    // Same-origin POST creates a real API key and returns secretOnce once
+    const createKey = await fetch(`${sbase}/api/oauth-keys`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: cookie,
+        Origin: sbase,
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({ name: 'CI Monitor', type: 'apikey', scopes: ['console:read'] }),
+    });
+    assert.equal(createKey.status, 200);
+    const keyBody = await createKey.json();
+    assert.ok(typeof keyBody.secretOnce === 'string' && keyBody.secretOnce.startsWith('vtk_'));
+    assert.equal('secretHash' in keyBody, false);
+
+    // List endpoint never leaks secretHash
+    const listRes = await fetch(`${sbase}/api/oauth-keys`, { headers: { Cookie: cookie } });
+    const keys = await listRes.json();
+    assert.equal(keys.length, 1);
+    assert.equal('secretHash' in keys[0], false);
+
+    // Valid X-API-Key accesses console-scoped endpoint, blocked on admin-only endpoint
+    assert.equal((await fetch(`${sbase}/api/mcus`, { headers: { 'X-API-Key': keyBody.secretOnce } })).status, 200);
+    assert.equal((await fetch(`${sbase}/api/users`, { headers: { 'X-API-Key': keyBody.secretOnce } })).status, 403);
+    assert.equal((await fetch(`${sbase}/api/mcus`, { headers: { 'X-API-Key': 'vtk_wrong_key' } })).status, 401);
+  } finally {
+    await secured.stop();
+    await rm(authDir, { recursive: true, force: true });
+  }
+});
+

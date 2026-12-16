@@ -6,6 +6,7 @@ import {
   Code2,
   FileClock,
   FileText,
+  Film,
   History,
   Key,
   KeyRound,
@@ -28,6 +29,7 @@ const TemplatesAdminView = lazy(() => import('@/features/admin/TemplatesAdminVie
 const ConferencesAdminView = lazy(() => import('@/features/admin/ConferencesAdminView'));
 const AuditView = lazy(() => import('@/features/admin/AuditView'));
 const CdrHistoryView = lazy(() => import('@/features/admin/CdrHistoryView'));
+const RecordingsView = lazy(() => import('@/features/admin/RecordingsView'));
 const UsersView = lazy(() => import('@/features/admin/UsersView'));
 const BrandingSettingsView = lazy(() => import('@/features/admin/BrandingSettingsView'));
 const LicensesDevView = lazy(() => import('@/features/admin/LicensesDevView'));
@@ -61,22 +63,23 @@ interface NavDef {
 }
 
 const NAV_ITEMS: NavDef[] = [
-  { key: 'users', label: 'Accounts & Groups', title: 'Quản lý Tài khoản & Phân quyền (RBAC)', perm: 'admin', Icon: Shield },
-  { key: 'addressbook', label: 'Address Book', title: 'Quản trị Danh bạ Điểm cầu Dùng chung', perm: 'console', Icon: BookUser },
-  { key: 'schedule', label: 'Meeting Schedule', title: 'Lịch họp (Calendar) & Tự động Mở phòng', perm: 'console', Icon: CalendarClock },
-  { key: 'templates', label: 'Templates', title: 'Quản trị Mẫu cuộc họp Dùng chung', perm: 'console', Icon: FileText },
-  { key: 'conferences', label: 'Conferences (MCU)', title: 'Quản trị Phòng họp trên MCU Vinteo', perm: 'console', Icon: Server },
-  { key: 'cdr', label: 'Call Log (CDR)', title: 'Lịch sử Cuộc gọi & Báo cáo CDR', perm: 'audit.view', Icon: History },
-  { key: 'audit', label: 'Conference Logs', title: 'Nhật ký Hội nghị & Thao tác (Audit)', perm: 'audit.view', Icon: FileClock },
-  { key: 'security-logs', label: 'Security Logs', title: 'Nhật ký Bảo mật (Security)', perm: 'audit.view', Icon: ShieldAlert },
-  { key: 'developer-logs', label: 'Developer Logs', title: 'Nhật ký API & Webhook (Developer)', perm: 'audit.view', Icon: Code2 },
-  { key: 'system-status', label: 'System Status', title: 'Trạng thái Hệ thống Vinteo (CPU, Nodes)', perm: 'admin', Icon: Activity },
-  { key: 'gateways', label: 'Gateways', title: 'Cổng kết nối (SIP / H.323 / WebRTC)', perm: 'admin', Icon: Network },
-  { key: 'licenses', label: 'Licenses', title: 'Chi tiết Bản quyền (Licenses)', perm: 'admin', Icon: Key },
-  { key: 'settings', label: 'Settings', title: 'Cấu hình Hệ thống Vinteo', perm: 'admin', Icon: Sliders },
+  { key: 'users', label: 'Tài khoản & Phân quyền', title: 'Quản lý Tài khoản & Phân quyền (RBAC)', perm: 'admin', Icon: Shield },
+  { key: 'addressbook', label: 'Danh bạ dùng chung', title: 'Quản trị Danh bạ Điểm cầu Dùng chung', perm: 'console', Icon: BookUser },
+  { key: 'schedule', label: 'Lịch họp tự động', title: 'Lịch họp (Calendar) & Tự động Mở phòng', perm: 'console', Icon: CalendarClock },
+  { key: 'templates', label: 'Mẫu cuộc họp', title: 'Quản trị Mẫu cuộc họp Dùng chung', perm: 'console', Icon: FileText },
+  { key: 'conferences', label: 'Phòng họp (MCU)', title: 'Quản trị Phòng họp trên MCU Vinteo', perm: 'console', Icon: Server },
+  { key: 'recordings', label: 'Bản ghi cuộc họp', title: 'Quản lý & Tải xuống Bản ghi Hội nghị', perm: 'recordings.view', Icon: Film },
+  { key: 'cdr', label: 'Lịch sử cuộc gọi (CDR)', title: 'Lịch sử Cuộc gọi & Báo cáo CDR', perm: 'audit.view', Icon: History },
+  { key: 'audit', label: 'Nhật ký thao tác', title: 'Nhật ký Hội nghị & Thao tác (Audit)', perm: 'audit.view', Icon: FileClock },
+  { key: 'security-logs', label: 'Nhật ký bảo mật', title: 'Nhật ký Bảo mật (Security)', perm: 'audit.view', Icon: ShieldAlert },
+  { key: 'developer-logs', label: 'Nhật ký API/Webhook', title: 'Nhật ký API & Webhook (Developer)', perm: 'audit.view', Icon: Code2 },
+  { key: 'system-status', label: 'Trạng thái hệ thống', title: 'Trạng thái Hệ thống & Cụm MCU', perm: 'admin', Icon: Activity },
+  { key: 'gateways', label: 'Cổng kết nối (Gateways)', title: 'Cổng kết nối (SIP / H.323 / WebRTC)', perm: 'admin', Icon: Network },
+  { key: 'licenses', label: 'Bản quyền (Licenses)', title: 'Chi tiết Bản quyền (Licenses)', perm: 'admin', Icon: Key },
+  { key: 'settings', label: 'Cấu hình hệ thống', title: 'Cấu hình Hệ thống Vinteo', perm: 'admin', Icon: Sliders },
   { key: 'webhooks', label: 'Webhooks', title: 'Quản lý Webhooks', perm: 'admin', Icon: Webhook },
   { key: 'oauth-keys', label: 'OAuth 2.0 / API Keys', title: 'Quản lý OAuth 2.0 & API Keys', perm: 'admin', Icon: KeyRound },
-  { key: 'branding', label: 'Branding', title: 'Nhận diện Thương hiệu (Branding)', perm: 'admin', Icon: Palette },
+  { key: 'branding', label: 'Thương hiệu & Giao diện', title: 'Nhận diện Thương hiệu (Branding)', perm: 'admin', Icon: Palette },
 ];
 
 export const AdminModalShell: FC<AdminModalShellProps> = ({
@@ -126,7 +129,7 @@ export const AdminModalShell: FC<AdminModalShellProps> = ({
             )}
           </span>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <button type="button" className="ops-btn ops-btn--xs" onClick={onClose} title="Đóng cửa sổ">
+            <button type="button" className="ops-btn ops-btn--xs" onClick={onClose} title="Đóng cửa sổ" aria-label="Đóng cửa sổ">
               <X size={13} />
             </button>
           </div>
@@ -166,6 +169,9 @@ export const AdminModalShell: FC<AdminModalShellProps> = ({
               )}
               {activeKey === 'conferences' && (
                 <ConferencesAdminView mcuId={mcuId} confs={confs} onRefreshData={onRefreshData} say={say} />
+              )}
+              {activeKey === 'recordings' && (
+                <RecordingsView mcuId={mcuId} canDelete={hasPerm('recordings.delete')} />
               )}
               {activeKey === 'audit' && <AuditView />}
               {activeKey === 'cdr' && <CdrHistoryView mcuId={mcuId} />}

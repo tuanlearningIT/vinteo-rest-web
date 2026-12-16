@@ -41,6 +41,7 @@ export interface McuInfo {
   id: string;
   name?: string;
   host?: string;
+  baseUrl?: string;
   vendor?: string;
   kind?: string;
   capabilities?: Record<string, boolean>;
@@ -313,7 +314,8 @@ export interface VinteoSystemStatus {
   mcuId: string;
   cpuPct: number;
   memPct: number;
-  diskPct: number;
+  diskPct: number | null;
+  telemetrySource?: 'console-host' | 'mcu';
   uptimeSec: number;
   version: string;
   nodes: VinteoSystemNode[];

@@ -99,14 +99,17 @@ export async function createUserStore(
         lastLoginAt: null,
       }));
     } else {
-      console.warn('[userStore] WARNING: No users configured; seeding default admin account. Change the password immediately!');
+      const envInitialPass = process.env.ADMIN_INITIAL_PASSWORD?.trim();
+      if (!envInitialPass) {
+        console.warn('[userStore] WARNING: No users configured; seeding default admin account. Set ADMIN_INITIAL_PASSWORD or change the password immediately!');
+      }
       users = [
         {
           id: 'usr_admin',
           username: 'admin',
           displayName: 'Quản trị hệ thống',
           role: 'admin',
-          passwordHash: hashPassword('admin123'),
+          passwordHash: hashPassword(envInitialPass || 'admin'),
           disabled: false,
           createdAt: Date.now(),
           lastLoginAt: null,
