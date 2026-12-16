@@ -1,328 +1,341 @@
-import { useCallback, useEffect, useMemo, useState, type FC, type FormEvent } from 'react';
-import { Calendar, CalendarClock, ChevronLeft, ChevronRight, List, Play, Plus, RefreshCw, Trash2 } from 'lucide-react';
-import { SmartLayoutPicker } from '@/components/SmartLayoutPicker';
+import { useCallback, useMemo, useState, type FC } from 'react';
+import {
+  CalendarDays,
+  Clock,
+  Copy,
+  ExternalLink,
+  Loader2,
+  Play,
+  RefreshCw,
+  Search,
+  Trash2,
+  Users,
+} from 'lucide-react';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ContextMenu, useContextMenu } from '@/components/context-menu';
-import { buildScheduleMenuItems } from '@/components/context-menu/contextMenuActions';
-import { opsApi } from '@/services';
-import type { ConferenceSummary, ScheduleItem } from '@/types/vinteo';
+import { useSchedulesQuery } from '@/queries/useSchedulesQuery';
+import { queryClient } from '@/queries/queryClient';
+import { queryKeys } from '@/queries/queryKeys';
+import { opsApi } from '@/services/opsApi';
+import { useOpsStore } from '@/stores/useOpsStore';
+import { MOSAICS, type ConferenceSummary, type ScheduleItem, type ScheduleStatus } from '@/types/vinteo';
 import { getErrorMessage } from '@/utils/formatters';
-
-type CalMode = 'list' | 'day' | 'week' | 'month';
 
 export interface SchedulerViewProps {
   mcuId: string;
   confs: ConferenceSummary[];
   say: (msg: string, level?: 'info' | 'warn' | 'error') => void;
-  refreshSignal?: number;
+  onOpenCalendar?: () => void;
+  onClose?: () => void;
 }
 
-export const SchedulerView: FC<SchedulerViewProps> = ({ mcuId, confs, say, refreshSignal = 0 }) => {
-  const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [calMode, setCalMode] = useState<CalMode>('week');
-  const [cursorDate, setCursorDate] = useState(() => new Date());
-  const { menuState, openMenu, closeMenu } = useContextMenu();
-  const [form, setForm] = useState({
-    title: '',
-    conf: '',
-    startAt: '',
-    endAt: '',
-    mosaic: '105',
-    banner: '',
-    autoEnd: true,
+const STATUS_LABELS: Record<ScheduleStatus, { label: string; badge: string }> = {
+  pending: { label: 'Đã lên lịch', badge: 'ops-badge--sky' },
+  running: { label: 'Đang diễn ra', badge: 'ops-badge--emerald' },
+  completed: { label: 'Hoàn tất', badge: '' },
+  missed: { label: 'Bỏ lỡ', badge: 'ops-badge--amber' },
+  error: { label: 'Lỗi', badge: 'ops-badge--red' },
+};
+
+function fmtDateTime(iso?: string): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString('vi-VN', {
+    hour12: false,
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
   });
+}
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      setSchedules(await opsApi.schedules());
-    } catch (err) {
-      setError(getErrorMessage(err, 'Không tải được lịch họp'));
-    } finally {
-      setLoading(false);
+function fmtDuration(startIso?: string, endIso?: string): string {
+  if (!startIso || !endIso) return '';
+  const ms = new Date(endIso).getTime() - new Date(startIso).getTime();
+  if (!Number.isFinite(ms) || ms <= 0) return '';
+  const mins = Math.round(ms / 60_000);
+  if (mins < 60) return `${mins} phút`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m > 0 ? `${h} giờ ${m} phút` : `${h} giờ`;
+}
+
+export const SchedulerView: FC<SchedulerViewProps> = ({ confs, say, onOpenCalendar, onClose }) => {
+  const { data: schedules = [], isFetching, refetch } = useSchedulesQuery(true);
+  const openRoom = useOpsStore((s) => s.openRoom);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [runningId, setRunningId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ScheduleItem | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const { menuState, openMenu, closeMenu } = useContextMenu();
+
+  const confMap = useMemo(() => {
+    const m = new Map<string, ConferenceSummary>();
+    for (const c of confs) {
+      m.set(String(c.id), c);
+      if (c.number) m.set(String(c.number), c);
     }
-  }, []);
+    return m;
+  }, [confs]);
 
-  useEffect(() => {
-    let cancelled = false;
-    void Promise.resolve().then(() => {
-      if (!cancelled) void load();
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return schedules.filter((s) => {
+      if (statusFilter !== 'all' && (s.status || 'pending') !== statusFilter) return false;
+      if (!q) return true;
+      const confObj = confMap.get(String(s.conf));
+      return `${s.title} ${s.conf} ${confObj?.name || ''}`.toLowerCase().includes(q);
     });
-    return () => {
-      cancelled = true;
-    };
-  }, [load, refreshSignal]);
+  }, [confMap, schedules, search, statusFilter]);
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!form.title.trim() || !form.conf || !form.startAt) return;
-    setError(null);
-    try {
-      await opsApi.createSchedule({ ...form, title: form.title.trim(), mcu: mcuId });
-      setForm({ title: '', conf: '', startAt: '', endAt: '', mosaic: '105', banner: '', autoEnd: true });
-      say('Đã tạo lịch họp tự động');
-      await load();
-    } catch (err) {
-      setError(getErrorMessage(err, 'Không tạo được lịch họp'));
-    }
-  };
+  const handleRunNow = useCallback(
+    async (s: ScheduleItem) => {
+      if (runningId) return;
+      setError(null);
+      setRunningId(s.id);
+      try {
+        await opsApi.runScheduleNow(s.id);
+        say(`Đã kích hoạt lịch họp "${s.title}"`);
+        void queryClient.invalidateQueries({ queryKey: queryKeys.schedules });
+      } catch (err) {
+        setError(getErrorMessage(err));
+      } finally {
+        setRunningId(null);
+      }
+    },
+    [runningId, say]
+  );
 
-  const calDays = useMemo(() => {
-    const d = new Date(cursorDate);
-    d.setHours(0, 0, 0, 0);
-    if (calMode === 'day') return [d];
-    if (calMode === 'week') {
-      const day = (d.getDay() + 6) % 7;
-      d.setDate(d.getDate() - day);
-      return Array.from({ length: 7 }, (_, i) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + i));
-    }
-    const first = new Date(d.getFullYear(), d.getMonth(), 1);
-    const offset = (first.getDay() + 6) % 7;
-    first.setDate(first.getDate() - offset);
-    return Array.from({ length: 35 }, (_, i) => new Date(first.getFullYear(), first.getMonth(), first.getDate() + i));
-  }, [calMode, cursorDate]);
-
-  const shiftCursor = (delta: number) => {
-    setCursorDate((prev) => {
-      if (calMode === 'day') return new Date(prev.getFullYear(), prev.getMonth(), prev.getDate() + delta);
-      if (calMode === 'week') return new Date(prev.getFullYear(), prev.getMonth(), prev.getDate() + delta * 7);
-      return new Date(prev.getFullYear(), prev.getMonth() + delta, 1);
-    });
-  };
+  const handleOpenRoom = useCallback(
+    (s: ScheduleItem) => {
+      const c = confMap.get(String(s.conf));
+      if (c) openRoom(String(c.id));
+      onClose?.();
+    },
+    [confMap, onClose, openRoom]
+  );
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1, minHeight: 0 }}>
       {error && <div className="ops-error-box">{error}</div>}
 
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-        <div className="ops-segmented">
-          {(
-            [
-              { id: 'day', label: 'Ngày' },
-              { id: 'week', label: 'Tuần' },
-              { id: 'month', label: 'Tháng' },
-              { id: 'list', label: 'Danh sách' },
-            ] as const
-          ).map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              className={`ops-segmented__btn${calMode === m.id ? ' ops-segmented__btn--active' : ''}`}
-              onClick={() => setCalMode(m.id)}
-            >
-              {m.id === 'list' ? <List size={11} /> : <Calendar size={11} />} {m.label}
-            </button>
-          ))}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span style={{ fontWeight: 700, fontSize: 13 }}>
+            Danh sách lịch họp tự động (kiểm tra mỗi 15 giây)
+          </span>
+          <span className="ops-badge">{filtered.length} lịch</span>
         </div>
-        {calMode !== 'list' && (
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <button type="button" className="ops-btn ops-btn--xs" onClick={() => shiftCursor(-1)}><ChevronLeft size={12} /></button>
-            <button type="button" className="ops-btn ops-btn--xs" onClick={() => setCursorDate(new Date())}>Hôm nay</button>
-            <button type="button" className="ops-btn ops-btn--xs" onClick={() => shiftCursor(1)}><ChevronRight size={12} /></button>
-            <span className="ops-mono" style={{ fontSize: 12, fontWeight: 700, marginLeft: 4 }}>
-              Tháng {cursorDate.getMonth() + 1}/{cursorDate.getFullYear()}
-            </span>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <div className="ops-search-box" style={{ width: 210, height: 26 }}>
+            <Search size={12} color="var(--text-dim)" />
+            <input
+              className="ops-bare-input"
+              placeholder="Tìm cuộc họp, phòng..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
           </div>
-        )}
+
+          <select
+            className="ops-select ops-select--sm"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            aria-label="Lọc trạng thái"
+          >
+            <option value="all">Tất cả trạng thái</option>
+            <option value="pending">Đã lên lịch</option>
+            <option value="running">Đang diễn ra</option>
+            <option value="completed">Hoàn tất</option>
+            <option value="missed">Bỏ lỡ</option>
+            <option value="error">Lỗi</option>
+          </select>
+
+          <button
+            type="button"
+            className="ops-btn ops-btn--sm"
+            disabled={isFetching}
+            onClick={() => void refetch()}
+          >
+            <RefreshCw size={12} className={isFetching ? 'ops-spin' : ''} /> Làm mới
+          </button>
+
+          {onOpenCalendar && (
+            <button
+              type="button"
+              className="ops-btn ops-btn--sm ops-btn--primary"
+              title="Mở Lịch họp (Calendar) để xem lưới lịch và đặt lịch mới"
+              onClick={() => {
+                onClose?.();
+                onOpenCalendar();
+              }}
+            >
+              <CalendarDays size={13} /> Mở Lịch họp (Calendar)
+            </button>
+          )}
+        </div>
       </div>
 
-      {calMode !== 'list' && (
-        <div
-          className="ops-subpanel vinteo-calendar-root"
-          style={{
-            display: 'grid',
-            gridTemplateColumns: calMode === 'day' ? '1fr' : 'repeat(7, minmax(0, 1fr))',
-            gap: 1,
-            backgroundColor: 'var(--cal-border, var(--border-default))',
-          }}
-        >
-          {calDays.map((day) => {
-            const isoDay = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
-            const dayItems = schedules.filter((s) => String(s.startAt || '').startsWith(isoDay));
-            return (
-              <div
-                key={isoDay}
-                style={{
-                  minHeight: calMode === 'month' ? 68 : 110,
-                  padding: 6,
-                  backgroundColor: 'var(--surface-panel)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 4,
-                }}
-              >
-                <div className="ops-mono" style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-muted)' }}>
-                  {day.getDate()}/{day.getMonth() + 1}
-                </div>
-                {dayItems.map((s) => (
-                  <div
-                    key={s.id}
-                    className="ops-badge ops-badge--sky"
-                    style={{ justifyContent: 'flex-start', cursor: 'pointer', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                    title={`${s.title} (${s.conf}) · ${s.startAt}`}
-                    onContextMenu={(e) =>
-                      openMenu(
-                        e,
-                        buildScheduleMenuItems(s, {
-                          onRunNow: () => void opsApi.runScheduleNow(s.id).then(() => load()),
-                          onEdit: () => setForm({ ...form, title: s.title, conf: s.conf, startAt: s.startAt, endAt: s.endAt || '', mosaic: s.mosaic || '105', banner: s.banner || '', autoEnd: s.autoEnd !== false }),
-                          onDelete: () => void opsApi.deleteSchedule(s.id).then(() => load()),
-                        })
-                      )
-                    }
-                  >
-                    {s.title}
-                  </div>
-                ))}
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      <form
-        className="ops-subpanel"
-        style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 12 }}
-        onSubmit={(e) => void handleSubmit(e)}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontWeight: 700, fontSize: 13.5 }}>
-            <CalendarClock size={15} color="var(--text-accent)" />
-            Đăng ký Lịch họp Tự động (Server Cron 15s)
-          </span>
-          <button type="button" className="ops-btn ops-btn--sm" onClick={() => void load()} disabled={loading}>
-            <RefreshCw size={12} className={loading ? 'ops-spin' : ''} /> Làm mới
-          </button>
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 10 }}>
-          <input className="ops-input ops-input--sm" style={{ minWidth: 0, width: '100%' }} placeholder="Tên cuộc họp (VD: Giao ban đầu tuần)" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
-          <select className="ops-select ops-select--sm" style={{ minWidth: 0, width: '100%' }} value={form.conf} onChange={(e) => setForm({ ...form, conf: e.target.value })} required>
-            <option value="">-- Chọn phòng hội nghị --</option>
-            {confs.map((c) => (
-              <option key={c.id} value={c.id}>{c.number || c.id} · {c.name}</option>
-            ))}
-          </select>
-          <input className="ops-input ops-input--sm" style={{ minWidth: 0, width: '100%' }} type="datetime-local" value={form.startAt} onChange={(e) => setForm({ ...form, startAt: e.target.value })} required />
-          <input className="ops-input ops-input--sm" style={{ minWidth: 0, width: '100%' }} type="datetime-local" value={form.endAt} onChange={(e) => setForm({ ...form, endAt: e.target.value })} />
-          <SmartLayoutPicker
-            currentCode={form.mosaic}
-            onSelect={(code) => setForm({ ...form, mosaic: code })}
-            fullWidth
-            size="md"
-            prefix="Bố cục:"
-          />
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 10 }}>
-          <input className="ops-input ops-input--sm" placeholder="Banner tự hiển thị khi mở phòng (tùy chọn)..." value={form.banner} onChange={(e) => setForm({ ...form, banner: e.target.value })} />
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap', fontSize: 12.5 }}>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-            <input type="checkbox" checked={form.autoEnd} onChange={(e) => setForm({ ...form, autoEnd: e.target.checked })} />
-            Tự động kết thúc phòng khi hết giờ
-          </label>
-        </div>
-
-        <div>
-          <button type="submit" className="ops-btn ops-btn--sm ops-btn--success">
-            <Plus size={13} /> Tạo lịch họp tự động
-          </button>
-        </div>
-      </form>
-
-      <div className="rmx-table-wrap">
-        <table className="rmx-table">
+      <div className="rmx-table-wrap" style={{ flex: 1, minHeight: 200, overflow: 'auto' }}>
+        <table className="rmx-table rmx-grid">
           <thead>
             <tr>
-              <th>Cuộc họp</th>
-              <th>Phòng họp</th>
-              <th>Bắt đầu → Kết thúc</th>
-              <th>Tự động</th>
+              <th>Tên cuộc họp</th>
+              <th>Phòng họp (MCU)</th>
+              <th>Thời gian họp</th>
+              <th>Bố cục &amp; Điểm cầu</th>
+              <th>Chế độ tự động</th>
               <th>Trạng thái</th>
               <th style={{ textAlign: 'right' }}>Thao tác</th>
             </tr>
           </thead>
           <tbody>
-            {schedules.length === 0 ? (
+            {filtered.length === 0 ? (
               <tr>
-                <td colSpan={6} style={{ padding: '24px 14px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                  Chưa có lịch họp nào được đăng ký.
+                <td colSpan={7} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>
+                  Chưa có lịch họp nào. Bấm &quot;Mở Lịch họp (Calendar)&quot; để đặt lịch mới.
                 </td>
               </tr>
             ) : (
-              schedules.map((s) => (
-                <tr
-                  key={s.id}
-                  onContextMenu={(e) =>
-                    openMenu(
-                      e,
-                      buildScheduleMenuItems(s, {
-                        onRunNow: () => void opsApi.runScheduleNow(s.id).then(() => load()),
-                        onEdit: () => setForm({ ...form, title: s.title, conf: s.conf, startAt: s.startAt, endAt: s.endAt || '', mosaic: s.mosaic || '105', banner: s.banner || '', autoEnd: s.autoEnd !== false }),
-                        onDelete: () => void opsApi.deleteSchedule(s.id).then(() => load()),
-                      })
-                    )
-                  }
-                >
-                  <td style={{ fontWeight: 700 }}>{s.title}</td>
-                  <td className="ops-mono">{s.conf}</td>
-                  <td className="ops-mono">{s.startAt}{s.endAt ? ` → ${s.endAt}` : ''}</td>
-                  <td>
-                    <div style={{ display: 'inline-flex', gap: 4 }}>
-                      {s.autoEnd !== false && <span className="ops-badge ops-badge--sky">Tự tắt</span>}
-                    </div>
-                  </td>
-                  <td>
-                    <span className={`ops-badge ops-badge--${s.status === 'running' ? 'emerald' : s.status === 'error' ? 'red' : 'sky'}`}>
-                      {s.status || 'pending'}
-                    </span>
-                  </td>
-                  <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                    <div style={{ display: 'inline-flex', gap: 6 }}>
-                      <button
-                        type="button"
-                        className="ops-btn ops-btn--xs ops-btn--emerald-soft"
-                        style={{ height: 28, padding: '0 8px' }}
-                        onClick={async () => {
-                          try {
-                            await opsApi.runScheduleNow(s.id);
-                            say(`Đã kích hoạt lịch "${s.title}"`);
-                            await load();
-                          } catch (err) {
-                            setError(getErrorMessage(err));
-                          }
-                        }}
-                      >
-                        <Play size={11} /> Chạy ngay
-                      </button>
-                      <button
-                        type="button"
-                        className="ops-btn ops-btn--xs ops-btn--red-soft"
-                        style={{ height: 28, padding: '0 8px' }}
-                        onClick={async () => {
-                          try {
-                            await opsApi.deleteSchedule(s.id);
-                            await load();
-                          } catch (err) {
-                            setError(getErrorMessage(err));
-                          }
-                        }}
-                      >
-                        <Trash2 size={12} />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))
+              filtered.map((s) => {
+                const st = STATUS_LABELS[(s.status || 'pending') as ScheduleStatus] || STATUS_LABELS.pending;
+                const confObj = confMap.get(String(s.conf));
+                const dur = fmtDuration(s.startAt, s.endAt);
+                const layoutLabel = s.mosaic ? MOSAICS[s.mosaic]?.label || s.mosaic : 'Tự động';
+                return (
+                  <tr
+                    key={s.id}
+                    onContextMenu={(e) =>
+                      openMenu(e, [
+                        {
+                          id: 'sch-run',
+                          label: 'Mở phòng & Chạy ngay',
+                          icon: <Play size={13} color="var(--text-success)" />,
+                          disabled: runningId === s.id,
+                          onSelect: () => void handleRunNow(s),
+                        },
+                        {
+                          id: 'sch-open',
+                          label: 'Vào điều hành phòng',
+                          icon: <ExternalLink size={13} color="var(--text-accent)" />,
+                          disabled: !confObj,
+                          onSelect: () => handleOpenRoom(s),
+                        },
+                        {
+                          id: 'sch-copy',
+                          label: 'Sao chép tên & phòng',
+                          icon: <Copy size={13} color="var(--text-muted)" />,
+                          onSelect: () => void navigator.clipboard?.writeText(`${s.title} (${s.conf})`),
+                        },
+                        ...(onOpenCalendar
+                          ? [
+                              {
+                                id: 'sch-cal',
+                                label: 'Mở Lịch họp (Calendar)',
+                                icon: <CalendarDays size={13} color="var(--text-accent)" />,
+                                dividerBefore: true,
+                                onSelect: () => {
+                                  onClose?.();
+                                  onOpenCalendar();
+                                },
+                              },
+                            ]
+                          : []),
+                        {
+                          id: 'sch-del',
+                          label: 'Xóa lịch họp',
+                          icon: <Trash2 size={13} color="var(--status-danger)" />,
+                          danger: true,
+                          dividerBefore: true,
+                          onSelect: () => setDeleteTarget(s),
+                        },
+                      ])
+                    }
+                  >
+                    <td style={{ fontWeight: 700 }}>{s.title}</td>
+                    <td>
+                      <div style={{ fontWeight: 600 }}>{confObj?.name || s.conf}</div>
+                      <div className="ops-mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                        #{s.conf}
+                      </div>
+                    </td>
+                    <td>
+                      <div className="ops-mono" style={{ fontSize: 11 }}>{fmtDateTime(s.startAt)}</div>
+                      {(s.endAt || dur) && (
+                        <div className="ops-mono" style={{ fontSize: 10.5, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                          <Clock size={10} />
+                          {s.endAt ? fmtDateTime(s.endAt) : ''}
+                          {dur ? ` (${dur})` : ''}
+                        </div>
+                      )}
+                    </td>
+                    <td>
+                      <div>{layoutLabel}</div>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                        <Users size={10} /> {s.participants?.length ?? 0} điểm cầu
+                      </div>
+                    </td>
+                    <td style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      {s.autoEnd ? 'Tự tắt khi hết giờ' : 'Giữ phòng mở'}
+                    </td>
+                    <td>
+                      <span className={`ops-badge ${st.badge}`}>{st.label}</span>
+                    </td>
+                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      <div style={{ display: 'inline-flex', gap: 4 }}>
+                        <button
+                          type="button"
+                          className="ops-btn ops-btn--xs ops-btn--emerald-soft"
+                          disabled={runningId === s.id}
+                          title="Chạy lịch họp ngay"
+                          onClick={() => void handleRunNow(s)}
+                        >
+                          {runningId === s.id ? <Loader2 size={11} className="ops-spin" /> : <Play size={11} />}
+                        </button>
+                        <button
+                          type="button"
+                          className="ops-btn ops-btn--xs ops-btn--red-soft"
+                          title="Xóa lịch họp"
+                          onClick={() => setDeleteTarget(s)}
+                        >
+                          <Trash2 size={11} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>
       </div>
+
       <ContextMenu open={menuState.open} x={menuState.x} y={menuState.y} items={menuState.items} onClose={closeMenu} />
+
+      {deleteTarget && (
+        <ConfirmDialog
+          title="Xóa lịch họp"
+          message={`Bạn có chắc chắn muốn xóa lịch họp "${deleteTarget.title}"?`}
+          confirmLabel="Xóa lịch"
+          danger
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={async () => {
+            const target = deleteTarget;
+            try {
+              await opsApi.deleteSchedule(target.id);
+              setDeleteTarget(null);
+              void queryClient.invalidateQueries({ queryKey: queryKeys.schedules });
+            } catch (err) {
+              setDeleteTarget(null);
+              setError(getErrorMessage(err));
+            }
+          }}
+        />
+      )}
     </div>
   );
 };

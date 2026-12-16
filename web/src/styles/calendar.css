@@ -1,7 +1,7 @@
-/* Scoped Light/Dark Enterprise Tokens & Crisp 0px Square Geometry for Vinteo Calendar */
-:root .vinteo-calendar-root,
-:root[data-theme='dark'] .vinteo-calendar-root,
-:root[data-theme='light'] .vinteo-calendar-root {
+/* Scoped Light/Dark Enterprise Tokens & Crisp 0px Square Geometry for Pexip Calendar */
+:root .pexip-calendar-root,
+:root[data-theme='dark'] .pexip-calendar-root,
+:root[data-theme='light'] .pexip-calendar-root {
   --cal-surface: var(--surface-panel);
   --cal-cell: var(--bg-canvas);
   --cal-cell-muted: var(--surface-sub);
@@ -21,15 +21,20 @@
   --cal-hour-line: var(--border-subtle);
 }
 
-:root[data-theme='dark'] .vinteo-calendar-root {
+:root[data-theme='dark'] .pexip-calendar-root {
   color-scheme: dark;
 }
 
-:root[data-theme='light'] .vinteo-calendar-root {
+:root[data-theme='light'] .pexip-calendar-root {
   color-scheme: light;
 }
 
-.vinteo-calendar-root,
-.vinteo-calendar-root * {
+.pexip-calendar-root,
+.pexip-calendar-root *:not(.cal-round) {
   border-radius: 0px !important;
+}
+
+.pexip-calendar-root .cal-round,
+.cal-round {
+  border-radius: 9999px;
 }

@@ -9,6 +9,13 @@ export const BREAKPOINTS = {
   ultrawideMin: 2048,
 } as const;
 
+export const POPOVER_BOUNDS = {
+  viewportMargin: 8,
+  pinMenuWidth: 210,
+  pinMenuHeight: 230,
+  batchMenuHeight: 250,
+} as const;
+
 export const PANE_RESIZE_BOUNDS = {
   minHeight: 60,
   maxHeight: 2000,

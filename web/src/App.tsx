@@ -20,8 +20,15 @@ import type { AdminModuleKey } from '@/types/vinteo';
 import { readStorage, writeStorage } from '@/utils/formatters';
 
 const AdminModalShell = lazy(() => import('@/pages/admin-console/AdminModalShell'));
+const CalendarPage = lazy(() => import('@/features/calendar').then((m) => ({ default: m.CalendarPage })));
 const PortalView = lazy(() => import('@/pages/portal/PortalView'));
 const ChangePasswordModal = lazy(() => import('@/features/auth').then((m) => ({ default: m.ChangePasswordModal })));
+
+function isCalendarHash(): boolean {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  return window.location.hash === '#calendar' || params.get('view') === 'calendar';
+}
 
 const LEFT_COLLAPSED_KEY = 'vinteo_ops_left_collapsed_v1';
 
@@ -106,6 +113,42 @@ export default function App() {
   const toggleRight = useCallback(() => setRightOpen((v) => !v), []);
   const openCreateConf = useCallback(() => setShowCreateConfPrompt(true), []);
   const handleRefreshMcu = useCallback(() => void refreshMcuData(true), [refreshMcuData]);
+
+  const [showCalendar, setShowCalendar] = useState<boolean>(() => isCalendarHash());
+
+  useEffect(() => {
+    const onHashChange = () => setShowCalendar(isCalendarHash());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  const handleOpenCalendar = useCallback(() => {
+    setActiveModule(null);
+    setShowCalendar(true);
+    if (window.location.hash !== '#calendar') {
+      window.history.replaceState(null, '', '#calendar');
+    }
+  }, []);
+
+  const handleCloseCalendar = useCallback(() => {
+    setShowCalendar(false);
+    if (window.location.hash === '#calendar') {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  }, []);
+
+  const handleOpenOpsConsoleFromCalendar = useCallback(
+    (vmrAlias: string) => {
+      handleCloseCalendar();
+      const normalized = vmrAlias.trim();
+      if (!normalized) return;
+      const matched = confs.find(
+        (c) => String(c.number || c.id) === normalized || String(c.id) === normalized
+      );
+      if (matched) selectTab(String(matched.id));
+    },
+    [confs, handleCloseCalendar, selectTab]
+  );
 
   const resetLayout = useCallback(() => {
     resetLeftWidth();
@@ -321,6 +364,19 @@ export default function App() {
     );
   }
 
+  if (showCalendar) {
+    return (
+      <Suspense fallback={null}>
+        <CalendarPage
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onExitCalendar={handleCloseCalendar}
+          onOpenOpsConsole={handleOpenOpsConsoleFromCalendar}
+        />
+      </Suspense>
+    );
+  }
+
   return (
     <div className="ops-cockpit-shell">
       <AppHeader
@@ -334,6 +390,7 @@ export default function App() {
         onToggleLeft={toggleLeft}
         onResetLayout={resetLayout}
         onOpenModule={setActiveModule}
+        onOpenCalendar={handleOpenCalendar}
         onOpenChangePassword={() => setShowChangePw(true)}
         activeMcuHost={activeMcu?.host}
         activeMcuBaseUrl={activeMcu?.baseUrl}
@@ -496,6 +553,7 @@ export default function App() {
             user={user}
             branding={branding}
             onBrandingChange={setBrandingLocal}
+            onOpenCalendar={handleOpenCalendar}
             onRefreshData={() => {
               void refreshAll();
               void refreshMcuData(true);

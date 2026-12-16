@@ -62,6 +62,7 @@ export interface AppHeaderProps {
   onToggleLeft: () => void;
   onResetLayout?: () => void;
   onOpenModule?: (key: AdminModuleKey) => void;
+  onOpenCalendar?: () => void;
   onOpenChangePassword?: () => void;
   onLogout?: () => void;
   activeMcuHost?: string;
@@ -79,6 +80,7 @@ export const AppHeader: FC<AppHeaderProps> = ({
   onToggleTheme,
   onResetLayout,
   onOpenModule,
+  onOpenCalendar,
   onOpenChangePassword,
   onLogout,
   activeMcuHost,
@@ -414,8 +416,8 @@ export const AppHeader: FC<AppHeaderProps> = ({
             type="button"
             aria-label="Lịch họp tự động"
             style={styles.iconTrigger}
-            onClick={() => openAdmin('schedule')}
-            title="Lịch họp tự động"
+            onClick={() => (onOpenCalendar ? onOpenCalendar() : openAdmin('schedule'))}
+            title="Lịch họp tự động (Calendar)"
           >
             <Calendar size={13} color="var(--rmx-brandbar-emblem-fg)" />
           </button>

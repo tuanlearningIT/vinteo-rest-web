@@ -48,6 +48,26 @@ const C_MUTED = 'var(--text-secondary)';
 const ic = (Icon: ComponentType<{ size?: number; color?: string }>, color = C_MUTED) =>
   createElement(Icon, { size: 13, color });
 
+export interface CalendarEventMenuFlags {
+  isCompleted: boolean;
+  canOpenNow: boolean;
+  canExtend: boolean;
+  canOpenOpsConsole: boolean;
+}
+
+export function resolveCalendarEventMenuFlags(
+  status: string,
+  vmrAlias?: string
+): CalendarEventMenuFlags {
+  const isCompleted = status === 'ended' || status === 'cancelled';
+  return {
+    isCompleted,
+    canOpenNow: !isCompleted && status !== 'live',
+    canExtend: !isCompleted,
+    canOpenOpsConsole: Boolean(vmrAlias?.trim()) && status !== 'cancelled',
+  };
+}
+
 export interface ConferenceMenuCallbacks {
   isOpened: boolean;
   onToggleOpen: () => void;

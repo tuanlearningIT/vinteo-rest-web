@@ -51,6 +51,7 @@ export interface AdminModalShellProps {
   branding: BrandingConfig;
   onBrandingChange: (b: BrandingConfig) => void;
   onRefreshData: () => void;
+  onOpenCalendar?: () => void;
   say: (msg: string, level?: 'info' | 'warn' | 'error') => void;
 }
 
@@ -92,6 +93,7 @@ export const AdminModalShell: FC<AdminModalShellProps> = ({
   branding,
   onBrandingChange,
   onRefreshData,
+  onOpenCalendar,
   say,
 }) => {
   const perms = user?.perms || [];
@@ -159,7 +161,7 @@ export const AdminModalShell: FC<AdminModalShellProps> = ({
             <div className="ops-admin-body" style={styles.body}>
             <Suspense fallback={fallback}>
               {activeKey === 'schedule' && (
-                <SchedulerView mcuId={mcuId} confs={confs} say={say} />
+                <SchedulerView mcuId={mcuId} confs={confs} say={say} onOpenCalendar={onOpenCalendar} onClose={onClose} />
               )}
               {activeKey === 'addressbook' && (
                 <AddressBookAdminView onRefreshData={onRefreshData} />

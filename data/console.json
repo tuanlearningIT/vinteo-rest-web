@@ -1,0 +1,302 @@
+{
+  "groups": [],
+  "audit": [
+    {
+      "id": "d6a7dc7b-9246-4e18-9b4e-4e6336fa8465",
+      "at": "2026-12-16T07:34:22.121Z",
+      "ts": 1797406462119,
+      "user": "admin",
+      "action": "conference.lock",
+      "detail": null,
+      "mcu": "hn1",
+      "conf": "1000",
+      "ok": true,
+      "error": null
+    },
+    {
+      "id": "aeae7b74-4f2d-437c-ae1f-3f5d070826f7",
+      "at": "2026-12-16T07:34:21.442Z",
+      "ts": 1797406461441,
+      "user": "admin",
+      "action": "conference.lock",
+      "detail": null,
+      "mcu": "hn1",
+      "conf": "1000",
+      "ok": true,
+      "error": null
+    },
+    {
+      "id": "a20d2c42-4f83-4232-ad7e-dafaf196a715",
+      "at": "2026-12-16T07:20:53.321Z",
+      "ts": 1797405653320,
+      "user": "admin",
+      "action": "conference.lock",
+      "detail": null,
+      "mcu": "hn1",
+      "conf": "1000",
+      "ok": true,
+      "error": null
+    },
+    {
+      "id": "14287efa-8896-4986-abdc-bc463ebb8aee",
+      "at": "2026-12-16T07:20:52.986Z",
+      "ts": 1797405652985,
+      "user": "admin",
+      "action": "conference.lock",
+      "detail": null,
+      "mcu": "hn1",
+      "conf": "1000",
+      "ok": true,
+      "error": null
+    },
+    {
+      "id": "b8a3fd34-7635-4ad5-bb8e-114ac1ac3438",
+      "at": "2026-12-16T07:20:52.793Z",
+      "ts": 1797405652792,
+      "user": "admin",
+      "action": "conference.lock",
+      "detail": null,
+      "mcu": "hn1",
+      "conf": "1000",
+      "ok": true,
+      "error": null
+    },
+    {
+      "id": "32ab9069-2ce4-40e8-a98a-a20566389ad9",
+      "at": "2026-12-16T07:20:52.606Z",
+      "ts": 1797405652605,
+      "user": "admin",
+      "action": "conference.lock",
+      "detail": null,
+      "mcu": "hn1",
+      "conf": "1000",
+      "ok": true,
+      "error": null
+    },
+    {
+      "id": "3a4afef2-fc44-457d-92ef-cd9321c6fac6",
+      "at": "2026-12-16T07:20:52.425Z",
+      "ts": 1797405652424,
+      "user": "admin",
+      "action": "conference.lock",
+      "detail": null,
+      "mcu": "hn1",
+      "conf": "1000",
+      "ok": true,
+      "error": null
+    },
+    {
+      "id": "ffc7fdeb-3bcf-4a56-be39-24f8a2c8ab84",
+      "at": "2026-12-16T07:20:52.246Z",
+      "ts": 1797405652245,
+      "user": "admin",
+      "action": "conference.lock",
+      "detail": null,
+      "mcu": "hn1",
+      "conf": "1000",
+      "ok": true,
+      "error": null
+    },
+    {
+      "id": "424b407a-fc97-4256-b861-cc74dc1f5527",
+      "at": "2026-12-16T07:20:51.921Z",
+      "ts": 1797405651917,
+      "user": "admin",
+      "action": "conference.lock",
+      "detail": null,
+      "mcu": "hn1",
+      "conf": "1000",
+      "ok": true,
+      "error": null
+    },
+    {
+      "id": "1339dae9-f75b-4354-b59b-ea589e529957",
+      "at": "2026-12-16T07:20:51.555Z",
+      "ts": 1797405651553,
+      "user": "admin",
+      "action": "conference.lock",
+      "detail": null,
+      "mcu": "hn1",
+      "conf": "1000",
+      "ok": true,
+      "error": null
+    },
+    {
+      "id": "3f644523-4fd3-41de-bdb8-3dc1749f70c7",
+      "at": "2026-12-16T07:20:51.289Z",
+      "ts": 1797405651286,
+      "user": "admin",
+      "action": "conference.lock",
+      "detail": null,
+      "mcu": "hn1",
+      "conf": "1000",
+      "ok": true,
+      "error": null
+    },
+    {
+      "id": "578c84d9-320a-4384-ad70-04311655a635",
+      "at": "2026-12-16T07:20:51.025Z",
+      "ts": 1797405651023,
+      "user": "admin",
+      "action": "conference.lock",
+      "detail": null,
+      "mcu": "hn1",
+      "conf": "1000",
+      "ok": true,
+      "error": null
+    },
+    {
+      "id": "afd9c2b1-e3b7-4dfb-963e-b140e411a883",
+      "at": "2026-12-16T07:20:50.671Z",
+      "ts": 1797405650669,
+      "user": "admin",
+      "action": "conference.lock",
+      "detail": null,
+      "mcu": "hn1",
+      "conf": "1000",
+      "ok": true,
+      "error": null
+    },
+    {
+      "id": "21f157ee-0bd4-493a-935f-52a82923741c",
+      "at": "2026-12-16T07:20:50.099Z",
+      "ts": 1797405650097,
+      "user": "admin",
+      "action": "conference.lock",
+      "detail": null,
+      "mcu": "hn1",
+      "conf": "1000",
+      "ok": true,
+      "error": null
+    },
+    {
+      "id": "091b72be-4a3d-495d-8241-b80ee96f9d77",
+      "at": "2026-12-16T07:20:49.340Z",
+      "ts": 1797405649338,
+      "user": "admin",
+      "action": "conference.lock",
+      "detail": null,
+      "mcu": "hn1",
+      "conf": "1000",
+      "ok": true,
+      "error": null
+    },
+    {
+      "id": "f797cf88-4322-4e4f-8fc8-1e03004c3a3e",
+      "at": "2026-12-16T07:20:48.598Z",
+      "ts": 1797405648597,
+      "user": "admin",
+      "action": "participant.lecturer",
+      "detail": {
+        "ids": [
+          "H323/192.168.100.71"
+        ],
+        "on": true
+      },
+      "mcu": "hn1",
+      "conf": "1000",
+      "ok": true,
+      "error": null
+    },
+    {
+      "id": "07157fad-a8a8-41c2-8189-9c879ed797a5",
+      "at": "2026-12-16T07:20:48.294Z",
+      "ts": 1797405648292,
+      "user": "admin",
+      "action": "participant.lecturer",
+      "detail": {
+        "ids": [
+          "H323/192.168.100.71"
+        ],
+        "on": false
+      },
+      "mcu": "hn1",
+      "conf": "1000",
+      "ok": true,
+      "error": null
+    },
+    {
+      "id": "36bf0534-403a-4c47-a9f6-9b13841ad7d1",
+      "at": "2026-12-16T07:20:47.917Z",
+      "ts": 1797405647915,
+      "user": "admin",
+      "action": "participant.lecturer",
+      "detail": {
+        "ids": [
+          "H323/192.168.100.71"
+        ],
+        "on": true
+      },
+      "mcu": "hn1",
+      "conf": "1000",
+      "ok": true,
+      "error": null
+    },
+    {
+      "id": "c355aeed-e1dc-4a19-84f3-a462e2dc25e5",
+      "at": "2026-12-16T07:20:47.489Z",
+      "ts": 1797405647487,
+      "user": "admin",
+      "action": "participant.lecturer",
+      "detail": {
+        "ids": [
+          "H323/192.168.100.71"
+        ],
+        "on": false
+      },
+      "mcu": "hn1",
+      "conf": "1000",
+      "ok": true,
+      "error": null
+    },
+    {
+      "id": "446c7d67-2f48-40a0-b91e-7c7bb353f8f6",
+      "at": "2026-12-16T07:20:46.844Z",
+      "ts": 1797405646842,
+      "user": "admin",
+      "action": "participant.lecturer",
+      "detail": {
+        "ids": [
+          "H323/192.168.100.71"
+        ],
+        "on": true
+      },
+      "mcu": "hn1",
+      "conf": "1000",
+      "ok": true,
+      "error": null
+    },
+    {
+      "id": "c42850ab-442d-4167-8ab0-36885e85c9e6",
+      "at": "2026-12-16T07:20:46.243Z",
+      "ts": 1797405646240,
+      "user": "admin",
+      "action": "participant.lecturer",
+      "detail": {
+        "ids": [
+          "H323/192.168.100.71"
+        ],
+        "on": false
+      },
+      "mcu": "hn1",
+      "conf": "1000",
+      "ok": true,
+      "error": null
+    },
+    {
+      "id": "cf200a8e-ded3-4d9a-9529-00f1dde654c3",
+      "at": "2026-12-16T07:20:40.433Z",
+      "ts": 1797405640431,
+      "user": "admin",
+      "action": "auth.login",
+      "detail": {
+        "username": "admin",
+        "role": "admin"
+      },
+      "mcu": null,
+      "conf": null,
+      "ok": true,
+      "error": null
+    }
+  ]
+}
