@@ -402,3 +402,45 @@ test('security hardening: cookie CSRF Origin guard & X-API-Key scrypt authentica
   }
 });
 
+test('large-scale simulator supports hundreds of endpoints across conference, directory, and licenses', async () => {
+  const bigDir = await mkdtemp(path.join(os.tmpdir(), 'vinteo-big-sim-'));
+  const bigMock = await startMockVinteo({ extraEndpoints: 250 });
+  const bigApp = await createApp({
+    dataDir: bigDir,
+    auth: { enabled: false },
+    mcus: [{ id: 'big', name: 'Vinteo Big Sim', baseUrl: bigMock.baseUrl, username: 'admin', password: 'pw', webhookToken: 'big' }],
+    polling: { conferencesMs: 60_000, participantsMs: 60_000 },
+    store: { type: 'memory' },
+  }, { logger: { warn() {}, error() {} } });
+  const addr = await bigApp.start(0, '127.0.0.1');
+  const bbase = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const dirRes = await fetch(`${bbase}/api/mcus/big/directory`);
+    assert.equal(dirRes.status, 200);
+    const dir = await dirRes.json();
+    assert.equal(dir.length, 258);
+
+    const confRes = await fetch(`${bbase}/api/mcus/big/conferences/1000`);
+    assert.equal(confRes.status, 200);
+    const detail = await confRes.json();
+    assert.ok(detail.participants.length >= 210);
+    assert.ok(detail.participants.some((p) => !p.online));
+    assert.ok(detail.participants.some((p) => p.requestingFloor));
+
+    const licRes = await fetch(`${bbase}/api/mcus/big/licenses`);
+    assert.equal(licRes.status, 200);
+    const lic = await licRes.json();
+    const totalUsed = (lic.fullHd?.used || 0) + (lic.hd?.used || 0) + (lic.webRtc720?.used || 0);
+    assert.ok(totalUsed >= 150);
+    assert.ok(lic.fullHd.total > lic.fullHd.used);
+    assert.ok(lic.hd.total > lic.hd.used);
+    assert.ok(lic.webRtc720.total > lic.webRtc720.used);
+  } finally {
+    await bigApp.stop();
+    await bigMock.close();
+    await rm(bigDir, { recursive: true, force: true });
+  }
+});
+
+

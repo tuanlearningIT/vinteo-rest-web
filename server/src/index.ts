@@ -53,11 +53,12 @@ try {
   }
   const mockUrl = pathToFileURL(path.join(serverDir, 'test', 'mockVinteo.js')).href;
   const { startMockVinteo } = (await import(mockUrl)) as {
-    startMockVinteo: () => Promise<{ baseUrl: string; close: () => Promise<void> }>;
+    startMockVinteo: (opts?: { extraEndpoints?: number }) => Promise<{ baseUrl: string; close: () => Promise<void> }>;
   };
-  mockMcu = await startMockVinteo();
+  const simEndpoints = Math.max(0, Math.min(2000, Number(process.env.SIMULATOR_ENDPOINTS ?? 250) || 0));
+  mockMcu = await startMockVinteo({ extraEndpoints: simEndpoints });
   console.warn(
-    `[server] Không tìm thấy ${cfgPath} — khởi chạy chế độ mô phỏng Vinteo (${mockMcu.baseUrl}).`
+    `[server] Không tìm thấy ${cfgPath} — khởi chạy chế độ mô phỏng Vinteo (${mockMcu.baseUrl}, ${simEndpoints + 8} điểm cầu).`
   );
   config = {
     port: Number(process.env.PORT || 3000),

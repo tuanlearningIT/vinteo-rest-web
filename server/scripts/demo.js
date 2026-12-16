@@ -7,7 +7,8 @@ import { createApp } from '../dist/server/src/app.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
-const mock = await startMockVinteo();
+const simEndpoints = Math.max(0, Math.min(2000, Number(process.env.SIMULATOR_ENDPOINTS ?? 250) || 0));
+const mock = await startMockVinteo({ extraEndpoints: simEndpoints });
 const app = await createApp({
   port,
   mcus: [{ id: 'demo', name: 'Vinteo (mô phỏng)', baseUrl: mock.baseUrl, username: 'admin', password: 'pw', webhookToken: 'demo', monitor: { displayName: 'Giám sát 01' } }],

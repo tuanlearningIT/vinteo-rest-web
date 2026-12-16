@@ -13,7 +13,7 @@ export function fakeJwt(expSecondsFromNow = 3600, tag = 'a') {
   return `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ exp: Math.floor(Date.now() / 1000) + expSecondsFromNow, tag })}.sig`;
 }
 
-const ACCOUNTS = [
+const BASE_ACCOUNTS = [
   { number: '101', description: 'Phòng họp Tầng 12', type: 'H323', ldapInfo: 'CN=Phong hop T12,OU=Văn phòng,OU=Tổng công ty,DC=corp,DC=local' },
   { number: '102', description: 'Phòng Ban Giám đốc', type: 'SIP', ldapInfo: 'CN=BGD,OU=Ban Giám đốc,OU=Tổng công ty,DC=corp,DC=local' },
   { number: '103', description: 'Hội trường A', type: 'H323', ldapInfo: 'CN=Hoi truong A,OU=Văn phòng,OU=Tổng công ty,DC=corp,DC=local' },
@@ -24,28 +24,156 @@ const ACCOUNTS = [
   { number: '105', description: 'nam', type: 'H323', ldapInfo: '' },
 ];
 
-const part = (number, extra = {}) => {
-  const a = ACCOUNTS.find((x) => x.number === number) || { description: number, type: 'SIP' };
+const REGION_SITES = [
+  {
+    ou: 'OU=Miền Bắc,OU=Chi nhánh,OU=Tổng công ty,DC=corp,DC=local',
+    prefix: 'CN',
+    places: [
+      'Hà Nội', 'Quảng Ninh', 'Bắc Ninh', 'Thái Nguyên', 'Hải Dương', 'Nam Định', 'Ninh Bình',
+      'Lào Cai', 'Yên Bái', 'Sơn La', 'Phú Thọ', 'Vĩnh Phúc', 'Hưng Yên', 'Thái Bình', 'Hà Nam',
+      'Lạng Sơn', 'Cao Bằng', 'Tuyên Quang', 'Bắc Giang', 'Điện Biên', 'Hòa Bình', 'Bắc Kạn',
+    ],
+  },
+  {
+    ou: 'OU=Miền Trung,OU=Chi nhánh,OU=Tổng công ty,DC=corp,DC=local',
+    prefix: 'CN',
+    places: [
+      'Thanh Hóa', 'Nghệ An', 'Hà Tĩnh', 'Quảng Bình', 'Quảng Trị', 'Thừa Thiên Huế',
+      'Quảng Nam', 'Quảng Ngãi', 'Bình Định', 'Phú Yên', 'Khánh Hòa', 'Ninh Thuận',
+      'Bình Thuận', 'Kon Tum', 'Gia Lai', 'Đắk Lắk', 'Đắk Nông', 'Lâm Đồng',
+    ],
+  },
+  {
+    ou: 'OU=Miền Nam,OU=Chi nhánh,OU=Tổng công ty,DC=corp,DC=local',
+    prefix: 'CN',
+    places: [
+      'TP.HCM', 'Bình Dương', 'Đồng Nai', 'Bà Rịa - Vũng Tàu', 'Tây Ninh', 'Long An',
+      'Tiền Giang', 'Bến Tre', 'Vĩnh Long', 'Cần Thơ', 'Đồng Tháp', 'An Giang',
+      'Kiên Giang', 'Hậu Giang', 'Sóc Trăng', 'Bạc Liêu', 'Cà Mau', 'Trà Vinh',
+    ],
+  },
+  {
+    ou: 'OU=Ban Chuyên môn,OU=Tổng công ty,DC=corp,DC=local',
+    prefix: 'Ban',
+    places: [
+      'Kế hoạch Tổng hợp', 'Tài chính Kế toán', 'Kỹ thuật Hạ tầng', 'An toàn Thông tin',
+      'Pháp chế & Tuân thủ', 'Nhân sự & Đào tạo', 'Điều hành NOC', 'Chuyển đổi số',
+      'Văn phòng Hội đồng', 'Kiểm soát Nội bộ',
+    ],
+  },
+];
+
+const ROOM_LABELS = ['Hội trường chính', 'Phòng họp A', 'Phòng họp B', 'Điểm cầu điều hành', 'Phòng giao ban'];
+
+export function buildMockAccounts(extraEndpoints = 0) {
+  const count = Math.max(0, Math.min(2000, Math.floor(Number(extraEndpoints) || 0)));
+  if (count === 0) return BASE_ACCOUNTS;
+
+  const extra = [];
+  const flatSites = [];
+  for (const r of REGION_SITES) {
+    for (const place of r.places) {
+      flatSites.push({ ou: r.ou, prefix: r.prefix, place });
+    }
+  }
+
+  for (let i = 0; i < count; i++) {
+    const site = flatSites[i % flatSites.length];
+    const round = Math.floor(i / flatSites.length);
+    const num = String(2001 + i);
+    const suffix = round === 0 ? '' : ` · ${ROOM_LABELS[(round - 1) % ROOM_LABELS.length]}`;
+    const description = `${site.prefix} ${site.place}${suffix}`;
+    const type = i % 7 === 0 ? 'WEBRTC' : i % 2 === 0 ? 'H323' : 'SIP';
+    extra.push({
+      number: num,
+      description,
+      type,
+      ldapInfo: `CN=${num},${site.ou}`,
+    });
+  }
+  return [...BASE_ACCOUNTS, ...extra];
+}
+
+const makePart = (accountsByNum, number, extra = {}) => {
+  const a = accountsByNum.get(String(number)) || { description: String(number), type: 'SIP' };
   return {
-    id: number, number, displayName: a.description, watermark: a.description, type: a.type, isOnline: true,
+    id: String(number), number: String(number), displayName: a.description, watermark: a.description, type: a.type, isOnline: true,
     shots: [`/conferences/screenShot/1000/${number}/in?1.jpg`], volume: 90, requestWord: false, isLecturer: false, isModerator: false,
     params: { duration: 65, txFPS: 25, rxFPS: 30, txBitrate: 1500, rxBitrate: 1800, txResolution: '1280x720', rxResolution: '1920x1080', mic: true, camera: true, audio: true, video: true },
     ...extra,
   };
 };
 
-export function initialState() {
+export function initialState({ extraEndpoints = 0 } = {}) {
+  const accounts = buildMockAccounts(extraEndpoints);
+  const accountsByNum = new Map(accounts.map((a) => [a.number, a]));
+  const part = (number, extra) => makePart(accountsByNum, number, extra);
+
   const positions = () => Array(150).fill('auto');
   const nowIso = new Date().toISOString();
   const hourAgoIso = new Date(Date.now() - 3600_000).toISOString();
+
+  const conf1000Parts = [
+    part('102', { isLecturer: true, isModerator: true }),
+    part('101'),
+    part('103', { params: { ...part('103').params, mic: false } }),
+    part('201', { requestWord: true }),
+  ];
+
+  const conf1001Parts = [];
+
+  if (accounts.length > BASE_ACCOUNTS.length) {
+    const generated = accounts.slice(BASE_ACCOUNTS.length);
+    const inMainCount = Math.floor(generated.length * 0.86);
+    const inSecondCount = Math.min(24, Math.max(0, Math.floor((generated.length - inMainCount) * 0.5)));
+
+    for (let i = 0; i < inMainCount; i++) {
+      const a = generated[i];
+      const online = i % 9 !== 0; // ~89% online, ~11% disconnected
+      const micOn = online && i % 3 === 0; // realistic large meeting: ~1/3 unmuted
+      const camOn = online && i % 7 !== 0;
+      const isHighRes = i % 3 !== 2;
+      const bitrate = !online ? 0 : isHighRes ? (i % 2 === 0 ? 1800 : 1500) : 1024;
+      const rxRes = !online ? '' : isHighRes ? '1920x1080' : '1280x720';
+      const txRes = !online ? '' : isHighRes ? '1280x720' : '960x540';
+      const requestWord = online && (i === 4 || i === 19);
+      conf1000Parts.push(
+        part(a.number, {
+          isOnline: online,
+          requestWord,
+          params: {
+            duration: online ? 120 + (i * 37) % 3400 : 0,
+            txFPS: online ? (isHighRes ? 30 : 25) : 0,
+            rxFPS: online ? (isHighRes ? 30 : 25) : 0,
+            txBitrate: bitrate,
+            rxBitrate: bitrate ? Math.round(bitrate * 1.15) : 0,
+            txResolution: txRes,
+            rxResolution: rxRes,
+            packetLoss: online && i % 17 === 0 ? Number(((i % 5) * 0.4 + 0.3).toFixed(1)) : 0,
+            jitter: online ? (i % 13) + 2 : 0,
+            mic: micOn,
+            camera: camOn,
+            audio: true,
+            video: true,
+          },
+        })
+      );
+    }
+
+    for (let i = inMainCount; i < inMainCount + inSecondCount; i++) {
+      conf1001Parts.push(part(generated[i].number, { isOnline: false }));
+    }
+  }
+
   return {
+    accounts,
     conferences: {
       1000: { number: '1000', description: 'Giao ban Tổng công ty', active: true, locked: false, recording: false, webcast: false, presentation: false, lecturerMode: false,
         settings: { mosaic: '4', pin: 123456, streamPort: 2000, locked: false, audioChannels: 2, maxBandwidthTx: 2048, maxBandwidthRx: 2048 },
-        participants: [part('102', { isLecturer: true, isModerator: true }), part('101'), part('103', { params: { ...part('103').params, mic: false } }), part('201', { requestWord: true })],
+        participants: conf1000Parts,
         layout: { mosaic: '4', preset: null, positions: Object.assign(positions(), { 0: '102', 1: '101' }), positionsCanBecomeLecturer: Array(150).fill(1), nowOnScreen: [] } },
       1001: { number: '1001', description: 'Test_Conf_2 (Temporary)', active: false, locked: false, recording: false, webcast: false, presentation: false, lecturerMode: false,
-        settings: { mosaic: '105', pin: null, locked: false, audioChannels: 2, maxBandwidthTx: 2048, maxBandwidthRx: 2048 }, participants: [],
+        settings: { mosaic: '105', pin: null, locked: false, audioChannels: 2, maxBandwidthTx: 2048, maxBandwidthRx: 2048 }, participants: conf1001Parts,
         layout: { mosaic: '105', preset: null, positions: positions(), positionsCanBecomeLecturer: Array(150).fill(1), nowOnScreen: [] } },
     },
     recordings: [
@@ -60,10 +188,13 @@ export function initialState() {
   };
 }
 
-export async function startMockVinteo({ state = initialState() } = {}) {
+export async function startMockVinteo({ extraEndpoints = 0, state = initialState({ extraEndpoints }) } = {}) {
   const S = { calls: [], logins: 0, refreshes: 0, validAccess: new Set(), validRefresh: new Set(), expireNextAccess: false, data: state };
+  if (!Array.isArray(S.data.accounts)) S.data.accounts = BASE_ACCOUNTS;
   if (!Array.isArray(S.data.recordings)) S.data.recordings = [];
   if (!Array.isArray(S.data.cdr)) S.data.cdr = [];
+  const accountsByNum = new Map(S.data.accounts.map((a) => [a.number, a]));
+  const part = (number, extra) => makePart(accountsByNum, number, extra);
 
   const json = (res, code, obj, headers = {}) => { res.writeHead(code, { 'Content-Type': 'application/json', ...headers }); res.end(JSON.stringify(obj)); };
   const ok = (res, data, code = 200, headers) => json(res, code, { status: 'success', data }, headers);
@@ -139,7 +270,11 @@ export async function startMockVinteo({ state = initialState() } = {}) {
     }
     if (M === 'GET' && (m = path.match(/^\/api\/v1\/participants\/(\w+)$/))) {
       const c = conf(m[1]); if (!c) return fail(res, 404, 'Conference not found');
-      return ok(res, { total: c.participants.length, participants: c.active ? c.participants : c.participants.map((p) => ({ ...p, isOnline: false })), maxParticipants: 0, totalOnline: c.participants.filter((p) => p.isOnline).length }, 200, { 'X-Total-Count': String(c.participants.length) });
+      const all = c.active ? c.participants : c.participants.map((p) => ({ ...p, isOnline: false }));
+      const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0);
+      const limitParam = Number(url.searchParams.get('limit'));
+      const page = Number.isFinite(limitParam) && limitParam > 0 ? all.slice(offset, offset + limitParam) : all.slice(offset);
+      return ok(res, { total: all.length, participants: page, maxParticipants: 0, totalOnline: all.filter((p) => p.isOnline).length }, 200, { 'X-Total-Count': String(all.length) });
     }
     if ((m = path.match(/^\/api\/v1\/layout\/(\w+)$/))) {
       const c = conf(m[1]); if (!c) return fail(res, 404, 'Conference not found');
@@ -162,8 +297,11 @@ export async function startMockVinteo({ state = initialState() } = {}) {
       return ok(res, {});
     }
     if (M === 'GET' && path === '/api/v1/accounts') {
-      const rows = ACCOUNTS.map((a) => ({ ...a, addressBookContact: null, VoIPSecret: 'secret', email: '', source: a.ldapInfo ? 'ldap' : 'local', groups: [], settings: { bandwidth: 2048 }, status: null }));
-      return ok(res, { accounts: rows }, 200, { 'X-Total-Count': String(rows.length) });
+      const rows = S.data.accounts.map((a) => ({ ...a, addressBookContact: null, VoIPSecret: 'secret', email: '', source: a.ldapInfo ? 'ldap' : 'local', groups: [], settings: { bandwidth: 2048 }, status: null }));
+      const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0);
+      const limitParam = Number(url.searchParams.get('limit'));
+      const page = Number.isFinite(limitParam) && limitParam > 0 ? rows.slice(offset, offset + limitParam) : rows.slice(offset);
+      return ok(res, { accounts: page, total: rows.length }, 200, { 'X-Total-Count': String(rows.length) });
     }
     if (M === 'GET' && path === '/api/v1/records') {
       const q = String(url.searchParams.get('search') || '').trim().toLowerCase();
@@ -220,13 +358,22 @@ export async function startMockVinteo({ state = initialState() } = {}) {
       return json(res, 200, { ok: true, conference: c.number, ...(body || {}) });
     }
     if (M === 'GET' && path === '/api/v2/system/licenses') {
-      const online = Object.values(S.data.conferences).reduce((sum, c) => sum + c.participants.filter((p) => p.isOnline).length, 0);
+      const activeParts = Object.values(S.data.conferences).flatMap((c) => (c.active ? c.participants.filter((p) => p.isOnline) : []));
+      let fullHdUsed = 0;
+      let hdUsed = 0;
+      let webRtcUsed = 0;
+      for (const p of activeParts) {
+        if (String(p.type).toUpperCase() === 'WEBRTC') webRtcUsed++;
+        else if (String(p.params?.rxResolution || '').startsWith('1920')) fullHdUsed++;
+        else hdUsed++;
+      }
+      const roundCap = (used, minCap) => Math.max(minCap, Math.ceil((used * 1.35) / 25) * 25);
       return json(res, 200, {
         type: 'static',
-        fullHd: { used: online, total: 20 },
-        hd: { used: 0, total: 40 },
+        fullHd: { used: fullHdUsed, total: roundCap(fullHdUsed, 20) },
+        hd: { used: hdUsed, total: roundCap(hdUsed, 40) },
         sd: { used: 0, total: 60 },
-        webRtc720: { used: 0, total: 30 },
+        webRtc720: { used: webRtcUsed, total: roundCap(webRtcUsed, 30) },
         spectator: { used: 0, total: 100 },
       });
     }

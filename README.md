@@ -76,6 +76,7 @@ Sao chép `.env.example` thành `.env` ở thư mục gốc (hoặc `server/.env
 | `NODE_ENV` | `development` | Đặt `production` để ẩn thông báo lỗi chi tiết nội bộ |
 | `CONSOLE_CONFIG` | `server/config.json` | Đường dẫn tới file cấu hình MCU JSON (cũng có thể truyền qua `argv[2]`) |
 | `AUTH_ENABLED` | `false` (chỉ áp dụng khi tự chạy simulator) | Đặt `true` để bật màn hình đăng nhập RBAC ở chế độ mô phỏng |
+| `SIMULATOR_ENDPOINTS` | `250` (`0..2000`) | Số điểm cầu giả lập bổ sung trong chế độ mô phỏng (phân bố theo 3 miền & ban chuyên môn) |
 | `ADMIN_INITIAL_PASSWORD` | *(trống)* | Mật khẩu khởi tạo cho tài khoản `admin` lần đầu khi chưa có `users.json` |
 | `VINTEO_<MCU_ID>_PASSWORD` | *(trống)* | Ghi đè mật khẩu đăng nhập Vinteo MCU theo `id` (viết HOA, ký tự đặc biệt đổi thành `_`, ví dụ `vinteo-hq` → `VINTEO_VINTEO_HQ_PASSWORD`) |
 | `VINTEO_<MCU_ID>_APIKEY` | *(trống)* | Ghi đè API Key cho Vinteo MCU tương ứng |
