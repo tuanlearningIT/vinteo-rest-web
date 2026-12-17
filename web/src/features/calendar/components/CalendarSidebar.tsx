@@ -215,15 +215,9 @@ export const CalendarSidebar: FC<CalendarSidebarProps> = ({
 
     return (
         <aside
-            className={
-                isDrawer
-                    ? `fixed inset-y-0 left-0 z-50 flex flex-col bg-[var(--cal-surface)] border-r border-[var(--cal-border)] transition-transform duration-200 overflow-hidden shadow-2xl ${
-                          open ? 'w-[264px] translate-x-0' : 'w-[264px] -translate-x-full pointer-events-none'
-                      }`
-                    : `shrink-0 flex flex-col bg-[var(--cal-surface)] border-r border-[var(--cal-border)] transition-[width] duration-200 overflow-hidden ${
-                          open ? 'w-[264px]' : 'w-0 border-r-0'
-                      }`
-            }
+            className={`shrink-0 flex flex-col bg-[var(--cal-surface)] border-r border-[var(--cal-border)] transition-[width] duration-200 overflow-hidden ${
+                open ? 'w-[264px]' : 'w-0 border-r-0'
+            }`}
             aria-hidden={!open}
         >
             <div className="w-[264px] h-full flex flex-col min-h-0">

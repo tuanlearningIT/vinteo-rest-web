@@ -1,12 +1,12 @@
 import type { FC } from 'react';
-import { Activity, Cpu, HardDrive, Network, RefreshCw, Server } from 'lucide-react';
+import { Activity, Cpu, HardDrive, Network, Server } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useSystemStatusQuery } from '@/queries';
 import { formatDuration } from '@/utils/formatters';
 
 export const SystemStatusView: FC<{ mcuId: string }> = ({ mcuId }) => {
   const { t } = useTranslation();
-  const { data, isFetching, refetch } = useSystemStatusQuery(mcuId, !!mcuId);
+  const { data } = useSystemStatusQuery(mcuId, !!mcuId);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -15,14 +15,11 @@ export const SystemStatusView: FC<{ mcuId: string }> = ({ mcuId }) => {
           <Activity size={14} color="var(--text-accent)" />
           {t('admin.systemStatus.title', { mcu: mcuId || '—' })}
         </span>
-        <button type="button" className="ops-btn ops-btn--sm" onClick={() => void refetch()} disabled={isFetching}>
-          <RefreshCw size={12} className={isFetching ? 'ops-spin' : ''} /> {t('common.refresh')}
-        </button>
       </div>
 
       {data && (
         <>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10 }}>
             <div className="ops-subpanel" style={{ padding: 10 }}>
               <div style={{ fontSize: 11, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 5 }}>
                 <Cpu size={12} /> {t('admin.systemStatus.cpuTitle')}

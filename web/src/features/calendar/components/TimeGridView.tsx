@@ -356,9 +356,9 @@ export const TimeGridView: FC<TimeGridViewProps> = ({
                     {/* Day Column Headers */}
                     <div className="shrink-0 flex border-b border-[var(--cal-border)] bg-[var(--cal-surface)]">
                         <div
-                            className={`${gutterWidthClass} shrink-0 border-r border-[var(--cal-border)] flex items-end justify-end px-1.5 pb-1 text-[10px] font-mono text-[var(--cal-text-dim)]`}
+                            className={`${gutterWidthClass} shrink-0 border-r border-[var(--cal-border)] flex items-end justify-center px-1.5 pb-1 text-[10px] font-mono text-[var(--cal-text-dim)] text-center`}
                         >
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center justify-center gap-2">
                                 {hasSecondaryTz && (
                                     <span>{formatTimezoneGmtLabel(settings.secondaryTimezone)}</span>
                                 )}
@@ -402,7 +402,7 @@ export const TimeGridView: FC<TimeGridViewProps> = ({
                     {allDayEvents.length > 0 && (
                         <div className="shrink-0 flex border-b border-[var(--cal-border)] bg-[var(--cal-cell-muted)]">
                             <div
-                                className={`${gutterWidthClass} shrink-0 border-r border-[var(--cal-border)] px-1.5 py-1.5 text-right text-[10px] font-semibold text-[var(--cal-text-dim)]`}
+                                className={`${gutterWidthClass} shrink-0 border-r border-[var(--cal-border)] px-1.5 py-1.5 text-center text-[10px] font-semibold text-[var(--cal-text-dim)] flex items-center justify-center`}
                             >
                                 {t('calendar.grid.allDay')}
                             </div>
@@ -460,7 +460,7 @@ export const TimeGridView: FC<TimeGridViewProps> = ({
                         {HOURS.map((h) => (
                             <div
                                 key={h}
-                                className="absolute left-0 right-0 flex items-start justify-end gap-2 px-1.5 -translate-y-2 text-[10px] font-mono tabular-nums text-[var(--cal-text-dim)]"
+                                className="absolute left-0 right-0 flex items-start justify-center gap-2 px-1.5 -translate-y-2 text-[10px] font-mono tabular-nums text-[var(--cal-text-dim)] text-center"
                                 style={{ top: h * HOUR_HEIGHT }}
                             >
                                 {h > 0 && hasSecondaryTz && (

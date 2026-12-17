@@ -352,8 +352,43 @@
   border-bottom: 1px solid var(--border-subtle);
   background-color: var(--surface-sub);
   flex-shrink: 0;
+  max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
+.ops-workbench-tabs::-webkit-scrollbar {
+  height: 4px;
+}
+
+.ops-workbench-tabs::-webkit-scrollbar-button,
+.ops-workbench-tabs::-webkit-scrollbar-button:single-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.ops-part-filters {
+  margin-left: auto;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  flex-wrap: nowrap;
+  scrollbar-width: thin;
+}
+
+.ops-part-filters::-webkit-scrollbar {
+  height: 4px;
+}
+
+.ops-part-filters::-webkit-scrollbar-button,
+.ops-part-filters::-webkit-scrollbar-button:single-button {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .ops-workbench-tab {
@@ -642,17 +677,31 @@
 .rmx-virtual-skeleton {
   padding: 0 !important;
   border: none !important;
+  font-size: 0;
+  line-height: 0;
   background-image: repeating-linear-gradient(
     to bottom,
     transparent 0px,
-    transparent 8px,
-    rgba(148, 163, 184, 0.16) 8px,
-    rgba(148, 163, 184, 0.16) 19px,
-    transparent 19px,
+    transparent calc((var(--rmx-skel-row-h, 28px) - 12px) / 2),
+    rgba(148, 163, 184, 0.16) calc((var(--rmx-skel-row-h, 28px) - 12px) / 2),
+    rgba(148, 163, 184, 0.16) calc((var(--rmx-skel-row-h, 28px) + 12px) / 2),
+    transparent calc((var(--rmx-skel-row-h, 28px) + 12px) / 2),
     transparent var(--rmx-skel-row-h, 28px)
   );
   background-size: 100% var(--rmx-skel-row-h, 28px);
   pointer-events: none;
+}
+
+.rmx-table--vrow-26 tbody tr:not(.rmx-virtual-spacer-row) {
+  height: 26px;
+}
+
+.rmx-table--vrow-participants tbody tr:not(.rmx-virtual-spacer-row) {
+  height: 31px;
+}
+
+:root[data-touch='1'] .rmx-table--vrow-participants tbody tr:not(.rmx-virtual-spacer-row) {
+  height: 52px;
 }
 
 .rmx-table tbody tr {
@@ -820,6 +869,11 @@
 .ops-admin-body .rmx-table tbody td {
   padding: 11px 14px;
   font-size: 12.5px;
+}
+
+.ops-admin-body .rmx-table--vrow-44 tbody td,
+.ops-admin-body .rmx-table--vrow-56 tbody td {
+  padding: 8px 14px;
 }
 
 .ops-admin-body .rmx-table--vrow-44 tbody tr:not(.rmx-virtual-spacer-row) {

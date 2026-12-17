@@ -19,6 +19,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { getCurrentUiZoom } from '@/constants/layout';
 import type { ConferenceSummary } from '@/types/vinteo';
 import type { ParticipantFilterMode, ParticipantListStats } from '@/utils/participantList';
 import { participantGroupStyles as styles } from './participantGroupStyles';
@@ -112,12 +113,20 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
     }
     const rect = selectRef.current?.getBoundingClientRect();
     if (rect) {
-      const spaceBelow = window.innerHeight - rect.bottom;
-      const openUp = spaceBelow < 240 && rect.top > spaceBelow;
+      const zoom = getCurrentUiZoom();
+      const vw = window.innerWidth / zoom;
+      const vh = window.innerHeight / zoom;
+      const left = rect.left / zoom;
+      const top = rect.top / zoom;
+      const bottom = rect.bottom / zoom;
+      const menuW = Math.min(220, Math.max(180, vw - 16));
+      const clampedLeft = Math.round(Math.max(8, Math.min(left, vw - menuW - 8)));
+      const spaceBelow = vh - bottom;
+      const openUp = spaceBelow < 240 && top > spaceBelow;
       setSelectMenuPos(
         openUp
-          ? { left: Math.max(8, rect.left), bottom: window.innerHeight - rect.top + 4 }
-          : { left: Math.max(8, rect.left), top: rect.bottom + 4 }
+          ? { left: clampedLeft, bottom: Math.round(vh - top + 4) }
+          : { left: clampedLeft, top: Math.round(bottom + 4) }
       );
     }
     setSelectMenuOpen(true);
@@ -389,7 +398,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
           )}
         </div>
 
-        <div className="ops-segmented" style={{ marginLeft: 'auto', flexWrap: 'wrap' }}>
+        <div className="ops-segmented ops-part-filters">
           <button
             type="button"
             className={`ops-segmented__btn${effectiveFilter === 'all' ? ' ops-segmented__btn--active' : ''}`}

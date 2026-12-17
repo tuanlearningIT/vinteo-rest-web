@@ -151,6 +151,7 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
   });
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const centerRef = useRef<HTMLDivElement | null>(null);
 
   const detailConf = detail?.conference;
   const effectiveConf = useMemo(
@@ -246,10 +247,26 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
   }, [effectiveConf?.active]);
 
   useEffect(() => {
+    if (!dropKind) return;
     const clearDrop = () => setDropKind(null);
-    window.addEventListener('dragend', clearDrop);
-    return () => window.removeEventListener('dragend', clearDrop);
-  }, []);
+    const onDocDragOver = (e: globalThis.DragEvent) => {
+      if (e.clientX === 0 && e.clientY === 0) return;
+      const r = centerRef.current?.getBoundingClientRect();
+      if (r && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) {
+        setDropKind(null);
+      }
+    };
+    document.addEventListener('dragover', onDocDragOver);
+    document.addEventListener('drop', clearDrop);
+    document.addEventListener('dragend', clearDrop);
+    window.addEventListener('blur', clearDrop);
+    return () => {
+      document.removeEventListener('dragover', onDocDragOver);
+      document.removeEventListener('drop', clearDrop);
+      document.removeEventListener('dragend', clearDrop);
+      window.removeEventListener('blur', clearDrop);
+    };
+  }, [dropKind]);
 
   useEffect(() => {
     if (!confirmEnd) return;
@@ -534,12 +551,23 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
       />
 
       <div className={`cockpit-room-grid${rightOpen ? '' : ' cockpit-room-grid--solo'}`}>
+        {dropKind && effectiveConf?.active && <div style={styles.dropOverlay} aria-hidden="true" />}
+        {dropKind && effectiveConf?.active && (
+          <div style={styles.dropBanner}>
+            <PhoneOutgoing size={14} />
+            <span>
+              {dropKind === 'group'
+                ? t('room.dropBannerGroup', { room: effectiveConf.name || effectiveConf.id })
+                : workspaceMode === 'list'
+                  ? t('room.dropBannerList', { room: effectiveConf.name || effectiveConf.id })
+                  : t('room.dropBannerBalanced', { room: effectiveConf.name || effectiveConf.id })}
+            </span>
+          </div>
+        )}
         <div
+          ref={centerRef}
           className="cockpit-center"
-          style={{
-            position: 'relative',
-            ...(dropKind ? { outline: '2px dashed var(--accent-primary)', outlineOffset: -4 } : undefined),
-          }}
+          style={{ position: 'relative' }}
           onDragEnter={(e) => {
             if (!effectiveConf?.active) return;
             if (hasInviteDragPayload(e)) {
@@ -560,22 +588,16 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
             if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) {
               return;
             }
+            if (!e.relatedTarget && (e.clientX !== 0 || e.clientY !== 0)) {
+              const r = e.currentTarget.getBoundingClientRect();
+              if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+                return;
+              }
+            }
             setDropKind(null);
           }}
           onDrop={handleCenterDrop}
         >
-          {dropKind && effectiveConf?.active && (
-            <div style={styles.dropBanner}>
-              <PhoneOutgoing size={14} />
-              <span>
-                {dropKind === 'group'
-                  ? t('room.dropBannerGroup', { room: effectiveConf.name || effectiveConf.id })
-                  : workspaceMode === 'list'
-                    ? t('room.dropBannerList', { room: effectiveConf.name || effectiveConf.id })
-                    : t('room.dropBannerBalanced', { room: effectiveConf.name || effectiveConf.id })}
-              </span>
-            </div>
-          )}
 
           {touchMode && touchPick && (
             <div style={styles.touchBanner}>
@@ -646,7 +668,7 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
                       ? { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }
                       : workspaceMode === 'balanced' && stageHeight !== null
                         ? { height: stageHeight, flexShrink: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }
-                        : undefined
+                        : { flexShrink: 0 }
                   }
                 >
                   <SlotStageView
@@ -692,10 +714,6 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
                   className="ops-panel"
                   style={{
                     ...styles.workbench,
-                    flex: 1,
-                    minHeight: 0,
-                    display: 'flex',
-                    flexDirection: 'column',
                     border: 'none',
                     boxShadow: 'none',
                   }}
@@ -830,8 +848,16 @@ const styles: Record<string, CSSProperties> = {
     padding: 16,
     overflow: 'hidden',
   },
-  workbench: { flex: '1 0 auto', display: 'flex', flexDirection: 'column', minWidth: 0 },
+  workbench: { flex: '1 1 0%', minHeight: 260, display: 'flex', flexDirection: 'column', minWidth: 0, overflow: 'hidden' },
   workbenchBody: { padding: 0, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' },
+  dropOverlay: {
+    position: 'absolute',
+    inset: 3,
+    border: '2px dashed var(--accent-primary)',
+    backgroundColor: 'color-mix(in srgb, var(--accent-primary) 4%, transparent)',
+    pointerEvents: 'none',
+    zIndex: Z_INDEX.popover,
+  },
   dropBanner: {
     position: 'absolute',
     bottom: 10,

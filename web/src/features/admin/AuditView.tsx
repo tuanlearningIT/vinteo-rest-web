@@ -1,16 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type FC } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { VirtualSpacerRow } from '@/components/VirtualSpacerRow';
 import { useListVirtualizer } from '@/hooks';
 import { opsApi } from '@/services';
 import type { AuditEntry } from '@/types/vinteo';
 import { formatDateTimeVi, getErrorMessage } from '@/utils/formatters';
 
-export interface AuditViewProps {
-  refreshSignal?: number;
-}
-
-export const AuditView: FC<AuditViewProps> = ({ refreshSignal = 0 }) => {
+export const AuditView: FC = () => {
   const { t } = useTranslation();
   const [auditList, setAuditList] = useState<AuditEntry[]>([]);
   const [search, setSearch] = useState('');
@@ -26,7 +23,8 @@ export const AuditView: FC<AuditViewProps> = ({ refreshSignal = 0 }) => {
     visibleItems,
     topSpacerHeight,
     bottomSpacerHeight,
-  } = useListVirtualizer(auditList, { rowHeight: 36, threshold: 80, resetKey: debouncedSearch });
+    rowHeight,
+  } = useListVirtualizer(auditList, { rowHeight: 44, threshold: 80, resetKey: debouncedSearch });
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search), 300);
@@ -57,15 +55,15 @@ export const AuditView: FC<AuditViewProps> = ({ refreshSignal = 0 }) => {
     return () => {
       cancelled = true;
     };
-  }, [load, refreshSignal]);
+  }, [load]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1, minHeight: 0 }}>
       {error && <div className="ops-error-box">{error}</div>}
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <input
           className="ops-input ops-input--sm"
-          style={{ width: 280 }}
+          style={{ flex: '1 1 180px', maxWidth: 280, minWidth: 0 }}
           placeholder={t('admin.audit.searchPlaceholder')}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -74,7 +72,7 @@ export const AuditView: FC<AuditViewProps> = ({ refreshSignal = 0 }) => {
           }}
         />
         <button type="button" className="ops-btn ops-btn--sm" onClick={() => void load()} disabled={loading}>
-          <RefreshCw size={11} className={loading ? 'ops-spin' : ''} /> {t('admin.audit.searchBtn')}
+          <Search size={11} /> {t('admin.audit.searchBtn')}
         </button>
       </div>
 
@@ -84,7 +82,7 @@ export const AuditView: FC<AuditViewProps> = ({ refreshSignal = 0 }) => {
         style={{ flex: 1, minHeight: 180, overflow: 'auto' }}
         onScroll={isVirtualized ? handleScroll : undefined}
       >
-        <table className="rmx-table rmx-grid">
+        <table className="rmx-table rmx-grid rmx-table--vrow-44">
           <thead>
             <tr>
               <th>{t('admin.audit.colTime')}</th>
@@ -103,11 +101,7 @@ export const AuditView: FC<AuditViewProps> = ({ refreshSignal = 0 }) => {
               </tr>
             ) : (
               <>
-              {topSpacerHeight > 0 && (
-                <tr aria-hidden="true">
-                  <td colSpan={5} style={{ height: topSpacerHeight, padding: 0, border: 0 }} />
-                </tr>
-              )}
+              <VirtualSpacerRow height={topSpacerHeight} colSpan={5} rowHeight={rowHeight} />
               {visibleItems.map((a, idx) => (
                 <tr key={`${a.ts}_${idx}`}>
                   <td className="ops-mono" style={{ whiteSpace: 'nowrap' }}>{formatDateTimeVi(a.ts)}</td>
@@ -121,11 +115,7 @@ export const AuditView: FC<AuditViewProps> = ({ refreshSignal = 0 }) => {
                   </td>
                 </tr>
               ))}
-              {bottomSpacerHeight > 0 && (
-                <tr aria-hidden="true">
-                  <td colSpan={5} style={{ height: bottomSpacerHeight, padding: 0, border: 0 }} />
-                </tr>
-              )}
+              <VirtualSpacerRow height={bottomSpacerHeight} colSpan={5} rowHeight={rowHeight} />
               </>
             )}
           </tbody>

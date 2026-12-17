@@ -1,5 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useState, type FC, type FormEvent } from 'react';
-import { Lock, Plus, RefreshCw, Search, Server, Shield, Trash2, Unlock } from 'lucide-react';
+import { Lock, Plus, Search, Server, Shield, Trash2, Unlock } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { VirtualSpacerRow } from '@/components/VirtualSpacerRow';
@@ -12,10 +12,9 @@ export interface UsersViewProps {
   mcuId?: string;
   currentUserId?: string;
   say: (msg: string, level?: 'info' | 'warn' | 'error') => void;
-  refreshSignal?: number;
 }
 
-export const UsersView: FC<UsersViewProps> = ({ mcuId = '', currentUserId, say, refreshSignal = 0 }) => {
+export const UsersView: FC<UsersViewProps> = ({ mcuId = '', currentUserId, say }) => {
   const { t } = useTranslation();
   const [tab, setTab] = useState<'console' | 'mcu'>('console');
 
@@ -71,7 +70,7 @@ export const UsersView: FC<UsersViewProps> = ({ mcuId = '', currentUserId, say, 
       else void loadMcuUsers();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [tab, loadConsole, loadMcuUsers, refreshSignal]);
+  }, [tab, loadConsole, loadMcuUsers]);
 
   const filteredUsers = useMemo(() => {
     const q = deferredConsoleSearch.trim().toLowerCase();
@@ -94,7 +93,7 @@ export const UsersView: FC<UsersViewProps> = ({ mcuId = '', currentUserId, say, 
     bottomSpacerHeight: consoleBottomSpacerHeight,
     rowHeight: consoleRowHeight,
   } = useListVirtualizer(filteredUsers, {
-    rowHeight: 46,
+    rowHeight: 44,
     threshold: 30,
     resetKey: `console:${deferredConsoleSearch}`,
   });
@@ -182,8 +181,8 @@ export const UsersView: FC<UsersViewProps> = ({ mcuId = '', currentUserId, say, 
           <div className="ops-subpanel" style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10, flexShrink: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
               <strong style={{ fontSize: 13, color: 'var(--text-primary)' }}>{t('admin.users.addConsoleSectionTitle')}</strong>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <div className="ops-search-box" style={{ width: 220 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: '0 1 220px', minWidth: 0 }}>
+                <div className="ops-search-box" style={{ width: '100%', minWidth: 0 }}>
                   <Search size={12} color="var(--text-dim)" />
                   <input
                     className="ops-bare-input"
@@ -192,9 +191,6 @@ export const UsersView: FC<UsersViewProps> = ({ mcuId = '', currentUserId, say, 
                     onChange={(e) => setConsoleSearch(e.target.value)}
                   />
                 </div>
-                <button type="button" className="ops-btn ops-btn--sm" onClick={() => void loadConsole()} disabled={loading}>
-                  <RefreshCw size={12} className={loading ? 'ops-spin' : ''} /> {t('common.refresh')}
-                </button>
               </div>
             </div>
 
@@ -354,8 +350,8 @@ export const UsersView: FC<UsersViewProps> = ({ mcuId = '', currentUserId, say, 
               <strong style={{ fontSize: 13, color: 'var(--text-primary)' }}>
                 {t('admin.users.addMcuSectionTitle')}
               </strong>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <div className="ops-search-box" style={{ width: 220 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: '0 1 220px', minWidth: 0 }}>
+                <div className="ops-search-box" style={{ width: '100%', minWidth: 0 }}>
                   <Search size={12} color="var(--text-dim)" />
                   <input
                     className="ops-bare-input"
@@ -364,9 +360,6 @@ export const UsersView: FC<UsersViewProps> = ({ mcuId = '', currentUserId, say, 
                     onChange={(e) => setMcuSearch(e.target.value)}
                   />
                 </div>
-                <button type="button" className="ops-btn ops-btn--sm" onClick={() => void loadMcuUsers()} disabled={mcuLoading}>
-                  <RefreshCw size={12} className={mcuLoading ? 'ops-spin' : ''} /> {t('common.refresh')}
-                </button>
               </div>
             </div>
 

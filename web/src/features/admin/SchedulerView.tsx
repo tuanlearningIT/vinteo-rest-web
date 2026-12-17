@@ -9,7 +9,6 @@ import {
   Pencil,
   Play,
   Plus,
-  RefreshCw,
   Save,
   Search,
   Server,
@@ -126,7 +125,7 @@ export const SchedulerView: FC<SchedulerViewProps> = ({ mcuId, confs, say, onOpe
   });
 
   // --- Console Auto Schedules State ---
-  const { data: schedules = [], isFetching, refetch } = useSchedulesQuery(true);
+  const { data: schedules = [] } = useSchedulesQuery(true);
   const openRoom = useOpsStore((s) => s.openRoom);
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
@@ -344,9 +343,6 @@ export const SchedulerView: FC<SchedulerViewProps> = ({ mcuId, confs, say, onOpe
               onClick={() => setShowTempForm((v) => !v)}
             >
               <Sparkles size={12} /> {t('admin.scheduler.tempBtn')}
-            </button>
-            <button type="button" className="ops-btn ops-btn--sm" disabled={mcuLoading} onClick={() => void loadMcuSchedules()}>
-              <RefreshCw size={12} className={mcuLoading ? 'ops-spin' : ''} /> {t('common.refresh')}
             </button>
           </div>
         )}
@@ -626,15 +622,6 @@ export const SchedulerView: FC<SchedulerViewProps> = ({ mcuId, confs, say, onOpe
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className="ops-btn ops-btn--sm"
-                disabled={isFetching}
-                onClick={() => void refetch()}
-              >
-                <RefreshCw size={12} className={isFetching ? 'ops-spin' : ''} /> {t('common.refresh')}
-              </button>
-
               {onOpenCalendar && (
                 <button
                   type="button"

@@ -1,12 +1,12 @@
 import type { FC } from 'react';
-import { Code2, RefreshCw } from 'lucide-react';
+import { Code2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { getIntlLocale } from '@/i18n';
 import { useDeveloperLogsQuery } from '@/queries';
 
-export const DeveloperLogsView: FC<{ refreshSignal?: number }> = () => {
+export const DeveloperLogsView: FC = () => {
   const { t } = useTranslation();
-  const { data = [], isFetching, refetch } = useDeveloperLogsQuery(150);
+  const { data = [] } = useDeveloperLogsQuery(150);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1, minHeight: 0 }}>
@@ -15,9 +15,6 @@ export const DeveloperLogsView: FC<{ refreshSignal?: number }> = () => {
           <Code2 size={14} color="var(--text-accent)" />
           {t('admin.developerLogs.title')}
         </span>
-        <button type="button" className="ops-btn ops-btn--sm" onClick={() => void refetch()} disabled={isFetching}>
-          <RefreshCw size={12} className={isFetching ? 'ops-spin' : ''} /> {t('common.refresh')}
-        </button>
       </div>
       <div className="rmx-table-wrap" style={{ flex: 1, minHeight: 180, overflow: 'auto' }}>
         <table className="rmx-table rmx-grid">

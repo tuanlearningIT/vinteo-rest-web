@@ -1,13 +1,14 @@
-import { lazy, Suspense, useState, type FC } from 'react';
+import { Suspense, useState, type FC } from 'react';
 import { FileClock, History, KeyRound, Loader2, LogOut, Moon, Radio, Sun } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { useOpsAuth, useOpsInfra } from '@/context';
 import { translateRole } from '@/i18n';
 import type { ThemeMode } from '@/types/vinteo';
+import { lazyWithRetry } from '@/utils/lazyWithRetry';
 
-const AuditView = lazy(() => import('@/features/admin/AuditView'));
-const CdrHistoryView = lazy(() => import('@/features/admin/CdrHistoryView'));
+const AuditView = lazyWithRetry(() => import('@/features/admin/AuditView'));
+const CdrHistoryView = lazyWithRetry(() => import('@/features/admin/CdrHistoryView'));
 
 type PortalTab = 'audit' | 'cdr';
 

@@ -16,10 +16,9 @@ export interface TemplatesAdminViewProps {
   mcuId: string;
   confs: ConferenceSummary[];
   onRefreshData: () => void;
-  refreshSignal?: number;
 }
 
-export const TemplatesAdminView: FC<TemplatesAdminViewProps> = ({ mcuId, confs, onRefreshData, refreshSignal = 0 }) => {
+export const TemplatesAdminView: FC<TemplatesAdminViewProps> = ({ mcuId, confs, onRefreshData }) => {
   const { t } = useTranslation();
   const [templates, setTemplates] = useState<TemplateItem[]>([]);
   const [search, setSearch] = useState('');
@@ -101,7 +100,7 @@ export const TemplatesAdminView: FC<TemplatesAdminViewProps> = ({ mcuId, confs, 
     return () => {
       cancelled = true;
     };
-  }, [load, refreshSignal]);
+  }, [load]);
 
   const resetForm = () => {
     setEditingId(null);

@@ -1,5 +1,4 @@
 import {
-  lazy,
   memo,
   Suspense,
   useCallback,
@@ -37,12 +36,13 @@ import type {
   TemplateItem,
 } from '@/types/vinteo';
 import { readStorage, writeStorage } from '@/utils/formatters';
+import { lazyWithRetry } from '@/utils/lazyWithRetry';
 import { buildOnlineIdSet, computeOnlineIdKey } from '@/utils/participantList';
 
-const AdminModalShell = lazy(() => import('@/pages/admin-console/AdminModalShell'));
-const CalendarPage = lazy(() => import('@/features/calendar').then((m) => ({ default: m.CalendarPage })));
-const PortalView = lazy(() => import('@/pages/portal/PortalView'));
-const ChangePasswordModal = lazy(() => import('@/features/auth').then((m) => ({ default: m.ChangePasswordModal })));
+const AdminModalShell = lazyWithRetry(() => import('@/pages/admin-console/AdminModalShell'));
+const CalendarPage = lazyWithRetry(() => import('@/features/calendar').then((m) => ({ default: m.CalendarPage })));
+const PortalView = lazyWithRetry(() => import('@/pages/portal/PortalView'));
+const ChangePasswordModal = lazyWithRetry(() => import('@/features/auth').then((m) => ({ default: m.ChangePasswordModal })));
 
 function isCalendarHash(): boolean {
   if (typeof window === 'undefined') return false;
@@ -200,7 +200,7 @@ export default function App() {
   const { openTabs, activeConfId, selectTab, closeTab, deselectTab, ensureDefaultTab, pruneTabs, resetTabs } = useRoomTabs();
 
   const { booting, user, hasPerm, branding, setBrandingLocal, clearMustChangePassword, login, logout } = useOpsAuth();
-  const { mcus, selectedMcu, setSelectedMcu, activeMcu, busy, portUsed, portTotal, licenseSummary, refreshAll, refreshMcuData } = useOpsInfra();
+  const { mcus, selectedMcu, setSelectedMcu, activeMcu, portUsed, portTotal, licenseSummary, refreshAll, refreshMcuData } = useOpsInfra();
   const { online, alerts, unreadAlerts, say, run, markAlertsRead, clearAlerts } = useOpsAlerts();
   const { directory, groups, sharedAb, templates, refreshGroups } = useOpsDirectory();
   const roomStore = useOpsRoomStore();
@@ -254,7 +254,6 @@ export default function App() {
   const toggleRight = useCallback(() => setRightOpen((v) => !v), []);
   const openCreateConf = useCallback(() => setShowCreateConfPrompt(true), []);
   const openChangePw = useCallback(() => setShowChangePw(true), []);
-  const handleRefreshMcu = useCallback(() => void refreshMcuData(true), [refreshMcuData]);
 
   const [showCalendar, setShowCalendar] = useState<boolean>(() => isCalendarHash());
 
@@ -607,8 +606,6 @@ export default function App() {
           selectedConf={activeConfId}
           onSelectConf={handleSelectSidebarConf}
           onCreateConf={openCreateConf}
-          onRefresh={handleRefreshMcu}
-          busy={busy}
           systemStatus={systemStatus}
           licenseSummary={licenseSummary}
           onConfAction={sidebarConfAction}

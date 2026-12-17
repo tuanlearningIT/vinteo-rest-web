@@ -1,12 +1,12 @@
 import type { FC } from 'react';
-import { RefreshCw, ShieldAlert } from 'lucide-react';
+import { ShieldAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { getIntlLocale } from '@/i18n';
 import { useSecurityLogsQuery } from '@/queries';
 
-export const SecurityLogsView: FC<{ refreshSignal?: number }> = () => {
+export const SecurityLogsView: FC = () => {
   const { t } = useTranslation();
-  const { data = [], isFetching, refetch } = useSecurityLogsQuery(150);
+  const { data = [] } = useSecurityLogsQuery(150);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1, minHeight: 0 }}>
@@ -15,9 +15,6 @@ export const SecurityLogsView: FC<{ refreshSignal?: number }> = () => {
           <ShieldAlert size={14} color="var(--status-warning-end)" />
           {t('admin.securityLogs.title')}
         </span>
-        <button type="button" className="ops-btn ops-btn--sm" onClick={() => void refetch()} disabled={isFetching}>
-          <RefreshCw size={12} className={isFetching ? 'ops-spin' : ''} /> {t('common.refresh')}
-        </button>
       </div>
       <div className="rmx-table-wrap" style={{ flex: 1, minHeight: 180, overflow: 'auto' }}>
         <table className="rmx-table rmx-grid">

@@ -35,8 +35,6 @@ export interface ClusterSidebarProps {
   selectedConf: string;
   onSelectConf: (id: string) => void;
   onCreateConf?: () => void;
-  onRefresh?: () => void;
-  busy?: boolean;
   systemStatus?: VinteoSystemStatus | null;
   licenseSummary?: VinteoLicenseSummary | null;
   onConfAction?: {

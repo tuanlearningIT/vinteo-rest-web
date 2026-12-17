@@ -1,6 +1,6 @@
 import type { FC } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Key, RefreshCw } from 'lucide-react';
+import { Key } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { translateLicenseBucket } from '@/i18n';
 import { queryKeys } from '@/queries';
@@ -9,7 +9,7 @@ import type { VinteoLicenseSummary } from '@/types/vinteo';
 
 export const LicensesDevView: FC<{ mcuId: string }> = ({ mcuId }) => {
   const { t } = useTranslation();
-  const { data, isFetching, refetch } = useQuery({
+  const { data } = useQuery({
     queryKey: queryKeys.licenses(mcuId),
     queryFn: async () => (await opsApi.licenses(mcuId)) as unknown as VinteoLicenseSummary,
     enabled: !!mcuId,
@@ -24,9 +24,6 @@ export const LicensesDevView: FC<{ mcuId: string }> = ({ mcuId }) => {
           <Key size={14} color="var(--text-accent)" />
           {t('admin.licensesView.title', { mcu: mcuId || '—' })}
         </span>
-        <button type="button" className="ops-btn ops-btn--sm" onClick={() => void refetch()} disabled={isFetching}>
-          <RefreshCw size={12} className={isFetching ? 'ops-spin' : ''} /> {t('common.refresh')}
-        </button>
       </div>
 
       {data && (

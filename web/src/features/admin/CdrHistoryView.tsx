@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FC } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Download, FileSpreadsheet, FileText, History, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { Download, FileSpreadsheet, FileText, History, Plus, Search, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { RmxModal } from '@/components/RmxModal';
 import { VirtualSpacerRow } from '@/components/VirtualSpacerRow';
@@ -12,7 +12,6 @@ import { formatDateTimeVi, formatDuration, getErrorMessage } from '@/utils/forma
 export interface CdrHistoryViewProps {
   mcuId: string;
   say?: (msg: string, level?: 'info' | 'warn' | 'error') => void;
-  refreshSignal?: number;
 }
 
 function extractCdr(res: unknown): CdrRecord[] {
@@ -29,7 +28,7 @@ function extractCdr(res: unknown): CdrRecord[] {
 const defaultTo = () => new Date().toISOString().slice(0, 10);
 const defaultFrom = () => new Date(Date.now() - 7 * 86400e3).toISOString().slice(0, 10);
 
-export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say, refreshSignal = 0 }) => {
+export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say }) => {
   const { t } = useTranslation();
   const [tab, setTab] = useState<'records' | 'reports'>('records');
   const [cdrList, setCdrList] = useState<CdrRecord[]>([]);
@@ -129,7 +128,7 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say, refreshSig
       else void loadReports();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [tab, loadRecords, loadReports, refreshSignal]);
+  }, [tab, loadRecords, loadReports]);
 
   const openByePacket = async (id: string) => {
     setByeLoading(true);
@@ -257,7 +256,7 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say, refreshSig
               <option value="1000">{t('admin.cdr.limitRowsOption', { count: 1000 })}</option>
             </select>
             <button type="button" className="ops-btn ops-btn--sm ops-btn--primary" onClick={() => void loadRecords()} disabled={loading}>
-              <RefreshCw size={12} className={loading ? 'ops-spin' : ''} /> {t('admin.cdr.lookupBtn')}
+              <Search size={12} /> {t('admin.cdr.lookupBtn')}
             </button>
             <button type="button" className="ops-btn ops-btn--sm" onClick={exportCsv} disabled={cdrList.length === 0}>
               <Download size={12} /> {t('admin.cdr.exportCsvBtn')}
@@ -370,9 +369,6 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say, refreshSig
             </select>
             <button type="button" className="ops-btn ops-btn--sm ops-btn--primary" onClick={() => void createServerReport()}>
               <Plus size={12} /> {t('admin.cdr.repCreateBtn')}
-            </button>
-            <button type="button" className="ops-btn ops-btn--sm" disabled={reportsLoading} onClick={() => void loadReports()}>
-              <RefreshCw size={12} className={reportsLoading ? 'ops-spin' : ''} /> {t('common.refresh')}
             </button>
           </div>
 

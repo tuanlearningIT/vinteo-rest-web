@@ -245,7 +245,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
             : styles.stageWrap),
           ...(backgroundUrl
             ? {
-                backgroundImage: `linear-gradient(color-mix(in srgb, var(--surface-panel) 80%, transparent), color-mix(in srgb, var(--surface-panel) 84%, transparent)), url(${backgroundUrl})`,
+                backgroundImage: `linear-gradient(color-mix(in srgb, var(--surface-panel) 16%, transparent), color-mix(in srgb, var(--surface-panel) 22%, transparent)), url(${backgroundUrl})`,
                 backgroundSize: 'cover',
                 backgroundPosition: 'center',
               }
@@ -253,7 +253,19 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
         }}
       >
         {!mosaic || mosaic.auto ? (
-          <div style={styles.autoBox}>
+          <div
+            style={
+              backgroundUrl
+                ? {
+                    ...styles.autoBox,
+                    backgroundColor: 'color-mix(in srgb, var(--surface-panel) 78%, transparent)',
+                    backdropFilter: 'blur(6px)',
+                    borderRadius: 10,
+                    border: '1px solid var(--border-default)',
+                  }
+                : styles.autoBox
+            }
+          >
             <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-primary)' }}>
               {t('stage.autoTitle')}
             </div>
@@ -320,13 +332,11 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                   onDragEnter={(e) => {
                     if (!hasDragPayload(e) || hasGroupDragPayload(e)) return;
                     allowDrop(e);
-                    e.stopPropagation();
                     if (overIdx !== idx) setOverIdx(idx);
                   }}
                   onDragOver={(e) => {
                     if (!hasDragPayload(e) || hasGroupDragPayload(e)) return;
                     allowDrop(e);
-                    e.stopPropagation();
                     if (overIdx !== idx) setOverIdx(idx);
                   }}
                   onDragLeave={(e) => {
@@ -357,11 +367,18 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                     background:
                       isHover || isTouchTarget
                         ? 'var(--surface-hover-drop)'
-                        : isSpeaking
-                          ? 'color-mix(in srgb, var(--status-success) 10%, var(--surface-stage-tile))'
-                          : pid
-                            ? 'var(--surface-stage-tile)'
-                            : 'var(--surface-stage-tile-empty)',
+                        : backgroundUrl
+                          ? isSpeaking
+                            ? 'color-mix(in srgb, var(--status-success) 16%, color-mix(in srgb, var(--surface-panel) 62%, transparent))'
+                            : pid
+                              ? 'color-mix(in srgb, var(--surface-panel) 62%, transparent)'
+                              : 'color-mix(in srgb, var(--surface-panel) 34%, transparent)'
+                          : isSpeaking
+                            ? 'color-mix(in srgb, var(--status-success) 10%, var(--surface-stage-tile))'
+                            : pid
+                              ? 'var(--surface-stage-tile)'
+                              : 'var(--surface-stage-tile-empty)',
+                    ...(backgroundUrl ? { backdropFilter: 'blur(2px)' } : undefined),
                     borderColor: isPickedCell
                       ? 'var(--status-warning)'
                       : isHover || isTouchTarget

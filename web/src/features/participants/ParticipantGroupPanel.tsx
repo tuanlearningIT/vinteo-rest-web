@@ -17,6 +17,7 @@ import { Loader2, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ContextMenu, useContextMenu } from '@/components/context-menu';
 import { buildParticipantMenuItems } from '@/components/context-menu/contextMenuActions';
+import { getCurrentUiZoom } from '@/constants/layout';
 import type { ConferenceSummary, DragPayload, ParticipantInfo } from '@/types/vinteo';
 import {
   computeParticipantStats,
@@ -157,7 +158,7 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
     });
   }, [parts, selParts.length, setSelParts]);
 
-  const rowHeight = touchMode ? 46 : VIRTUAL_ROW_HEIGHT;
+  const rowHeight = touchMode ? 52 : VIRTUAL_ROW_HEIGHT;
   const viewportHRef = useRef(viewportH);
   const visibleLenRef = useRef(0);
   const scrollKeyRef = useRef(scrollKey);
@@ -488,12 +489,25 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
   const handleOpenPinMenu = useCallback((pid: string, label: string, rect: DOMRect) => {
     setPinMenu((cur) => {
       if (cur && cur.confId === currentConfIdRef.current && cur.pid === pid) return null;
+      const zoom = getCurrentUiZoom();
+      const vw = window.innerWidth / zoom;
+      const vh = window.innerHeight / zoom;
+      const left = rect.left / zoom;
+      const top = rect.top / zoom;
+      const bottom = rect.bottom / zoom;
+      const menuW = Math.min(210, Math.max(150, vw - 16));
+      const clampedLeft = Math.round(Math.max(8, Math.min(left - 90, vw - menuW - 8)));
+      const clampedTop = Math.round(
+        vh - bottom < 180 && top > vh - bottom
+          ? Math.max(8, top - 160)
+          : Math.min(bottom + 4, Math.max(8, vh - 220))
+      );
       return {
         confId: currentConfIdRef.current,
         pid,
         label,
-        left: Math.max(8, rect.left - 90),
-        top: rect.bottom + 4,
+        left: clampedLeft,
+        top: clampedTop,
       };
     });
   }, []);
@@ -594,7 +608,7 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
         style={{ flex: 1, minHeight: 0, overflow: 'auto' }}
         onScroll={isVirtualized ? handleTableScroll : undefined}
       >
-        <table className="rmx-table rmx-grid">
+        <table className="rmx-table rmx-grid rmx-table--vrow-participants">
           <thead>
             <tr>
               <th style={{ width: 28, textAlign: 'center' }}>

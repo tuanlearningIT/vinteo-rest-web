@@ -1,6 +1,6 @@
 import { useState, type FC, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Network, Pencil, Plus, Power, RefreshCw, Save, Trash2, X } from 'lucide-react';
+import { Network, Pencil, Plus, Power, Save, Trash2, X } from 'lucide-react';
 import { useDeleteGatewayMutation, useGatewaysQuery, useSaveGatewayMutation } from '@/queries';
 import { opsApi } from '@/services';
 import type { VinteoGateway } from '@/types/vinteo';
@@ -33,7 +33,7 @@ export const GatewaysView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
   say,
 }) => {
   const { t } = useTranslation();
-  const { data: gateways = [], isFetching, refetch } = useGatewaysQuery(mcuId, !!mcuId);
+  const { data: gateways = [], refetch } = useGatewaysQuery(mcuId, !!mcuId);
   const saveMut = useSaveGatewayMutation(mcuId);
   const delMut = useDeleteGatewayMutation(mcuId);
   const [form, setForm] = useState<GwFormState>(EMPTY_FORM);
@@ -199,9 +199,6 @@ export const GatewaysView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
             <X size={12} /> {t('common.cancel')}
           </button>
         )}
-        <button type="button" className="ops-btn ops-btn--sm" disabled={isFetching} onClick={() => void refetch()}>
-          <RefreshCw size={12} className={isFetching ? 'ops-spin' : ''} />
-        </button>
       </form>
 
       <div className="rmx-table-wrap" style={{ flex: 1, minHeight: 180, overflow: 'auto' }}>

@@ -1,14 +1,15 @@
-import { lazy, memo, Suspense, useState, type FC } from 'react';
+import { memo, Suspense, useState, type FC } from 'react';
 import { KeyRound, Loader2, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { RmxModal } from '@/components/RmxModal';
 import { opsApi, type LockConferenceOptions } from '@/services/opsApi';
 import type { ConferenceSummary, DirectoryEntry, ParticipantInfo } from '@/types/vinteo';
+import { lazyWithRetry } from '@/utils/lazyWithRetry';
 import type { PendingRoomCmd } from './RoomCommandStrip';
 
-const InviteDialog = lazy(() => import('@/features/operations').then((m) => ({ default: m.InviteDialog })));
-const ParticipantAdvancedModal = lazy(() =>
+const InviteDialog = lazyWithRetry(() => import('@/features/operations').then((m) => ({ default: m.InviteDialog })));
+const ParticipantAdvancedModal = lazyWithRetry(() =>
   import('@/features/participants/ParticipantAdvancedModal').then((m) => ({ default: m.ParticipantAdvancedModal }))
 );
 

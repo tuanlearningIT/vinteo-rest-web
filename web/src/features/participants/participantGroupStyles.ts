@@ -31,7 +31,7 @@ export const lossColor = (v?: number | null): string => {
 };
 
 export const participantGroupStyles: Record<string, CSSProperties> = {
-  wrap: { display: 'flex', flexDirection: 'column', gap: 0, flex: 1, minHeight: 0 },
+  wrap: { display: 'flex', flexDirection: 'column', gap: 0, flex: '1 1 0%', minWidth: 0, minHeight: 0, overflow: 'hidden' },
   toolbar: {
     display: 'flex',
     alignItems: 'center',
@@ -39,12 +39,14 @@ export const participantGroupStyles: Record<string, CSSProperties> = {
     flexWrap: 'wrap',
     padding: '6px 8px',
     borderBottom: '1px solid var(--border-subtle)',
+    flexShrink: 0,
   },
   iconGroup: { display: 'inline-flex', alignItems: 'center', gap: 2 },
   actBtn: { width: 21, height: 21, padding: 0 },
   selectDrop: {
     position: 'fixed',
     minWidth: 215,
+    maxWidth: 'calc(100vw / var(--ui-zoom, 1) - 16px)',
     padding: 5,
     zIndex: Z_INDEX.popover,
     display: 'flex',
@@ -72,7 +74,7 @@ export const participantGroupStyles: Record<string, CSSProperties> = {
     fontWeight: 700,
     color: 'var(--text-muted)',
   },
-  transferBar: { display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', flexWrap: 'wrap' },
+  transferBar: { display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', flexWrap: 'wrap', flexShrink: 0 },
   rowActBtn: { width: 21, height: 21, padding: 0 },
   rowActOff: {
     backgroundColor: 'var(--badge-red-bg)',

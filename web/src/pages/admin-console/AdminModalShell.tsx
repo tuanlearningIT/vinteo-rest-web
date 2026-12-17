@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type ComponentType, type CSSProperties, type FC } from 'react';
+import { Suspense, useEffect, useState, type ComponentType, type CSSProperties, type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Activity,
@@ -25,23 +25,24 @@ import {
 } from 'lucide-react';
 import { useViewportTier } from '@/hooks/useViewportTier';
 import type { AdminModuleKey, AuthUser, BrandingConfig, ConferenceSummary, Permission } from '@/types/vinteo';
+import { lazyWithRetry } from '@/utils/lazyWithRetry';
 
-const SchedulerView = lazy(() => import('@/features/admin/SchedulerView'));
-const AddressBookAdminView = lazy(() => import('@/features/admin/AddressBookAdminView'));
-const TemplatesAdminView = lazy(() => import('@/features/admin/TemplatesAdminView'));
-const ConferencesAdminView = lazy(() => import('@/features/admin/ConferencesAdminView'));
-const AuditView = lazy(() => import('@/features/admin/AuditView'));
-const CdrHistoryView = lazy(() => import('@/features/admin/CdrHistoryView'));
-const UsersView = lazy(() => import('@/features/admin/UsersView'));
-const BrandingSettingsView = lazy(() => import('@/features/admin/BrandingSettingsView'));
-const LicensesDevView = lazy(() => import('@/features/admin/LicensesDevView'));
-const SecurityLogsView = lazy(() => import('@/features/admin/SecurityLogsView'));
-const DeveloperLogsView = lazy(() => import('@/features/admin/DeveloperLogsView'));
-const SystemStatusView = lazy(() => import('@/features/admin/SystemStatusView'));
-const GatewaysView = lazy(() => import('@/features/admin/GatewaysView'));
-const SystemSettingsView = lazy(() => import('@/features/admin/SystemSettingsView'));
-const WebhooksView = lazy(() => import('@/features/admin/WebhooksView'));
-const OAuthKeysView = lazy(() => import('@/features/admin/OAuthKeysView'));
+const SchedulerView = lazyWithRetry(() => import('@/features/admin/SchedulerView'));
+const AddressBookAdminView = lazyWithRetry(() => import('@/features/admin/AddressBookAdminView'));
+const TemplatesAdminView = lazyWithRetry(() => import('@/features/admin/TemplatesAdminView'));
+const ConferencesAdminView = lazyWithRetry(() => import('@/features/admin/ConferencesAdminView'));
+const AuditView = lazyWithRetry(() => import('@/features/admin/AuditView'));
+const CdrHistoryView = lazyWithRetry(() => import('@/features/admin/CdrHistoryView'));
+const UsersView = lazyWithRetry(() => import('@/features/admin/UsersView'));
+const BrandingSettingsView = lazyWithRetry(() => import('@/features/admin/BrandingSettingsView'));
+const LicensesDevView = lazyWithRetry(() => import('@/features/admin/LicensesDevView'));
+const SecurityLogsView = lazyWithRetry(() => import('@/features/admin/SecurityLogsView'));
+const DeveloperLogsView = lazyWithRetry(() => import('@/features/admin/DeveloperLogsView'));
+const SystemStatusView = lazyWithRetry(() => import('@/features/admin/SystemStatusView'));
+const GatewaysView = lazyWithRetry(() => import('@/features/admin/GatewaysView'));
+const SystemSettingsView = lazyWithRetry(() => import('@/features/admin/SystemSettingsView'));
+const WebhooksView = lazyWithRetry(() => import('@/features/admin/WebhooksView'));
+const OAuthKeysView = lazyWithRetry(() => import('@/features/admin/OAuthKeysView'));
 
 export interface AdminModalShellProps {
   moduleKey: AdminModuleKey;
@@ -423,5 +424,5 @@ const styles: Record<string, CSSProperties> = {
     minHeight: 0,
     zIndex: 25,
   },
-  body: { flex: 1, minHeight: 0, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column' },
+  body: { flex: 1, minHeight: 0, minWidth: 0, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column' },
 };

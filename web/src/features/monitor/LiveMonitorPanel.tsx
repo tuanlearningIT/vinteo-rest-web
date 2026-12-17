@@ -136,7 +136,7 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
               height: videoHeight ?? (isLive ? 210 : 156),
               ...(!isLive && backgroundUrl
                 ? {
-                    backgroundImage: `linear-gradient(rgba(8, 13, 24, 0.72), rgba(8, 13, 24, 0.78)), url(${backgroundUrl})`,
+                    backgroundImage: `linear-gradient(rgba(8, 13, 24, 0.34), rgba(8, 13, 24, 0.42)), url(${backgroundUrl})`,
                     backgroundSize: 'cover',
                     backgroundPosition: 'center',
                   }

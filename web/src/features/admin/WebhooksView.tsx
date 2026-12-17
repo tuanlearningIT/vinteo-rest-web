@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FC, type FormEvent } from 'react';
-import { Activity, History, Pencil, Plus, Power, Radio, RefreshCw, Save, Trash2, Webhook, X } from 'lucide-react';
+import { Activity, History, Pencil, Plus, Power, Radio, Save, Trash2, Webhook, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { getIntlLocale } from '@/i18n';
 import { useDeleteWebhookMutation, useSaveWebhookMutation, useWebhooksQuery } from '@/queries';
@@ -22,7 +22,6 @@ export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
   const [daemon, setDaemon] = useState<VinteoWebhookDaemonStatus | null>(null);
   const [eventTypes, setEventTypes] = useState<string[]>(DEFAULT_EVENTS);
   const [eventsLog, setEventsLog] = useState<VinteoWebhookEventItem[]>([]);
-  const [loadingMeta, setLoadingMeta] = useState(false);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -35,22 +34,17 @@ export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
 
   const loadMeta = useCallback(async () => {
     if (!mcuId) return;
-    setLoadingMeta(true);
-    try {
-      const [d, types, evts] = await Promise.all([
-        opsApi.webhookDaemon(mcuId).catch(() => null),
-        opsApi.webhookEventTypes(mcuId).catch(() => DEFAULT_EVENTS),
-        opsApi.webhookEvents(mcuId, 100).catch(() => [] as VinteoWebhookEventItem[]),
-      ]);
-      if (d) setDaemon(d);
-      if (Array.isArray(types) && types.length > 0) {
-        const filtered = types.filter((ev) => !/^(recording|webcast)\b/i.test(ev));
-        setEventTypes(filtered.length > 0 ? filtered : DEFAULT_EVENTS);
-      }
-      if (Array.isArray(evts)) setEventsLog(evts);
-    } finally {
-      setLoadingMeta(false);
+    const [d, types, evts] = await Promise.all([
+      opsApi.webhookDaemon(mcuId).catch(() => null),
+      opsApi.webhookEventTypes(mcuId).catch(() => DEFAULT_EVENTS),
+      opsApi.webhookEvents(mcuId, 100).catch(() => [] as VinteoWebhookEventItem[]),
+    ]);
+    if (d) setDaemon(d);
+    if (Array.isArray(types) && types.length > 0) {
+      const filtered = types.filter((ev) => !/^(recording|webcast)\b/i.test(ev));
+      setEventTypes(filtered.length > 0 ? filtered : DEFAULT_EVENTS);
     }
+    if (Array.isArray(evts)) setEventsLog(evts);
   }, [mcuId]);
 
   useEffect(() => {
@@ -204,17 +198,6 @@ export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
             {t('admin.webhooks.daemonLabel')} {daemon ? (daemon.running ? t('admin.webhooks.daemonRunning') : daemon.status || t('admin.webhooks.daemonStopped')) : '—'}
             {daemon?.queueSize != null ? ` · ${t('admin.webhooks.daemonQueue', { count: daemon.queueSize })}` : ''}
           </span>
-          <button
-            type="button"
-            className="ops-btn ops-btn--xs"
-            disabled={loadingMeta}
-            onClick={() => {
-              void refetch();
-              void loadMeta();
-            }}
-          >
-            <RefreshCw size={11} className={loadingMeta ? 'ops-spin' : ''} /> {t('common.refresh')}
-          </button>
         </div>
       </div>
 

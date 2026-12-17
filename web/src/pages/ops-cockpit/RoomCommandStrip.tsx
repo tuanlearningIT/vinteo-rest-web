@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef, useState, type CSSProperties, type FC } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   LayoutTemplate,
@@ -15,6 +16,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { getCurrentUiZoom } from '@/constants/layout';
 import { SmartLayoutPicker } from '@/features/workspace';
 import { Z_INDEX } from '@/styles/zIndex';
 import type { ConferenceDetail, ConferenceSummary } from '@/types/vinteo';
@@ -65,25 +67,71 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
 }) => {
   const { t } = useTranslation();
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
+  const [modeMenuPos, setModeMenuPos] = useState<{ left: number; top?: number; bottom?: number }>({
+    left: 8,
+    top: 8,
+  });
   const modeMenuRef = useRef<HTMLDivElement | null>(null);
+  const modeMenuPopRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!modeMenuOpen) return;
     const onDocClick = (e: MouseEvent) => {
-      if (modeMenuRef.current && e.target instanceof Node && !modeMenuRef.current.contains(e.target)) {
+      const target = e.target;
+      if (
+        target instanceof Node &&
+        !modeMenuRef.current?.contains(target) &&
+        !modeMenuPopRef.current?.contains(target)
+      ) {
         setModeMenuOpen(false);
       }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setModeMenuOpen(false);
     };
+    const onResize = () => setModeMenuOpen(false);
+    const onScroll = (e: Event) => {
+      const target = e.target;
+      if (target instanceof Node && modeMenuPopRef.current?.contains(target)) return;
+      setModeMenuOpen(false);
+    };
     document.addEventListener('mousedown', onDocClick);
     window.addEventListener('keydown', onKey);
+    window.addEventListener('resize', onResize);
+    window.addEventListener('scroll', onScroll, true);
     return () => {
       document.removeEventListener('mousedown', onDocClick);
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('scroll', onScroll, true);
     };
   }, [modeMenuOpen]);
+
+  const toggleModeMenu = () => {
+    if (modeMenuOpen) {
+      setModeMenuOpen(false);
+      return;
+    }
+    const rect = modeMenuRef.current?.getBoundingClientRect();
+    if (rect) {
+      const zoom = getCurrentUiZoom();
+      const vw = window.innerWidth / zoom;
+      const vh = window.innerHeight / zoom;
+      const right = rect.right / zoom;
+      const top = rect.top / zoom;
+      const bottom = rect.bottom / zoom;
+      const menuW = Math.min(220, Math.max(170, vw - 16));
+      const clampedLeft = Math.round(Math.max(8, Math.min(right - menuW, vw - menuW - 8)));
+      const spaceBelow = vh - bottom;
+      const openUp = spaceBelow < 180 && top > spaceBelow;
+      setModeMenuPos(
+        openUp
+          ? { left: clampedLeft, bottom: Math.round(vh - top + 4) }
+          : { left: clampedLeft, top: Math.round(bottom + 4) }
+      );
+    }
+    setModeMenuOpen(true);
+  };
 
   const modeLabel =
     workspaceMode === 'list'
@@ -180,8 +228,6 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
           </button>
         )}
 
-        <span className="ops-divider-v" />
-
         <div className="ops-cmd-layout-wrap">
           <SmartLayoutPicker
             currentCode={detail?.layout?.mosaic ?? effectiveConf?.layout ?? null}
@@ -206,8 +252,6 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
           </button>
         )}
 
-        <span className="ops-divider-v" />
-
         <div ref={modeMenuRef} style={{ position: 'relative' }}>
           <button
             type="button"
@@ -216,7 +260,7 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
             aria-haspopup="menu"
             aria-expanded={modeMenuOpen}
             aria-label={t('room.workspaceModes.ariaPrefix', { mode: modeLabel })}
-            onClick={() => setModeMenuOpen((v) => !v)}
+            onClick={toggleModeMenu}
             title={t('room.workspaceModes.ariaPrefix', { mode: modeLabel })}
           >
             {workspaceMode === 'list' ? (
@@ -228,57 +272,60 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
             )}
           </button>
 
-          {modeMenuOpen && (
-            <div
-              role="menu"
-              className="ops-panel"
-              style={{
-                position: 'absolute',
-                top: 'calc(100% + 4px)',
-                right: 0,
-                minWidth: 205,
-                padding: 4,
-                zIndex: Z_INDEX.popover,
-                boxShadow: 'var(--shadow-popover)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 2,
-              }}
-            >
-              {MODE_OPTIONS.map(({ id, labelKey, descKey, icon: Icon }) => {
-                const active = workspaceMode === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={active}
-                    className={`ops-btn ops-btn--sm${active ? ' ops-btn--sky-soft' : ' ops-btn--ghost'}`}
-                    style={{
-                      border: 'none',
-                      justifyContent: 'space-between',
-                      height: 'auto',
-                      padding: '5px 8px',
-                      textAlign: 'left',
-                    }}
-                    onClick={() => {
-                      onChangeWorkspaceMode(id);
-                      setModeMenuOpen(false);
-                    }}
-                  >
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
-                      <Icon size={13} style={{ flexShrink: 0 }} />
-                      <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.25 }}>
-                        <span style={{ fontSize: 12, fontWeight: 600 }}>{t(labelKey)}</span>
-                        <span style={{ fontSize: 10.5, fontWeight: 400, color: 'var(--text-muted)' }}>{t(descKey)}</span>
+          {modeMenuOpen &&
+            createPortal(
+              <div
+                ref={modeMenuPopRef}
+                role="menu"
+                className="ops-panel"
+                style={{
+                  position: 'fixed',
+                  ...modeMenuPos,
+                  minWidth: 205,
+                  maxWidth: 'calc(100vw / var(--ui-zoom, 1) - 16px)',
+                  padding: 4,
+                  zIndex: Z_INDEX.floating,
+                  boxShadow: 'var(--shadow-popover)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 2,
+                }}
+              >
+                {MODE_OPTIONS.map(({ id, labelKey, descKey, icon: Icon }) => {
+                  const active = workspaceMode === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={active}
+                      className={`ops-btn ops-btn--sm${active ? ' ops-btn--sky-soft' : ' ops-btn--ghost'}`}
+                      style={{
+                        border: 'none',
+                        justifyContent: 'space-between',
+                        height: 'auto',
+                        padding: '5px 8px',
+                        textAlign: 'left',
+                      }}
+                      onClick={() => {
+                        onChangeWorkspaceMode(id);
+                        setModeMenuOpen(false);
+                      }}
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                        <Icon size={13} style={{ flexShrink: 0 }} />
+                        <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.25 }}>
+                          <span style={{ fontSize: 12, fontWeight: 600 }}>{t(labelKey)}</span>
+                          <span style={{ fontSize: 10.5, fontWeight: 400, color: 'var(--text-muted)' }}>{t(descKey)}</span>
+                        </span>
                       </span>
-                    </span>
-                    {active && <Check size={12} style={{ flexShrink: 0 }} />}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+                      {active && <Check size={12} style={{ flexShrink: 0 }} />}
+                    </button>
+                  );
+                })}
+              </div>,
+              document.body
+            )}
         </div>
       </div>
     </div>

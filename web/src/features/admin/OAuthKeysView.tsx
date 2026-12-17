@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FC, type FormEvent } from 'react';
-import { Copy, KeyRound, Plus, Power, RefreshCw, Server, Shield, Trash2 } from 'lucide-react';
+import { Copy, KeyRound, Plus, Power, Server, Shield, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { getIntlLocale } from '@/i18n';
 import { useDeleteOAuthKeyMutation, useOAuthKeysQuery, useSaveOAuthKeyMutation } from '@/queries';
@@ -246,9 +246,6 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
             </label>
             <button type="submit" className="ops-btn ops-btn--sm ops-btn--primary">
               <Plus size={12} /> {t('admin.oauthKeys.mcuCreateBtn')}
-            </button>
-            <button type="button" className="ops-btn ops-btn--sm" disabled={mcuLoading} onClick={() => void loadMcuKeys()}>
-              <RefreshCw size={12} className={mcuLoading ? 'ops-spin' : ''} />
             </button>
           </form>
 

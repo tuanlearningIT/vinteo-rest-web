@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useMemo, useRef, useState, type FC } from 'react';
+import { Suspense, useCallback, useMemo, useRef, useState, type FC } from 'react';
 import { CheckCircle2, Info, X, AlertTriangle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useViewportTier } from '@/hooks/useViewportTier';
@@ -17,6 +17,7 @@ import {
     startOfDay,
     toDateKey,
 } from '@/utils/dateGrid';
+import { lazyWithRetry } from '@/utils/lazyWithRetry';
 import { useCalendarNavigation } from './hooks/useCalendarNavigation';
 import { useCalendarShortcuts } from './hooks/useCalendarShortcuts';
 import { usePexipMeetings } from './hooks/usePexipMeetings';
@@ -29,18 +30,18 @@ import { EventDetailPopover } from './components/EventDetailPopover';
 import { QuickSchedulePopover } from './components/QuickSchedulePopover';
 import type { QuickDraftSeed } from './components/ScheduleMeetingModal';
 
-const YearView = lazy(() => import('./components/YearView').then((m) => ({ default: m.YearView })));
-const ScheduleView = lazy(() => import('./components/ScheduleView').then((m) => ({ default: m.ScheduleView })));
-const ScheduleMeetingModal = lazy(() =>
+const YearView = lazyWithRetry(() => import('./components/YearView').then((m) => ({ default: m.YearView })));
+const ScheduleView = lazyWithRetry(() => import('./components/ScheduleView').then((m) => ({ default: m.ScheduleView })));
+const ScheduleMeetingModal = lazyWithRetry(() =>
     import('./components/ScheduleMeetingModal').then((m) => ({ default: m.ScheduleMeetingModal }))
 );
-const CalendarSettingsModal = lazy(() =>
+const CalendarSettingsModal = lazyWithRetry(() =>
     import('./components/CalendarSettingsModal').then((m) => ({ default: m.CalendarSettingsModal }))
 );
-const VmrConfigModal = lazy(() =>
+const VmrConfigModal = lazyWithRetry(() =>
     import('./components/VmrConfigModal').then((m) => ({ default: m.VmrConfigModal }))
 );
-const RecurrenceScopeDialog = lazy(() =>
+const RecurrenceScopeDialog = lazyWithRetry(() =>
     import('./components/RecurrenceScopeDialog').then((m) => ({ default: m.RecurrenceScopeDialog }))
 );
 
@@ -418,18 +419,8 @@ export const CalendarPage: FC<CalendarPageProps> = ({
             />
 
             <div className="flex-1 min-h-0 flex overflow-hidden relative">
-                {isCompactViewport && sidebarOpen && (
-                    <button
-                        type="button"
-                        aria-label={t('calendar.page.closeSidebarAria')}
-                        onClick={() => setSidebarOpen(false)}
-                        className="fixed inset-0 z-40 bg-black/40 border-0 p-0 cursor-default"
-                    />
-                )}
                 <CalendarSidebar
                     open={sidebarOpen}
-                    isDrawer={isCompactViewport}
-                    onCloseDrawer={() => setSidebarOpen(false)}
                     anchorDate={anchorDate}
                     activeDateKeys={activeDateKeys}
                     weekStartsOn={settings.weekStartsOn}

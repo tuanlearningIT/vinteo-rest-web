@@ -423,7 +423,11 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                       >
                         {node.children.length > 0 ? (isCollapsed ? <ChevronRight size={10} /> : <ChevronDown size={10} />) : null}
                       </button>
-                      {isCollapsed ? <Folder size={11} color="var(--text-muted)" /> : <FolderOpen size={11} color="var(--text-accent)" />}
+                      {isCollapsed ? (
+                        <Folder size={11} color={isSel ? 'var(--text-accent)' : 'var(--text-muted)'} />
+                      ) : (
+                        <FolderOpen size={11} color={isSel ? 'var(--text-accent)' : 'var(--text-muted)'} />
+                      )}
                       <span
                         style={{ flex: 1, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
                         title={node.group.name}
@@ -500,7 +504,11 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                       >
                         {gNode.children?.length ? (isCollapsed ? <ChevronRight size={10} /> : <ChevronDown size={10} />) : null}
                       </button>
-                      {isCollapsed ? <Folder size={11} color="var(--text-muted)" /> : <FolderOpen size={11} color="var(--text-accent)" />}
+                      {isCollapsed ? (
+                        <Folder size={11} color={isSel ? 'var(--text-accent)' : 'var(--text-muted)'} />
+                      ) : (
+                        <FolderOpen size={11} color={isSel ? 'var(--text-accent)' : 'var(--text-muted)'} />
+                      )}
                       <span
                         style={{ flex: 1, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
                         title={gNode.name}
@@ -522,7 +530,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                 <div
                   key={folder.id}
                   className={`rmx-tree-header${isSel ? ' rmx-row--selected' : ''}`}
-                  style={{ paddingLeft: 6, paddingRight: 4, height: 24, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}
+                  style={{ paddingLeft: 4, paddingRight: 4, height: 24, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3 }}
                   onClick={() => setSelectedNodeId(folder.id)}
                   onContextMenu={(e) => {
                     e.stopPropagation();
@@ -545,6 +553,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                     );
                   }}
                 >
+                  <span style={{ width: 14, height: 14, flexShrink: 0 }} aria-hidden="true" />
                   <Folder size={11} color={isSel ? 'var(--text-accent)' : 'var(--text-muted)'} />
                   <span
                     style={{ flex: 1, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
@@ -610,7 +619,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
               ]);
             }}
           >
-            <table className="rmx-table rmx-grid">
+            <table className="rmx-table rmx-grid rmx-table--vrow-26">
               <thead>
                 <tr>
                   <th style={{ width: 28 }}>{t('directory.colType')}</th>

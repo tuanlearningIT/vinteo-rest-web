@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FC } from 'react';
-import { Download, FileText, Film, Image, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { Download, FileText, Film, Image, Plus, Search, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { RmxModal } from '@/components/RmxModal';
@@ -11,7 +11,6 @@ export interface RecordingsViewProps {
   mcuId: string;
   canDelete: boolean;
   say?: (msg: string, level?: 'info' | 'warn' | 'error') => void;
-  refreshSignal?: number;
 }
 
 function extractList(res: unknown): RecordingItem[] {
@@ -37,7 +36,7 @@ function formatBytes(val: unknown): string {
   return `${n} B`;
 }
 
-export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say, refreshSignal = 0 }) => {
+export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say }) => {
   const { t } = useTranslation();
   const [items, setItems] = useState<RecordingItem[]>([]);
   const [search, setSearch] = useState('');
@@ -91,7 +90,7 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say,
     return () => {
       cancelled = true;
     };
-  }, [load, refreshSignal]);
+  }, [load]);
 
   const handleDelete = async (id: string) => {
     setDeleteTarget(null);
@@ -187,9 +186,6 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say,
               <Trash2 size={12} /> {t('admin.recordings.bulkDeleteBtn', { count: selectedIds.size })}
             </button>
           )}
-          <button type="button" className="ops-btn ops-btn--sm" onClick={() => void load()} disabled={loading}>
-            <RefreshCw size={12} className={loading ? 'ops-spin' : ''} /> {t('common.refresh')}
-          </button>
         </div>
       </div>
 

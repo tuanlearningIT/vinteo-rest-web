@@ -11,7 +11,6 @@ import {
   Loader2,
   Pencil,
   Plus,
-  RefreshCw,
   Save,
   Search,
   Server,
@@ -24,6 +23,7 @@ import { VirtualSpacerRow } from '@/components/VirtualSpacerRow';
 import { ContextMenu, useContextMenu } from '@/components/context-menu';
 import { buildAddressBookEntryMenuItems, buildAddressBookGroupMenuItems } from '@/components/context-menu/contextMenuActions';
 import { useListVirtualizer } from '@/hooks';
+import { useViewportTier } from '@/hooks/useViewportTier';
 import { opsApi } from '@/services';
 import type {
   AddressEntry,
@@ -40,7 +40,6 @@ export interface AddressBookAdminViewProps {
   mcuId?: string;
   say?: (msg: string, level?: 'info' | 'warn' | 'error') => void;
   onRefreshData: () => void;
-  refreshSignal?: number;
 }
 
 type SubTab = 'mcu-accounts' | 'mcu-groups' | 'mcu-addressbook' | 'console-shared';
@@ -63,9 +62,9 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
   mcuId = '',
   say,
   onRefreshData,
-  refreshSignal = 0,
 }) => {
   const { t } = useTranslation();
+  const { isNarrowViewport } = useViewportTier();
   const [subTab, setSubTab] = useState<SubTab>(mcuId ? 'mcu-accounts' : 'console-shared');
   const [error, setError] = useState<string | null>(null);
 
@@ -189,7 +188,7 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
       else if (subTab === 'mcu-addressbook') void loadMcuAb();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [subTab, refreshSignal, loadConsoleAb, loadMcuAccounts, loadMcuGroups, loadMcuAb]);
+  }, [subTab, loadConsoleAb, loadMcuAccounts, loadMcuGroups, loadMcuAb]);
 
   const filteredAccounts = useMemo(() => {
     const q = deferredAccQuery.trim().toLowerCase();
@@ -572,7 +571,11 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
           >
             {node.children.length > 0 ? (isCollapsed ? <ChevronRight size={11} /> : <ChevronDown size={11} />) : <span style={{ width: 11 }} />}
           </button>
-          {isCollapsed ? <Folder size={12} color="var(--text-muted)" /> : <FolderOpen size={12} color="var(--text-accent)" />}
+          {isCollapsed ? (
+            <Folder size={12} color={isSel ? 'var(--text-accent)' : 'var(--text-muted)'} />
+          ) : (
+            <FolderOpen size={12} color={isSel ? 'var(--text-accent)' : 'var(--text-muted)'} />
+          )}
           <span
             style={{ flex: 1, fontSize: 11.5, fontWeight: isSel ? 700 : 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
             title={node.group.name}
@@ -711,9 +714,6 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
                   <Trash2 size={12} /> {t('admin.addressbook.accBulkDelete', { count: accSelected.size })}
                 </button>
               )}
-              <button type="button" className="ops-btn ops-btn--sm" disabled={accLoading} onClick={() => void loadMcuAccounts()}>
-                <RefreshCw size={12} className={accLoading ? 'ops-spin' : ''} /> {t('common.refresh')}
-              </button>
             </div>
           </div>
 
@@ -876,7 +876,7 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
           </form>
 
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', flexShrink: 0 }}>
-            <div className="ops-search-box" style={{ width: 270 }}>
+            <div className="ops-search-box" style={{ flex: '1 1 180px', maxWidth: 270, minWidth: 0 }}>
               <Search size={12} color="var(--text-dim)" />
               <input
                 className="ops-bare-input"
@@ -885,9 +885,6 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
                 onChange={(e) => setGrpQuery(e.target.value)}
               />
             </div>
-            <button type="button" className="ops-btn ops-btn--sm" disabled={grpLoading} onClick={() => void loadMcuGroups()}>
-              <RefreshCw size={12} className={grpLoading ? 'ops-spin' : ''} /> {t('common.refresh')}
-            </button>
           </div>
 
           <div
@@ -1025,7 +1022,7 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
           </form>
 
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', flexShrink: 0 }}>
-            <div className="ops-search-box" style={{ width: 270 }}>
+            <div className="ops-search-box" style={{ flex: '1 1 180px', maxWidth: 270, minWidth: 0 }}>
               <Search size={12} color="var(--text-dim)" />
               <input
                 className="ops-bare-input"
@@ -1034,9 +1031,6 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
                 onChange={(e) => setMcuAbQuery(e.target.value)}
               />
             </div>
-            <button type="button" className="ops-btn ops-btn--sm" disabled={mcuAbLoading} onClick={() => void loadMcuAb()}>
-              <RefreshCw size={12} className={mcuAbLoading ? 'ops-spin' : ''} /> {t('common.refresh')}
-            </button>
           </div>
 
           <div
@@ -1165,8 +1159,17 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
             )}
           </form>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '250px minmax(0, 1fr)', gap: 10, flex: 1, minHeight: 200, overflow: 'hidden' }}>
-            <div className="ops-subpanel" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0 }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: isNarrowViewport ? '1fr' : '250px minmax(0, 1fr)',
+              gap: 10,
+              flex: 1,
+              minHeight: 200,
+              overflow: isNarrowViewport ? 'auto' : 'hidden',
+            }}
+          >
+            <div className="ops-subpanel" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: isNarrowViewport ? 140 : 0 }}>
               <div className="rmx-pane-header" style={{ height: 28, flexShrink: 0 }}>
                 <span>{t('admin.addressbook.sharedTreeHeading', { count: ab.groups.length })}</span>
                 {selectedGroupId && (
@@ -1221,7 +1224,7 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
               </form>
 
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexShrink: 0 }}>
-                <div className="ops-search-box" style={{ width: 260 }}>
+                <div className="ops-search-box" style={{ flex: '1 1 180px', maxWidth: 260, minWidth: 0 }}>
                   <Search size={12} color="var(--text-dim)" />
                   <input
                     className="ops-bare-input"
@@ -1230,9 +1233,6 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
                     onChange={(e) => setSharedQuery(e.target.value)}
                   />
                 </div>
-                <button type="button" className="ops-btn ops-btn--sm" disabled={sharedLoading} onClick={() => void loadConsoleAb()}>
-                  <RefreshCw size={12} className={sharedLoading ? 'ops-spin' : ''} /> {t('common.refresh')}
-                </button>
               </div>
 
               <div

@@ -146,7 +146,7 @@ export const SmartLayoutPicker: FC<SmartLayoutPickerProps> = ({
       const left = rect.left / zoom;
       const top = rect.top / zoom;
       const bottom = rect.bottom / zoom;
-      const popWidth = 344;
+      const popWidth = Math.min(344, Math.max(200, vw - 16));
       const clampedLeft = Math.max(8, Math.min(left, vw - popWidth - 8));
       const spaceBelow = vh - bottom;
       const openUp = spaceBelow < 320 && top > spaceBelow;
@@ -273,7 +273,7 @@ const styles: Record<string, CSSProperties> = {
   popover: {
     position: 'fixed',
     width: 344,
-    maxWidth: 'calc(100vw - 16px)',
+    maxWidth: 'calc(100vw / var(--ui-zoom, 1) - 16px)',
     maxHeight: 'min(420px, calc(72vh / var(--ui-zoom, 1)))',
     display: 'flex',
     flexDirection: 'column',
