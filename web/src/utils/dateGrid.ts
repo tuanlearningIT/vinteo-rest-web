@@ -1,3 +1,4 @@
+import { i18n } from '@/i18n';
 import type { CalendarDayCell, CalendarViewMode } from '@/types/pexipCalendar';
 
 export const MS_PER_MINUTE = 60_000;
@@ -38,6 +39,36 @@ export const MONTH_NAMES_SHORT = [
     'Nov',
     'Dec',
 ] as const;
+
+export function getDayNamesShortSun(): string[] {
+    const arr = i18n.t('calendar.grid.weekdaysShort', { returnObjects: true }) as string[];
+    return Array.isArray(arr) && arr.length === 7 ? arr : [...DAY_NAMES_SHORT_SUN];
+}
+
+export function getDayNamesShortMon(): string[] {
+    const sun = getDayNamesShortSun();
+    return [...sun.slice(1), sun[0]];
+}
+
+export function getDayNamesMiniSun(): string[] {
+    const arr = i18n.t('calendar.grid.weekdaysMini', { returnObjects: true }) as string[];
+    return Array.isArray(arr) && arr.length === 7 ? arr : [...DAY_NAMES_MINI_SUN];
+}
+
+export function getDayNamesMiniMon(): string[] {
+    const sun = getDayNamesMiniSun();
+    return [...sun.slice(1), sun[0]];
+}
+
+export function getMonthNamesFull(): string[] {
+    const arr = i18n.t('calendar.grid.monthsFull', { returnObjects: true }) as string[];
+    return Array.isArray(arr) && arr.length === 12 ? arr : [...MONTH_NAMES_FULL];
+}
+
+export function getMonthNamesShort(): string[] {
+    const arr = i18n.t('calendar.grid.monthsShort', { returnObjects: true }) as string[];
+    return Array.isArray(arr) && arr.length === 12 ? arr : [...MONTH_NAMES_SHORT];
+}
 
 export function pad2(n: number): string {
     return String(Math.floor(n)).padStart(2, '0');
@@ -186,33 +217,71 @@ export function formatHeaderRangeTitle(
     weekStartsOn: 0 | 1,
     customDates: Date[] | null
 ): string {
+    const fullMonths = getMonthNamesFull();
+    const shortMonths = getMonthNamesShort();
+
     if (customDates && customDates.length > 1) {
         const first = customDates[0];
         const last = customDates[customDates.length - 1];
         if (first.getMonth() === last.getMonth() && first.getFullYear() === last.getFullYear()) {
-            return `${MONTH_NAMES_SHORT[first.getMonth()]} ${first.getDate()} – ${last.getDate()}, ${first.getFullYear()}`;
+            return i18n.t('calendar.grid.rangeSameMonthYear', {
+                month: shortMonths[first.getMonth()],
+                startDay: first.getDate(),
+                endDay: last.getDate(),
+                year: first.getFullYear(),
+            });
         }
-        return `${MONTH_NAMES_SHORT[first.getMonth()]} ${first.getDate()} – ${MONTH_NAMES_SHORT[last.getMonth()]} ${last.getDate()}, ${last.getFullYear()}`;
+        if (first.getFullYear() === last.getFullYear()) {
+            return i18n.t('calendar.grid.rangeCrossMonth', {
+                startMonth: shortMonths[first.getMonth()],
+                startDay: first.getDate(),
+                endMonth: shortMonths[last.getMonth()],
+                endDay: last.getDate(),
+                year: last.getFullYear(),
+            });
+        }
+        return i18n.t('calendar.grid.rangeCrossYear', {
+            startMonth: shortMonths[first.getMonth()],
+            startDay: first.getDate(),
+            startYear: first.getFullYear(),
+            endMonth: shortMonths[last.getMonth()],
+            endDay: last.getDate(),
+            endYear: last.getFullYear(),
+        });
     }
     if (viewMode === 'day') {
-        return `${MONTH_NAMES_FULL[anchorDate.getMonth()]} ${anchorDate.getDate()}, ${anchorDate.getFullYear()}`;
+        return i18n.t('calendar.grid.dayTitle', {
+            month: fullMonths[anchorDate.getMonth()],
+            day: anchorDate.getDate(),
+            year: anchorDate.getFullYear(),
+        });
     }
     if (viewMode === 'year') {
         return String(anchorDate.getFullYear());
     }
     if (viewMode === 'month' || viewMode === 'schedule') {
-        return `${MONTH_NAMES_FULL[anchorDate.getMonth()]} ${anchorDate.getFullYear()}`;
+        return i18n.t('calendar.grid.monthYearTitle', {
+            month: fullMonths[anchorDate.getMonth()],
+            year: anchorDate.getFullYear(),
+        });
     }
     // Week or 4 Days
     const start = viewMode === 'week' ? startOfWeek(anchorDate, weekStartsOn) : startOfDay(anchorDate);
     const end = addDays(start, viewMode === 'week' ? 6 : 3);
     if (start.getMonth() === end.getMonth()) {
-        return `${MONTH_NAMES_FULL[start.getMonth()]} ${start.getFullYear()}`;
+        return i18n.t('calendar.grid.monthYearTitle', {
+            month: fullMonths[start.getMonth()],
+            year: start.getFullYear(),
+        });
     }
     if (start.getFullYear() === end.getFullYear()) {
-        return `${MONTH_NAMES_SHORT[start.getMonth()]} – ${MONTH_NAMES_SHORT[end.getMonth()]} ${start.getFullYear()}`;
+        return i18n.t('calendar.grid.rangeCrossMonthSameYear', {
+            startMonth: shortMonths[start.getMonth()],
+            endMonth: shortMonths[end.getMonth()],
+            year: start.getFullYear(),
+        });
     }
-    return `${MONTH_NAMES_SHORT[start.getMonth()]} ${start.getFullYear()} – ${MONTH_NAMES_SHORT[end.getMonth()]} ${end.getFullYear()}`;
+    return `${shortMonths[start.getMonth()]} ${start.getFullYear()} – ${shortMonths[end.getMonth()]} ${end.getFullYear()}`;
 }
 
 export function formatTimeLabel(dateOrMs: Date | number, use24Hour: boolean): string {

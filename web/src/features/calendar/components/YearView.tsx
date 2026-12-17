@@ -3,14 +3,16 @@ import { Calendar, CalendarPlus, Eye, X } from 'lucide-react';
 import { ContextMenu } from '../context-menu/ContextMenu';
 import type { ContextMenuEntry } from '../context-menu/contextMenuTypes';
 import { useContextMenu } from '../context-menu/useContextMenu';
+import { useTranslation } from 'react-i18next';
+import { getIntlLocale } from '@/i18n';
 import type { CalendarSettings, PexipMeetingEvent } from '@/types/pexipCalendar';
 import {
-    DAY_NAMES_MINI_MON,
-    DAY_NAMES_MINI_SUN,
     endOfDay,
     formatTimeLabel,
+    getDayNamesMiniMon,
+    getDayNamesMiniSun,
     getMonthMatrix,
-    MONTH_NAMES_FULL,
+    getMonthNamesFull,
     startOfDay,
     toDateKey,
 } from '@/utils/dateGrid';
@@ -37,6 +39,8 @@ export const YearView: FC<YearViewProps> = ({
     onSelectEvent,
     onContextMenuEvent,
 }) => {
+    const { t, i18n } = useTranslation();
+    const intlLocale = getIntlLocale(i18n.language === 'en' ? 'en' : 'vi');
     const [previewDate, setPreviewDate] = useState<Date | null>(null);
     const {
         menu: dayMenu,
@@ -48,7 +52,7 @@ export const YearView: FC<YearViewProps> = ({
     const dayMenuItems = useMemo<ContextMenuEntry[]>(() => {
         if (!dayMenu) return [];
         const d = dayMenu.target;
-        const label = d.toLocaleDateString('vi-VN', {
+        const label = d.toLocaleDateString(intlLocale, {
             weekday: 'short',
             day: '2-digit',
             month: '2-digit',
@@ -60,7 +64,7 @@ export const YearView: FC<YearViewProps> = ({
                 ? [
                       {
                           id: 'year-create-day',
-                          label: 'Đặt lịch họp ngày này',
+                          label: t('calendar.grid.yearView.createOnDate'),
                           icon: <CalendarPlus size={13} />,
                           onSelect: () => onCreateOnDate(d),
                       } satisfies ContextMenuEntry,
@@ -68,18 +72,18 @@ export const YearView: FC<YearViewProps> = ({
                 : []),
             {
                 id: 'year-preview-day',
-                label: 'Xem nhanh danh sách họp',
+                label: t('calendar.grid.yearView.quickPreviewDay'),
                 icon: <Eye size={13} />,
                 onSelect: () => setPreviewDate(d),
             },
             {
                 id: 'year-jump-day',
-                label: 'Mở chế độ xem Ngày (Day)',
+                label: t('calendar.grid.yearView.openDayView'),
                 icon: <Calendar size={13} />,
                 onSelect: () => onJumpToDay(d),
             },
         ];
-    }, [dayMenu, onCreateOnDate, onJumpToDay]);
+    }, [dayMenu, intlLocale, onCreateOnDate, onJumpToDay, t]);
 
     const eventCountByDate = useMemo(() => {
         const map = new Map<string, number>();
@@ -97,7 +101,8 @@ export const YearView: FC<YearViewProps> = ({
         return events.filter((ev) => ev.startAt <= e && ev.endAt >= s);
     }, [events, previewDate]);
 
-    const miniHeaders = settings.weekStartsOn === 1 ? DAY_NAMES_MINI_MON : DAY_NAMES_MINI_SUN;
+    const miniHeaders = settings.weekStartsOn === 1 ? getDayNamesMiniMon() : getDayNamesMiniSun();
+    const monthNamesFull = getMonthNamesFull();
 
     return (
         <div className="flex-1 min-h-0 overflow-y-auto p-4 bg-[var(--cal-cell)] select-none">
@@ -110,7 +115,7 @@ export const YearView: FC<YearViewProps> = ({
                             className="p-2.5 bg-[var(--cal-surface)] border border-[var(--cal-border)] flex flex-col gap-1.5"
                         >
                             <div className="text-xs font-bold text-[var(--cal-text)] px-1">
-                                {MONTH_NAMES_FULL[monthIdx]}
+                                {monthNamesFull[monthIdx]}
                             </div>
                             <div className="grid grid-cols-7 text-center">
                                 {miniHeaders.map((h, i) => (
@@ -141,7 +146,7 @@ export const YearView: FC<YearViewProps> = ({
                                                         ? 'bg-transparent text-[var(--cal-text-secondary)] hover:bg-[var(--cal-hover)]'
                                                         : 'bg-transparent text-[var(--cal-text-dim)] opacity-35'
                                             }`}
-                                            title={count > 0 ? `${count} cuộc họp` : undefined}
+                                            title={count > 0 ? t('calendar.grid.yearView.meetingCountTitle', { count }) : undefined}
                                         >
                                             <span>{cell.dayNumber}</span>
                                             {count > 0 && !cell.isToday && (
@@ -166,7 +171,7 @@ export const YearView: FC<YearViewProps> = ({
                     >
                         <div className="flex items-center justify-between pb-2 border-b border-[var(--cal-border)]">
                             <strong className="text-xs text-[var(--cal-text)]">
-                                {previewDate.toLocaleDateString('vi-VN', {
+                                {previewDate.toLocaleDateString(getIntlLocale(), {
                                     weekday: 'long',
                                     day: '2-digit',
                                     month: '2-digit',
@@ -184,7 +189,7 @@ export const YearView: FC<YearViewProps> = ({
 
                         {previewEvents.length === 0 ? (
                             <div className="py-5 text-center text-xs text-[var(--cal-text-muted)]">
-                                Không có cuộc họp nào trong ngày này.
+                                {t('calendar.grid.yearView.emptyDay')}
                             </div>
                         ) : (
                             <div className="max-h-60 overflow-y-auto flex flex-col gap-1">
@@ -212,7 +217,7 @@ export const YearView: FC<YearViewProps> = ({
                                             <span className="truncate font-semibold">{ev.title}</span>
                                             <span className="text-[10px] opacity-90 tabular-nums shrink-0">
                                                 {ev.allDay
-                                                    ? 'All-day'
+                                                    ? t('calendar.grid.allDay')
                                                     : formatTimeLabel(ev.startAt, settings.use24Hour)}
                                             </span>
                                         </button>
@@ -231,7 +236,7 @@ export const YearView: FC<YearViewProps> = ({
                                 }}
                                 className="h-8 px-3 inline-flex items-center gap-1.5 bg-[var(--cal-accent-bg)] text-[var(--cal-accent-fg)] border-0 text-xs font-semibold cursor-pointer"
                             >
-                                <Calendar size={12} /> Mở chế độ xem Day
+                                <Calendar size={12} /> {t('calendar.grid.yearView.openDayView')}
                             </button>
                         </div>
                     </div>
@@ -245,7 +250,7 @@ export const YearView: FC<YearViewProps> = ({
                     items={dayMenuItems}
                     menuRef={dayMenuRef}
                     onClose={closeDayMenu}
-                    ariaLabel="Menu ngữ cảnh ngày lịch năm"
+                    ariaLabel={t('calendar.grid.yearView.contextAria')}
                 />
             )}
         </div>

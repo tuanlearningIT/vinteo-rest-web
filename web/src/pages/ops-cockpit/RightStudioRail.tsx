@@ -1,13 +1,14 @@
 import { memo, useState, type FC } from 'react';
 import { Check, FileText, Play } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { ContextMenu, useContextMenu } from '@/components/context-menu';
 import { buildTemplateMenuItems } from '@/components/context-menu/contextMenuActions';
 import { DirectoryTreePanel } from '@/features/directory';
 import { LiveMonitorPanel } from '@/features/monitor';
 import { usePaneHeight } from '@/hooks';
+import { translateMosaic } from '@/i18n';
 import {
   MONITOR_RESIZE_BOUNDS,
-  MOSAICS,
   STORAGE_KEYS,
   type ConferenceGroupNode,
   type ConferenceSummary,
@@ -72,6 +73,7 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
   backgroundUrl,
   run,
 }) => {
+  const { t } = useTranslation();
   const [tab, setTab] = useState<'directory' | 'templates'>('directory');
   const [runningTplId, setRunningTplId] = useState<string | null>(null);
   const { height: monitorHeight, reset: resetMonitorHeight, onPointerDown: onMonitorResizeDown } = usePaneHeight(
@@ -89,8 +91,8 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
       <div
         role="separator"
         aria-orientation="horizontal"
-        aria-label="Điều chỉnh chiều cao khung Giám sát và Danh bạ"
-        title="Kéo để thay đổi chiều cao · Nháy đúp để khôi phục mặc định"
+        aria-label={t('room.rightRailResizeAria')}
+        title={t('app.resizeHeightTitle')}
         className="rmx-h-resizer"
         onDoubleClick={resetMonitorHeight}
         onPointerDown={onMonitorResizeDown}
@@ -100,25 +102,36 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
 
       <div data-rmx-pane="directory" style={{ flex: 1, minHeight: 160, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
         <div className="rmx-pane-header">
-          <span>Danh bạ & Mẫu họp</span>
+          <span
+            style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+            title={t('room.rightRailHeader')}
+          >
+            {t('room.rightRailHeader')}
+          </span>
         </div>
 
-        <div className="ops-workbench-tabs" style={{ padding: '0 6px' }}>
+        <div className="ops-workbench-tabs" style={{ padding: '0 4px', overflow: 'hidden' }}>
           <button
             type="button"
             className={`ops-workbench-tab${tab === 'directory' ? ' ops-workbench-tab--active' : ''}`}
-            style={{ flex: 1, justifyContent: 'center', height: 26, fontSize: 11.5 }}
+            style={{ flex: '1 1 0', minWidth: 0, flexShrink: 1, justifyContent: 'center', height: 26, padding: '0 4px', fontSize: 11.5 }}
+            title={t('room.rightRailTabs.directory', { count: totalContacts })}
             onClick={() => setTab('directory')}
           >
-            Danh bạ ({totalContacts})
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+              {t('room.rightRailTabs.directory', { count: totalContacts })}
+            </span>
           </button>
           <button
             type="button"
             className={`ops-workbench-tab${tab === 'templates' ? ' ops-workbench-tab--active' : ''}`}
-            style={{ flex: 1, justifyContent: 'center', height: 26, fontSize: 11.5 }}
+            style={{ flex: '1 1 0', minWidth: 0, flexShrink: 1, justifyContent: 'center', height: 26, padding: '0 4px', fontSize: 11.5 }}
+            title={t('room.rightRailTabs.templates', { count: templates.length })}
             onClick={() => setTab('templates')}
           >
-            Mẫu ({templates.length})
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+              {t('room.rightRailTabs.templates', { count: templates.length })}
+            </span>
           </button>
         </div>
 
@@ -145,11 +158,11 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
           <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 6, display: 'flex', flexDirection: 'column', gap: 4 }}>
             {templates.length === 0 ? (
               <div style={{ padding: '18px 10px', textAlign: 'center', fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                Chưa có mẫu cuộc họp nào. Vào <b>Quản trị → Mẫu cuộc họp</b> để tạo kịch bản chạy nhanh.
+                {t('room.emptyTemplatesHint')}
               </div>
             ) : (
               templates.map((tpl) => {
-                const layoutLabel = tpl.mosaic ? MOSAICS[tpl.mosaic]?.label || tpl.mosaic : 'Tự động';
+                const layoutLabel = translateMosaic(tpl.mosaic);
                 const targetConfId = tpl.conf || confId;
                 const sameMcu = !tpl.mcu || tpl.mcu === mcuId;
                 const targetConf = sameMcu
@@ -182,12 +195,19 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
                       <FileText size={12} color="var(--text-accent)" />
                       <div style={{ minWidth: 0, flex: 1 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                          <span style={{ fontSize: 11.5, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          <span
+                            style={{ fontSize: 11.5, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                            title={tpl.name}
+                          >
                             {tpl.name}
                           </span>
                         </div>
-                        <div className="ops-mono" style={{ fontSize: 10, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          Phòng: {tpl.conf || 'Hiện tại'} · {layoutLabel}
+                        <div
+                          className="ops-mono"
+                          style={{ fontSize: 10, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                          title={t('room.templateRoomLine', { room: tpl.conf || t('room.templateRoomCurrent'), layout: layoutLabel })}
+                        >
+                          {t('room.templateRoomLine', { room: tpl.conf || t('room.templateRoomCurrent'), layout: layoutLabel })}
                         </div>
                       </div>
                     </div>
@@ -197,8 +217,8 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
                       disabled={disabled}
                       title={
                         isRoomRunning
-                          ? `Phòng ${targetConf?.number || targetConfId} đang hoạt động`
-                          : `Khởi chạy mẫu ${tpl.name}`
+                          ? t('room.templateRunningTitle', { room: targetConf?.number || targetConfId })
+                          : t('room.templateRunTitle', { name: tpl.name })
                       }
                       onClick={async () => {
                         if (disabled || !onRunTemplate) return;
@@ -212,11 +232,11 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
                     >
                       {isRoomRunning ? (
                         <>
-                          <Check size={10} /> Đang chạy
+                          <Check size={10} /> {t('room.templateRunningBtn')}
                         </>
                       ) : (
                         <>
-                          <Play size={10} /> {isStarting ? 'Đang mở...' : 'Chạy'}
+                          <Play size={10} /> {isStarting ? t('room.templateStartingBtn') : t('room.templateRunBtn')}
                         </>
                       )}
                     </button>

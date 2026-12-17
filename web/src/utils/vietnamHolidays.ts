@@ -338,16 +338,55 @@ export function isHolidayEvent(ev: Pick<PexipMeetingEvent, 'id' | 'vmrId'>): boo
     return ev.vmrId === HOLIDAY_CALENDAR_ID || ev.id.startsWith('holiday-');
 }
 
+const EN_HOLIDAY_MAP: Record<string, { title: string; description: string }> = {
+    'Tết Dương lịch': { title: "New Year's Day", description: "New Year's Day public holiday" },
+    'Ngày Thành lập Đảng': { title: 'Communist Party Foundation Day', description: 'Anniversary of the Founding of the Communist Party of Vietnam' },
+    'Quốc tế Phụ nữ': { title: "International Women's Day", description: "International Women's Day (Mar 8)" },
+    'Ngày Giải phóng miền Nam': { title: 'Reunification Day', description: 'Southern Liberation & National Reunification Day (Apr 30)' },
+    'Ngày Quốc tế Lao động': { title: "International Workers' Day", description: "International Workers' Day (May 1)" },
+    'Ngày Thương binh - Liệt sĩ': { title: "Martyrs' & Wounded Soldiers' Day", description: "Vietnam Martyrs' & Wounded Soldiers' Day (Jul 27)" },
+    'Quốc khánh': { title: 'National Day', description: 'Socialist Republic of Vietnam National Day (Sep 2)' },
+    'Ngày Phụ nữ Việt Nam': { title: "Vietnamese Women's Day", description: "Vietnamese Women's Day (Oct 20)" },
+    'Ngày Nhà giáo Việt Nam': { title: "Vietnamese Teachers' Day", description: "Vietnamese Teachers' Day (Nov 20)" },
+    'Ngày Văn hóa Việt Nam': { title: 'Vietnam Cultural Heritage Day', description: 'Vietnam Cultural Heritage Day (Nov 24)' },
+    'Đêm Giáng sinh': { title: 'Christmas Eve', description: 'Christmas Eve' },
+    'Giáng sinh / Noel': { title: 'Christmas Day', description: 'Christmas Day' },
+    'Đêm giao thừa': { title: "New Year's Eve", description: "Solar New Year's Eve" },
+    'Tết Đêm giao thừa': { title: 'Lunar New Year Eve', description: 'Lunar New Year Eve' },
+    'Tết Nguyên Đán': { title: 'Lunar New Year (Tết)', description: 'Vietnamese Lunar New Year holiday' },
+    'Giỗ Tổ Hùng Vương': { title: "Hung Kings' Commemoration Day", description: '10th day of the 3rd Lunar Month' },
+};
+
+function localizeHolidayForEn(title: string, description: string): { title: string; description: string } {
+    if (title.startsWith('Nghỉ bù ')) {
+        const base = title.replace(/^Nghỉ bù\s+/, '');
+        const mappedBase = EN_HOLIDAY_MAP[base]?.title ?? base;
+        return {
+            title: `Compensatory Day Off (${mappedBase})`,
+            description: `Compensatory holiday under Vietnam Labor Code for ${mappedBase} falling on a weekend`,
+        };
+    }
+    const direct = EN_HOLIDAY_MAP[title];
+    if (title === 'Tết Nguyên Đán') {
+        const mMatch = description.match(/Mùng (\d+)/);
+        const dayOrd = mMatch ? `Day ${mMatch[1]} of Lunar New Year` : direct.description;
+        return { title: direct.title, description: dayOrd };
+    }
+    if (direct) return direct;
+    return { title, description };
+}
+
 export function buildVietnamHolidaysInRange(
     rangeStartMs: number,
-    rangeEndMs: number
+    rangeEndMs: number,
+    locale: 'vi' | 'en' = 'vi'
 ): PexipMeetingEvent[] {
     const startYear = new Date(rangeStartMs).getFullYear();
     const endYear = new Date(rangeEndMs).getFullYear();
     const results: PexipMeetingEvent[] = [];
     const seenIds = new Set<string>();
 
-    const pushHoliday = (year: number, month: number, day: number, title: string, description: string, suffix = '') => {
+    const pushHoliday = (year: number, month: number, day: number, rawTitle: string, rawDescription: string, suffix = '') => {
         const start = new Date(year, month - 1, day, 0, 0, 0, 0).getTime();
         const end = new Date(year, month - 1, day, 23, 59, 59, 999).getTime();
         if (end < rangeStartMs || start > rangeEndMs) return;
@@ -356,10 +395,15 @@ export function buildVietnamHolidaysInRange(
         if (seenIds.has(id)) return;
         seenIds.add(id);
 
+        const localized =
+            locale === 'en'
+                ? localizeHolidayForEn(rawTitle, rawDescription)
+                : { title: rawTitle, description: rawDescription };
+
         results.push({
             id,
-            title,
-            description,
+            title: localized.title,
+            description: localized.description,
             startAt: start,
             endAt: end,
             allDay: true,
@@ -367,9 +411,9 @@ export function buildVietnamHolidaysInRange(
             vmrMode: 'static',
             vmrId: HOLIDAY_CALENDAR_ID,
             vmrAlias: 'holiday',
-            vmrName: 'Ngày lễ ở Việt Nam',
+            vmrName: locale === 'en' ? 'Vietnam Public Holidays' : 'Ngày lễ tại Việt Nam',
             endpointIds: [],
-            host: 'Lịch Quốc gia',
+            host: locale === 'en' ? 'National Calendar' : 'Lịch Quốc gia',
             participants: [],
             color: HOLIDAY_CALENDAR_COLOR,
             status: 'scheduled',

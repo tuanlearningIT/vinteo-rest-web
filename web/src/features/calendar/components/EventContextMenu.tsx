@@ -20,6 +20,7 @@ import {
     RotateCcw,
     Trash2,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { resolveCalendarEventMenuFlags } from '@/components/context-menu/contextMenuActions';
 import { getCurrentUiZoom, POPOVER_BOUNDS } from '@/constants/layout';
 import { EVENT_COLOR_PALETTE, VMR_COLOR_PALETTE } from '@/services/pexipSchedulerApi';
@@ -68,6 +69,7 @@ export const EventContextMenu: FC<EventContextMenuProps> = ({
     onDelete,
     onClose,
 }) => {
+    const { t } = useTranslation();
     const menuRef = useRef<HTMLDivElement | null>(null);
     const [activeIdx, setActiveIdx] = useState<number>(-1);
     const [coords, setCoords] = useState<{ left: number; top: number }>(() => {
@@ -82,7 +84,7 @@ export const EventContextMenu: FC<EventContextMenuProps> = ({
         if (onOpenRoomNow) {
             list.push({
                 id: 'open-now',
-                label: 'Mở phòng họp ngay',
+                label: t('calendar.contextMenu.openNow'),
                 icon: <Play size={14} strokeWidth={1.9} />,
                 disabled: !flags.canOpenNow,
                 onSelect: () => onOpenRoomNow(event),
@@ -91,7 +93,7 @@ export const EventContextMenu: FC<EventContextMenuProps> = ({
         if (onOpenOpsConsole && event.vmrAlias) {
             list.push({
                 id: 'open-console',
-                label: 'Vào bảng điều hành (Ops Console)',
+                label: t('calendar.contextMenu.openOpsConsole'),
                 icon: <ExternalLink size={14} strokeWidth={1.9} />,
                 disabled: !flags.canOpenOpsConsole,
                 onSelect: () => onOpenOpsConsole(event.vmrAlias),
@@ -100,7 +102,7 @@ export const EventContextMenu: FC<EventContextMenuProps> = ({
         if (onExtend15m) {
             list.push({
                 id: 'extend-15m',
-                label: 'Gia hạn thêm 15 phút',
+                label: t('calendar.contextMenu.extend15m'),
                 icon: <Clock size={14} strokeWidth={1.9} />,
                 disabled: !flags.canExtend,
                 onSelect: () => onExtend15m(event),
@@ -109,7 +111,7 @@ export const EventContextMenu: FC<EventContextMenuProps> = ({
         if (onDuplicate) {
             list.push({
                 id: 'duplicate',
-                label: 'Nhân bản lịch họp',
+                label: t('calendar.contextMenu.duplicate'),
                 icon: <CopyPlus size={14} strokeWidth={1.9} />,
                 onSelect: () => onDuplicate(event),
             });
@@ -117,7 +119,7 @@ export const EventContextMenu: FC<EventContextMenuProps> = ({
         if (event.vmrAlias) {
             list.push({
                 id: 'copy-alias',
-                label: 'Sao chép VMR Alias',
+                label: t('calendar.contextMenu.copyAlias'),
                 icon: <Copy size={14} strokeWidth={1.9} />,
                 hint: event.vmrAlias,
                 dividerAfter: true,
@@ -129,20 +131,20 @@ export const EventContextMenu: FC<EventContextMenuProps> = ({
 
         list.push({
             id: 'edit',
-            label: 'Sửa lịch họp',
+            label: t('calendar.contextMenu.edit'),
             icon: <Edit3 size={14} strokeWidth={1.9} />,
             onSelect: () => onEdit(event),
         });
         list.push({
             id: 'delete',
-            label: 'Xóa lịch họp',
+            label: t('calendar.contextMenu.delete'),
             icon: <Trash2 size={14} strokeWidth={1.9} />,
             danger: true,
             onSelect: () => onDelete(event),
         });
 
         return list;
-    }, [event, onDelete, onDuplicate, onEdit, onExtend15m, onOpenOpsConsole, onOpenRoomNow]);
+    }, [event, onDelete, onDuplicate, onEdit, onExtend15m, onOpenOpsConsole, onOpenRoomNow, t]);
 
     useLayoutEffect(() => {
         const el = menuRef.current;
@@ -235,7 +237,7 @@ export const EventContextMenu: FC<EventContextMenuProps> = ({
             ref={menuRef}
             role="menu"
             tabIndex={-1}
-            aria-label={`Menu ngữ cảnh lịch họp ${event.title}`}
+            aria-label={t('calendar.contextMenu.ariaLabel', { title: event.title })}
             onKeyDown={handleKeyDown}
             style={{
                 left: coords.left,
@@ -334,7 +336,7 @@ export const EventContextMenu: FC<EventContextMenuProps> = ({
             <div className="px-3 py-2.5 bg-[var(--surface-sub)] flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-medium text-[var(--text-muted)]">
-                        Màu hiển thị
+                        {t('calendar.contextMenu.displayColor')}
                     </span>
                     <button
                         type="button"
@@ -343,7 +345,7 @@ export const EventContextMenu: FC<EventContextMenuProps> = ({
                             onSelectColor(event, fallbackColor);
                             onClose();
                         }}
-                        title="Đặt lại theo màu mặc định của phòng VMR"
+                        title={t('calendar.contextMenu.resetVmrColorTitle')}
                         className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium border-0 bg-transparent transition-colors duration-100 ${
                             isDefaultColor
                                 ? 'opacity-45 cursor-default text-[var(--text-dim)]'
@@ -351,7 +353,7 @@ export const EventContextMenu: FC<EventContextMenuProps> = ({
                         }`}
                     >
                         <RotateCcw size={11} />
-                        <span>Mặc định VMR</span>
+                        <span>{t('calendar.contextMenu.resetVmrColor')}</span>
                     </button>
                 </div>
 
@@ -372,8 +374,8 @@ export const EventContextMenu: FC<EventContextMenuProps> = ({
                                         : 'ring-1 ring-inset ring-black/15'
                                 }`}
                                 style={{ backgroundColor: c }}
-                                title={`Đổi màu ${c}`}
-                                aria-label={`Chọn màu ${c}`}
+                                title={t('calendar.contextMenu.changeColorTitle', { color: c })}
+                                aria-label={t('calendar.contextMenu.pickColorAria', { color: c })}
                                 aria-pressed={active}
                             >
                                 {active && (

@@ -10,6 +10,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { Loader2 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { PromptDialog } from '@/components/PromptDialog';
 import {
   useConferenceDetail,
@@ -106,6 +107,7 @@ const CockpitWorkspaceRegion = memo(function CockpitWorkspaceRegion({
   run,
   say,
 }: CockpitWorkspaceRegionProps) {
+  const { t } = useTranslation();
   const detail = useConferenceDetail(selectedMcu, activeConfId);
   const parts = detail?.participants || EMPTY_PARTS;
 
@@ -158,11 +160,11 @@ const CockpitWorkspaceRegion = memo(function CockpitWorkspaceRegion({
             className="cockpit-resizer"
             role="separator"
             aria-orientation="vertical"
-            aria-label="Điều chỉnh độ rộng thanh bên phải"
+            aria-label={t('app.resizeRightAria')}
             onPointerDown={startResizeRight}
             onDoubleClick={resetRightWidth}
             style={{ touchAction: 'none' }}
-            title="Kéo để thay đổi độ rộng · Nhấp đúp để khôi phục mặc định"
+            title={t('app.resizeWidthTitle')}
           />
           <RightStudioRail
             mcuId={selectedMcu}
@@ -191,6 +193,7 @@ const CockpitWorkspaceRegion = memo(function CockpitWorkspaceRegion({
 });
 
 export default function App() {
+  const { t } = useTranslation();
   const { theme, toggleTheme } = useThemeMode();
   const { touchMode, toggleTouch } = useTouchMode();
   const { startResizeLeft, startResizeRight, resetLeftWidth, resetRightWidth } = useResizableSidebars();
@@ -312,12 +315,12 @@ export default function App() {
   const sidebarConfAction = useMemo(
     () => ({
       startStop: (cid: string, on: boolean) => {
-        void run(on ? 'Bật phòng' : 'Tắt phòng', () =>
+        void run(on ? t('room.actions.startRoom') : t('room.actions.stopRoom'), () =>
           on ? opsApi.start(selectedMcu, cid) : opsApi.stop(selectedMcu, cid)
         ).then(() => refreshMcuData(true));
       },
       lock: (cid: string, locked: boolean) => {
-        void run(locked ? 'Khóa phòng' : 'Mở khóa phòng', () =>
+        void run(locked ? t('room.actions.lockRoom') : t('room.actions.unlockRoom'), () =>
           opsApi.lockConference(selectedMcu, cid, locked)
         ).then(() => refreshMcuData(true));
       },
@@ -330,20 +333,20 @@ export default function App() {
         window.dispatchEvent(new CustomEvent('ops:open-room-config'));
       },
       deleteConf: (cid: string) => {
-        void run('Xóa phòng', () => opsApi.deleteConference(selectedMcu, cid)).then(() => {
+        void run(t('room.actions.deleteRoom'), () => opsApi.deleteConference(selectedMcu, cid)).then(() => {
           closeTab(cid);
           void refreshMcuData(true);
         });
       },
     }),
-    [selectedMcu, run, refreshMcuData, selectTab, closeTab]
+    [selectedMcu, run, refreshMcuData, selectTab, closeTab, t]
   );
 
   const actions: RoomWorkspaceActions = useMemo(
     () => ({
       startStop: async (on) => {
         if (!selectedMcu || !activeConfId) return;
-        await run(on ? 'Bật phòng' : 'Tắt phòng', () =>
+        await run(on ? t('room.actions.startRoom') : t('room.actions.stopRoom'), () =>
           on ? opsApi.start(selectedMcu, activeConfId) : opsApi.stop(selectedMcu, activeConfId)
         );
         await Promise.all([refreshMcuData(true), roomStore.refreshDetail(selectedMcu, activeConfId)]);
@@ -354,24 +357,24 @@ export default function App() {
           typeof lockedOrOpts === 'boolean'
             ? lockedOrOpts
             : lockedOrOpts.locked ?? lockedOrOpts.openConference === false;
-        await run(isLocking ? 'Khóa / Cập nhật bảo mật phòng' : 'Mở khóa phòng', () =>
+        await run(isLocking ? t('room.actions.updateSecurity') : t('room.actions.unlockRoom'), () =>
           opsApi.lockConference(selectedMcu, activeConfId, lockedOrOpts)
         );
         await Promise.all([refreshMcuData(true), roomStore.refreshDetail(selectedMcu, activeConfId)]);
       },
       muteGuests: async (on) => {
         if (!selectedMcu || !activeConfId) return;
-        await run(on ? 'Tắt mic khách' : 'Mở mic khách', () => opsApi.muteGuests(selectedMcu, activeConfId, on));
+        await run(on ? t('room.actions.muteGuests') : t('room.actions.unmuteGuests'), () => opsApi.muteGuests(selectedMcu, activeConfId, on));
         await roomStore.refreshDetail(selectedMcu, activeConfId);
       },
       updateMediaConfig: async (cfg) => {
         if (!selectedMcu || !activeConfId) return;
-        await run('Cập nhật cấu hình phòng', () => opsApi.updateMediaConfig(selectedMcu, activeConfId, cfg));
+        await run(t('room.actions.updateMediaConfig'), () => opsApi.updateMediaConfig(selectedMcu, activeConfId, cfg));
         await Promise.all([refreshMcuData(true), roomStore.refreshDetail(selectedMcu, activeConfId)]);
       },
       mosaic: async (code) => {
         if (!selectedMcu || !activeConfId) return;
-        await run('Đổi bố cục', () => opsApi.mosaic(selectedMcu, activeConfId, code));
+        await run(t('room.actions.changeLayout'), () => opsApi.mosaic(selectedMcu, activeConfId, code));
         await roomStore.refreshDetail(selectedMcu, activeConfId);
       },
       place: async (idx, source) => {
@@ -386,7 +389,7 @@ export default function App() {
             return { ...cur, layout: { ...cur.layout, cells } };
           });
         }
-        const ok = await run(`Ghim vào ô #${idx + 1}`, () => opsApi.place(selectedMcu, activeConfId, idx, source));
+        const ok = await run(t('room.actions.pinSlot', { slot: idx + 1 }), () => opsApi.place(selectedMcu, activeConfId, idx, source));
         if (ok === null) await roomStore.refreshDetail(selectedMcu, activeConfId);
         else roomStore.scheduleRefreshDetail(selectedMcu, activeConfId);
       },
@@ -398,7 +401,7 @@ export default function App() {
           if (idx < cells.length) cells[idx] = null;
           return { ...cur, layout: { ...cur.layout, cells } };
         });
-        const ok = await run(`Bỏ ghim ô #${idx + 1}`, () => opsApi.clear(selectedMcu, activeConfId, idx));
+        const ok = await run(t('room.actions.clearSlot', { slot: idx + 1 }), () => opsApi.clear(selectedMcu, activeConfId, idx));
         if (ok === null) await roomStore.refreshDetail(selectedMcu, activeConfId);
         else roomStore.scheduleRefreshDetail(selectedMcu, activeConfId);
       },
@@ -408,7 +411,7 @@ export default function App() {
           if (!cur.layout) return cur;
           return { ...cur, layout: { ...cur.layout, cells: (cur.layout.cells || []).map(() => null) } };
         });
-        const ok = await run('Bỏ ghim toàn bộ bố cục', () => opsApi.clearAll(selectedMcu, activeConfId));
+        const ok = await run(t('room.actions.clearAllPins'), () => opsApi.clearAll(selectedMcu, activeConfId));
         if (ok === null) await roomStore.refreshDetail(selectedMcu, activeConfId);
         else roomStore.scheduleRefreshDetail(selectedMcu, activeConfId);
       },
@@ -422,7 +425,7 @@ export default function App() {
           [cells[a], cells[b]] = [cells[b] ?? null, cells[a] ?? null];
           return { ...cur, layout: { ...cur.layout, cells } };
         });
-        const ok = await run('Hoán đổi ô', () => opsApi.swap(selectedMcu, activeConfId, a, b));
+        const ok = await run(t('room.actions.swapSlots'), () => opsApi.swap(selectedMcu, activeConfId, a, b));
         if (ok === null) await roomStore.refreshDetail(selectedMcu, activeConfId);
         else roomStore.scheduleRefreshDetail(selectedMcu, activeConfId);
       },
@@ -461,7 +464,7 @@ export default function App() {
           });
         }
         const CHUNK = 200;
-        const ok = await run(`Thao tác ${action}${ids.length > 1 ? ` (${ids.length})` : ''}`, async () => {
+        const ok = await run(`${t('room.actions.participantOp', { action })}${ids.length > 1 ? ` (${ids.length})` : ''}`, async () => {
           if (ids.length <= CHUNK) {
             await opsApi.action(selectedMcu, activeConfId, action, ids, on);
             return true;
@@ -476,57 +479,57 @@ export default function App() {
       },
       move: async (toConf, ids) => {
         if (!selectedMcu || !activeConfId) return;
-        await run('Điều chuyển điểm cầu', () => opsApi.move(selectedMcu, toConf, activeConfId, ids));
+        await run(t('room.actions.moveParticipant'), () => opsApi.move(selectedMcu, toConf, activeConfId, ids));
         await roomStore.refreshDetail(selectedMcu, activeConfId);
       },
       invite: async (numbers) => {
         if (!selectedMcu || !activeConfId) return false;
-        const ok = await run('Mời điểm cầu', () => opsApi.invite(selectedMcu, activeConfId, numbers));
+        const ok = await run(t('room.actions.inviteParticipants'), () => opsApi.invite(selectedMcu, activeConfId, numbers));
         if (ok !== null) await roomStore.refreshDetail(selectedMcu, activeConfId);
         return ok !== null;
       },
       inviteGroup: async (groupId, label) => {
         if (!selectedMcu || !activeConfId) return;
-        const ok = await run(`Mời nhóm ${label || ''}`.trim(), () => opsApi.inviteGroup(groupId, selectedMcu, activeConfId));
+        const ok = await run(t('room.actions.inviteGroup', { name: label || '' }).trim(), () => opsApi.inviteGroup(groupId, selectedMcu, activeConfId));
         if (ok !== null) await roomStore.refreshDetail(selectedMcu, activeConfId);
       },
       dial: async (addr, proto) => {
         if (!selectedMcu || !activeConfId) return false;
-        const ok = await run(`Gọi ${addr}`, () => opsApi.dial(selectedMcu, activeConfId, addr, proto));
+        const ok = await run(t('room.actions.dialAddress', { addr }), () => opsApi.dial(selectedMcu, activeConfId, addr, proto));
         if (ok !== null) await roomStore.refreshDetail(selectedMcu, activeConfId);
         return ok !== null;
       },
       message: async (text, ids, style) => {
         if (!selectedMcu || !activeConfId) return false;
-        const ok = await run(style?.clear ? 'Tắt Banner' : 'Gửi Banner', () => opsApi.message(selectedMcu, activeConfId, text, ids, style));
-        if (ok !== null) say(style?.clear ? 'Đã tắt thông báo trên màn hình hội nghị' : 'Đã gửi thông báo lên màn hình hội nghị');
+        const ok = await run(style?.clear ? t('room.actions.clearBanner') : t('room.actions.sendBanner'), () => opsApi.message(selectedMcu, activeConfId, text, ids, style));
+        if (ok !== null) say(style?.clear ? t('room.bannerClearedToast') : t('room.bannerSentToast'));
         return ok !== null;
       },
       runTemplate: async (tpl) => {
         const m = tpl.mcu || selectedMcu;
         const c = tpl.conf || activeConfId;
         if (!m || !c) {
-          say('Mẫu họp chưa gán phòng hội nghị', 'warn');
+          say(t('room.templateNoRoomWarn'), 'warn');
           return;
         }
-        const ok = await run(`Chạy mẫu ${tpl.name}`, async () => {
+        const ok = await run(t('room.actions.runTemplate', { name: tpl.name }), async () => {
           await opsApi.start(m, c);
           if (tpl.mosaic) await opsApi.mosaic(m, c, tpl.mosaic);
           if (tpl.banner) await opsApi.message(m, c, tpl.banner);
           return true;
         });
-        if (ok) say(`Đã khởi chạy mẫu "${tpl.name}"`);
+        if (ok) say(t('room.templateStarted', { name: tpl.name }));
         await Promise.all([refreshMcuData(true), roomStore.refreshDetail(m, c)]);
       },
     }),
-    [selectedMcu, activeConfId, run, say, refreshMcuData, roomStore]
+    [selectedMcu, activeConfId, run, say, refreshMcuData, roomStore, t]
   );
 
   if (booting) {
     return (
       <div style={{ height: 'calc(100vh / var(--ui-zoom, 1))', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, color: 'var(--text-muted)', fontSize: 13 }}>
         <Loader2 size={16} className="ops-spin" />
-        Đang khởi tạo hệ thống điều hành...
+        {t('app.booting')}
       </div>
     );
   }
@@ -616,11 +619,11 @@ export default function App() {
             className="cockpit-resizer"
             role="separator"
             aria-orientation="vertical"
-            aria-label="Điều chỉnh độ rộng thanh bên trái"
+            aria-label={t('app.resizeLeftAria')}
             onPointerDown={startResizeLeft}
             style={{ touchAction: 'none' }}
             onDoubleClick={resetLeftWidth}
-            title="Kéo để thay đổi độ rộng · Nhấp đúp để khôi phục mặc định"
+            title={t('app.resizeWidthTitle')}
           />
         )}
 
@@ -694,15 +697,15 @@ export default function App() {
 
       {showCreateConfPrompt && selectedMcu && (
         <PromptDialog
-          title="Tạo phòng hội nghị mới"
-          label="Tên phòng hội nghị"
-          placeholder="VD: Phòng họp Giao ban tuần"
+          title={t('cluster.createConfTitle')}
+          label={t('cluster.createConfLabel')}
+          placeholder={t('cluster.createConfPlaceholder')}
           onCancel={() => setShowCreateConfPrompt(false)}
           onSubmit={async (name) => {
-            const created = await run('Tạo phòng hội nghị', () => opsApi.createConference(selectedMcu, name));
+            const created = await run(t('cluster.createConfAction'), () => opsApi.createConference(selectedMcu, name));
             if (created?.id) {
               setShowCreateConfPrompt(false);
-              say(`Đã tạo phòng hội nghị "${name}"`);
+              say(t('cluster.createConfSuccess', { name }));
               await refreshMcuData(true);
               selectTab(String(created.id));
             }

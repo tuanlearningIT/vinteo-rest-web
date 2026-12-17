@@ -1,4 +1,5 @@
 import type { DragEvent } from 'react';
+import { i18n } from '@/i18n';
 import type { DragPayload } from '@/types/vinteo';
 
 const MIME_TYPE = 'application/x-mcu-console';
@@ -38,7 +39,7 @@ export function setDrag(e: DragEvent, payload: DragPayload): void {
     if (typeof document !== 'undefined' && e.dataTransfer.setDragImage) {
       const ghost = document.createElement('div');
       const count = payload.kind === 'folder' ? payload.items.length : 1;
-      const text = payload.label || (payload.kind === 'participant' ? payload.id : 'Điểm cầu');
+      const text = payload.label || (payload.kind === 'participant' ? payload.id : i18n.t('backend.dndParticipantFallback'));
       ghost.textContent = count > 1 ? `${text} (${count})` : text;
       Object.assign(ghost.style, {
         position: 'fixed',

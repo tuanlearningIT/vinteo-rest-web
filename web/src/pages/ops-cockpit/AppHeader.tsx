@@ -29,6 +29,10 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { LanguageSwitcher } from '@/components/LanguageSwitcher';
+import { useViewportTier } from '@/hooks/useViewportTier';
+import { translateRole } from '@/i18n';
 import { Z_INDEX } from '@/styles/zIndex';
 import { STORAGE_KEYS, type AdminModuleKey, type AlertItem, type AuthUser, type BrandingConfig, type Permission, type ThemeMode } from '@/types/vinteo';
 import { formatTimeVi, readStorage, writeStorage } from '@/utils/formatters';
@@ -89,6 +93,8 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
   onMarkAlertsRead,
   onClearAlerts,
 }) => {
+  const { t } = useTranslation();
+  const { isNarrowViewport, isCompactViewport } = useViewportTier();
   const [openMenu, setOpenMenu] = useState<MenuKey>(null);
   const [zoom, setZoom] = useState<string>(loadSavedZoom);
   const barRef = useRef<HTMLElement | null>(null);
@@ -118,8 +124,8 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
 
   const perms = user?.perms || [];
   const hasPerm = (p?: Permission) => !p || perms.includes(p);
-  const appName = branding?.appName || 'Vinteo Operations Console';
-  const displayName = user?.displayName || user?.username || 'Quản trị hệ thống';
+  const appName = branding?.appName || t('app.defaultName');
+  const displayName = user?.displayName || user?.username || t('header.defaultAdminName');
   const initials =
     displayName
       .split(/\s+/)
@@ -127,31 +133,40 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
       .slice(0, 2)
       .map((w) => w[0])
       .join('')
-      .toUpperCase() || 'QT';
+      .toUpperCase() || 'AD';
 
   const openAdmin = (key: AdminModuleKey) => {
     setOpenMenu(null);
     onOpenModule?.(key);
   };
 
-  return (
-    <header ref={barRef} style={styles.bar}>
-      <div style={styles.zone}>
-        <div style={styles.brand}>
-          {branding?.logoUrl ? (
-            <img src={branding.logoUrl} alt="" referrerPolicy="no-referrer" style={styles.brandLogo} />
-          ) : (
-            <div style={styles.brandEmblem}>
-              <Radio size={13} color="var(--rmx-brandbar-emblem-fg)" />
-            </div>
-          )}
-          <span style={styles.brandTitle}>{appName}</span>
+  const brandEl = (
+    <div style={styles.brand}>
+      {branding?.logoUrl ? (
+        <img src={branding.logoUrl} alt="" referrerPolicy="no-referrer" style={styles.brandLogo} />
+      ) : (
+        <div style={styles.brandEmblem}>
+          <Radio size={13} color="var(--rmx-brandbar-emblem-fg)" />
         </div>
+      )}
+      <span style={styles.brandTitle} title={appName}>{appName}</span>
+    </div>
+  );
 
-        <span style={styles.divider} />
+  const menuDropdownStyle: CSSProperties = isNarrowViewport
+    ? {
+        ...styles.dropdown,
+        left: 6,
+        minWidth: 0,
+        width: 'min(300px, calc(100vw / var(--ui-zoom, 1) - 12px))',
+        maxWidth: 'calc(100vw / var(--ui-zoom, 1) - 12px)',
+        maxHeight: 'calc(72vh / var(--ui-zoom, 1))',
+        overflowY: 'auto',
+      }
+    : styles.dropdown;
 
-        {/* Menu: Hiển thị */}
-        <div style={styles.menuWrap} data-header-menu="view">
+  const viewMenuEl = (
+    <div style={isNarrowViewport ? styles.menuWrapStatic : styles.menuWrap} data-header-menu="view">
           <button
             type="button"
             aria-haspopup="menu"
@@ -159,13 +174,13 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
             className={`rmx-menu-trigger${openMenu === 'view' ? ' rmx-menu-trigger--open' : ''}`}
             onClick={() => setOpenMenu((m) => (m === 'view' ? null : 'view'))}
           >
-            Hiển thị
+            {t('header.viewMenu')}
           </button>
           {openMenu === 'view' && (
-            <div className="ops-popover" style={styles.dropdown}>
+            <div className="ops-popover" style={menuDropdownStyle}>
               <div style={styles.zoomRow}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <ZoomIn size={13} color="var(--text-accent)" /> Tỉ lệ hiển thị
+                  <ZoomIn size={13} color="var(--text-accent)" /> {t('header.zoomScale')}
                 </span>
                 <select className="ops-select ops-select--sm" value={zoom} onChange={(e) => setZoom(e.target.value)}>
                   {ZOOM_OPTIONS.map((z) => (
@@ -185,14 +200,15 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
                 }}
               >
                 <RotateCcw size={13} color="var(--text-muted)" />
-                Khôi phục mặc định hiển thị
+                {t('header.resetViewLayout')}
               </button>
             </div>
           )}
-        </div>
+    </div>
+  );
 
-        {/* Menu: Quản trị */}
-        <div style={styles.menuWrap} data-header-menu="admin">
+  const adminMenuEl = (
+    <div style={isNarrowViewport ? styles.menuWrapStatic : styles.menuWrap} data-header-menu="admin">
           <button
             type="button"
             aria-haspopup="menu"
@@ -200,48 +216,48 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
             className={`rmx-menu-trigger${openMenu === 'admin' ? ' rmx-menu-trigger--open' : ''}`}
             onClick={() => setOpenMenu((m) => (m === 'admin' ? null : 'admin'))}
           >
-            Quản trị
+            {t('header.adminMenu')}
           </button>
           {openMenu === 'admin' && (
-            <div className="ops-popover" style={styles.dropdown}>
+            <div className="ops-popover" style={menuDropdownStyle}>
               {hasPerm('console') && (
                 <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('schedule')}>
-                  <CalendarClock size={13} color="var(--text-accent)" /> Lịch họp tự động
+                  <CalendarClock size={13} color="var(--text-accent)" /> {t('header.adminItems.schedule')}
                 </button>
               )}
               {hasPerm('console') && (
                 <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('addressbook')}>
-                  <BookUser size={13} color="var(--text-accent)" /> Danh bạ dùng chung
+                  <BookUser size={13} color="var(--text-accent)" /> {t('header.adminItems.addressbook')}
                 </button>
               )}
               {hasPerm('console') && (
                 <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('templates')}>
-                  <FileText size={13} color="var(--text-accent)" /> Mẫu cuộc họp
+                  <FileText size={13} color="var(--text-accent)" /> {t('header.adminItems.templates')}
                 </button>
               )}
               {hasPerm('console') && (
                 <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('conferences')}>
-                  <Server size={13} color="var(--text-accent)" /> Quản trị Hội nghị (MCU)
+                  <Server size={13} color="var(--text-accent)" /> {t('header.adminItems.conferences')}
                 </button>
               )}
               <div style={styles.dropDivider} />
               {hasPerm('audit.view') && (
                 <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('audit')}>
-                  <FileClock size={13} color="var(--text-muted)" /> Nhật ký kiểm toán (Audit)
+                  <FileClock size={13} color="var(--text-muted)" /> {t('header.adminItems.audit')}
                 </button>
               )}
               {hasPerm('audit.view') && (
                 <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('cdr')}>
-                  <History size={13} color="var(--text-muted)" /> Lịch sử cuộc gọi (CDR)
+                  <History size={13} color="var(--text-muted)" /> {t('header.adminItems.cdr')}
                 </button>
               )}
               {hasPerm('audit.view') && (
                 <>
                   <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('security-logs')}>
-                    <ShieldAlert size={13} color="var(--text-muted)" /> Nhật ký bảo mật (Security)
+                    <ShieldAlert size={13} color="var(--text-muted)" /> {t('header.adminItems.securityLogs')}
                   </button>
                   <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('developer-logs')}>
-                    <Code2 size={13} color="var(--text-muted)" /> Nhật ký API/Webhook (Dev)
+                    <Code2 size={13} color="var(--text-muted)" /> {t('header.adminItems.developerLogs')}
                   </button>
                 </>
               )}
@@ -249,28 +265,28 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
                 <>
                   <div style={styles.dropDivider} />
                   <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('system-status')}>
-                    <Activity size={13} color="var(--text-accent)" /> Trạng thái Hệ thống (Status)
+                    <Activity size={13} color="var(--text-accent)" /> {t('header.adminItems.systemStatus')}
                   </button>
                   <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('gateways')}>
-                    <Network size={13} color="var(--text-accent)" /> Cổng kết nối (Gateways)
+                    <Network size={13} color="var(--text-accent)" /> {t('header.adminItems.gateways')}
                   </button>
                   <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('licenses')}>
-                    <Key size={13} color="var(--text-accent)" /> Bản quyền (Licenses)
+                    <Key size={13} color="var(--text-accent)" /> {t('header.adminItems.licenses')}
                   </button>
                   <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('settings')}>
-                    <Settings size={13} color="var(--text-muted)" /> Cấu hình hệ thống (Settings)
+                    <Settings size={13} color="var(--text-muted)" /> {t('header.adminItems.settings')}
                   </button>
                   <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('webhooks')}>
-                    <Webhook size={13} color="var(--text-muted)" /> Webhooks
+                    <Webhook size={13} color="var(--text-muted)" /> {t('header.adminItems.webhooks')}
                   </button>
                   <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('oauth-keys')}>
-                    <KeyRound size={13} color="var(--text-muted)" /> OAuth 2.0 / API Keys
+                    <KeyRound size={13} color="var(--text-muted)" /> {t('header.adminItems.oauthKeys')}
                   </button>
                   <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('users')}>
-                    <Shield size={13} color="var(--status-warning-end)" /> Người dùng & Phân quyền
+                    <Shield size={13} color="var(--status-warning-end)" /> {t('header.adminItems.users')}
                   </button>
                   <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('branding')}>
-                    <Palette size={13} color="var(--status-pinned)" /> Thương hiệu & Giao diện
+                    <Palette size={13} color="var(--status-pinned)" /> {t('header.adminItems.branding')}
                   </button>
                 </>
               )}
@@ -285,16 +301,17 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
                     rel="noopener noreferrer"
                     onClick={() => setOpenMenu(null)}
                   >
-                    <Server size={13} /> Mở trang quản trị Vinteo ↗
+                    <Server size={13} /> {t('header.adminItems.openVinteoWeb')}
                   </a>
                 </>
               )}
             </div>
           )}
-        </div>
+    </div>
+  );
 
-        {/* Menu: Trợ giúp */}
-        <div style={styles.menuWrap} data-header-menu="help">
+  const helpMenuEl = (
+    <div style={isNarrowViewport ? styles.menuWrapStatic : styles.menuWrap} data-header-menu="help">
           <button
             type="button"
             aria-haspopup="menu"
@@ -302,30 +319,38 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
             className={`rmx-menu-trigger${openMenu === 'help' ? ' rmx-menu-trigger--open' : ''}`}
             onClick={() => setOpenMenu((m) => (m === 'help' ? null : 'help'))}
           >
-            Trợ giúp
+            {t('header.helpMenu')}
           </button>
           {openMenu === 'help' && (
-            <div className="ops-popover" style={{ ...styles.dropdown, minWidth: 270, padding: 10 }}>
+            <div
+              className="ops-popover"
+              style={{
+                ...menuDropdownStyle,
+                minWidth: isNarrowViewport ? 0 : 270,
+                padding: 10,
+              }}
+            >
               <div style={styles.helpTitle}>
-                <HelpCircle size={13} color="var(--text-accent)" /> Phím tắt & Thao tác nhanh
+                <HelpCircle size={13} color="var(--text-accent)" /> {t('header.shortcutsTitle')}
               </div>
               <div style={styles.shortcutList}>
-                <div style={styles.shortcutRow}><span>Tìm điểm cầu</span><kbd style={styles.kbd}>Ctrl+F</kbd></div>
-                <div style={styles.shortcutRow}><span>Mời điểm cầu nhanh</span><kbd style={styles.kbd}>Ctrl+I</kbd></div>
-                <div style={styles.shortcutRow}><span>Ghim điểm cầu vào ô</span><kbd style={styles.kbd}>Kéo thả</kbd></div>
-                <div style={styles.shortcutRow}><span>Hoán đổi 2 ô bố cục</span><kbd style={styles.kbd}>Kéo ô ↔ ô</kbd></div>
-                <div style={styles.shortcutRow}><span>Đóng hộp thoại / Menu</span><kbd style={styles.kbd}>Esc</kbd></div>
+                <div style={styles.shortcutRow}><span>{t('header.shortcuts.searchParticipants')}</span><kbd style={styles.kbd}>Ctrl+F</kbd></div>
+                <div style={styles.shortcutRow}><span>{t('header.shortcuts.quickInvite')}</span><kbd style={styles.kbd}>Ctrl+I</kbd></div>
+                <div style={styles.shortcutRow}><span>{t('header.shortcuts.pinToSlot')}</span><kbd style={styles.kbd}>{t('header.shortcuts.pinToSlotKey')}</kbd></div>
+                <div style={styles.shortcutRow}><span>{t('header.shortcuts.swapSlots')}</span><kbd style={styles.kbd}>{t('header.shortcuts.swapSlotsKey')}</kbd></div>
+                <div style={styles.shortcutRow}><span>{t('header.shortcuts.closeDialog')}</span><kbd style={styles.kbd}>Esc</kbd></div>
               </div>
             </div>
           )}
-        </div>
-      </div>
+    </div>
+  );
 
-      <div style={styles.zone}>
-        <div style={styles.menuWrap} data-header-menu="alerts">
+  const utilityZoneEl = (
+    <div style={isNarrowViewport ? styles.utilityZoneNarrow : styles.utilityZone}>
+        <div style={isNarrowViewport ? styles.menuWrapStatic : styles.menuWrap} data-header-menu="alerts">
           <button
             type="button"
-            aria-label="Cảnh báo hệ thống"
+            aria-label={t('header.alertsAria')}
             aria-expanded={openMenu === 'alerts'}
             style={{ ...styles.iconTrigger, position: 'relative' }}
             onClick={() => {
@@ -333,7 +358,7 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
               setOpenMenu(next);
               if (next === 'alerts') onMarkAlertsRead?.();
             }}
-            title="Cảnh báo hệ thống"
+            title={t('header.alertsAria')}
           >
             <Bell size={13} color={unreadAlerts > 0 ? 'var(--status-warning-end)' : 'var(--rmx-brandbar-emblem-fg)'} />
             {unreadAlerts > 0 && (
@@ -358,14 +383,14 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 6, borderBottom: '1px solid var(--border-subtle)' }}>
-                <span style={{ fontSize: 12, fontWeight: 700 }}>Nhật ký Cảnh báo Hệ thống ({alerts.length})</span>
+                <span style={{ fontSize: 12, fontWeight: 700 }}>{t('header.alertsPanelTitle', { count: alerts.length })}</span>
                 <div style={{ display: 'flex', gap: 4 }}>
                   {alerts.length > 0 && (
                     <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" onClick={onClearAlerts}>
-                      <Trash2 size={11} /> Xóa hết
+                      <Trash2 size={11} /> {t('header.clearAlerts')}
                     </button>
                   )}
-                  <button type="button" aria-label="Đóng bảng cảnh báo" className="ops-btn ops-btn--xs ops-btn--ghost" onClick={() => setOpenMenu(null)}>
+                  <button type="button" aria-label={t('header.closeAlertsAria')} className="ops-btn ops-btn--xs ops-btn--ghost" onClick={() => setOpenMenu(null)}>
                     <X size={12} />
                   </button>
                 </div>
@@ -373,7 +398,7 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
               <div style={{ display: 'flex', flexDirection: 'column', gap: 5, maxHeight: 300, overflowY: 'auto' }}>
                 {alerts.length === 0 ? (
                   <div style={{ padding: '18px 8px', textAlign: 'center', fontSize: 12, color: 'var(--text-muted)' }}>
-                    Chưa có cảnh báo nào.
+                    {t('header.noAlerts')}
                   </div>
                 ) : (
                   alerts.slice(0, 40).map((al) => (
@@ -411,23 +436,25 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
         {hasPerm('console') && (
           <button
             type="button"
-            aria-label="Lịch họp tự động"
+            aria-label={t('header.openCalendarTitle')}
             style={styles.iconTrigger}
             onClick={() => (onOpenCalendar ? onOpenCalendar() : openAdmin('schedule'))}
-            title="Lịch họp tự động (Calendar)"
+            title={t('header.openCalendarTitle')}
           >
             <Calendar size={13} color="var(--rmx-brandbar-emblem-fg)" />
           </button>
         )}
 
-        <span style={styles.divider} />
+        {!isNarrowViewport && <span style={styles.divider} />}
+
+        <LanguageSwitcher variant="brandbar" compact={isCompactViewport} />
 
         <button
           type="button"
-          aria-label={theme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+          aria-label={theme === 'dark' ? t('header.switchToLight') : t('header.switchToDark')}
           style={styles.iconTrigger}
           onClick={onToggleTheme}
-          title={theme === 'dark' ? 'Chuyển sang Light Precision' : 'Chuyển sang Dark Studio'}
+          title={theme === 'dark' ? t('header.switchToLight') : t('header.switchToDark')}
         >
           {theme === 'dark' ? <Sun size={14} color="var(--icon-sun)" /> : <Moon size={14} color="var(--icon-moon)" />}
         </button>
@@ -437,21 +464,33 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
             type="button"
             aria-haspopup="menu"
             aria-expanded={openMenu === 'user'}
-            style={styles.userTrigger}
+            style={isNarrowViewport ? styles.userTriggerCompact : styles.userTrigger}
             onClick={() => setOpenMenu((m) => (m === 'user' ? null : 'user'))}
+            title={displayName}
           >
             <span style={styles.avatar}>{initials}</span>
-            <span style={{ maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {displayName}
-            </span>
+            {!isNarrowViewport && (
+              <span style={{ maxWidth: isCompactViewport ? 80 : 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {displayName}
+              </span>
+            )}
             <ChevronDown size={12} color="var(--rmx-brandbar-muted)" />
           </button>
           {openMenu === 'user' && (
-            <div className="ops-popover" style={{ ...styles.dropdown, right: 0, left: 'auto', minWidth: 210 }}>
+            <div
+              className="ops-popover"
+              style={{
+                ...styles.dropdown,
+                right: 0,
+                left: 'auto',
+                minWidth: 210,
+                maxWidth: 'calc(100vw / var(--ui-zoom, 1) - 16px)',
+              }}
+            >
               <div style={styles.userHeader}>
                 <div style={{ fontWeight: 700, fontSize: 12, color: 'var(--text-primary)' }}>{displayName}</div>
                 <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-                  @{user?.username || 'admin'} · <span className="ops-badge ops-badge--sky">{user?.roleLabel || user?.role || 'Admin'}</span>
+                  @{user?.username || 'admin'} · <span className="ops-badge ops-badge--sky">{translateRole(user?.role, user?.roleLabel || 'Admin')}</span>
                 </div>
               </div>
               <button
@@ -463,7 +502,7 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
                   onOpenChangePassword?.();
                 }}
               >
-                <KeyRound size={13} color="var(--text-muted)" /> Đổi mật khẩu
+                <KeyRound size={13} color="var(--text-muted)" /> {t('header.changePassword')}
               </button>
               <button
                 type="button"
@@ -474,12 +513,40 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
                   onLogout?.();
                 }}
               >
-                <LogOut size={13} /> Đăng xuất
+                <LogOut size={13} /> {t('header.logout')}
               </button>
             </div>
           )}
         </div>
+    </div>
+  );
+
+  if (isNarrowViewport) {
+    return (
+      <header ref={barRef} style={styles.barNarrow}>
+        <div style={styles.narrowTopRow}>
+          {brandEl}
+          {utilityZoneEl}
+        </div>
+        <nav aria-label={t('header.adminMenu')} style={styles.narrowMenuRow}>
+          {viewMenuEl}
+          {adminMenuEl}
+          {helpMenuEl}
+        </nav>
+      </header>
+    );
+  }
+
+  return (
+    <header ref={barRef} style={styles.bar}>
+      <div style={styles.leftZone}>
+        {brandEl}
+        <span style={styles.divider} />
+        {viewMenuEl}
+        {adminMenuEl}
+        {helpMenuEl}
       </div>
+      {utilityZoneEl}
     </header>
   );
 };
@@ -500,7 +567,36 @@ const styles: Record<string, CSSProperties> = {
     zIndex: Z_INDEX.topbar,
     userSelect: 'none',
   },
-  zone: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 },
+  barNarrow: {
+    background: 'var(--rmx-brandbar-bg)',
+    borderBottom: '1px solid var(--rmx-brandbar-border)',
+    display: 'flex',
+    flexDirection: 'column',
+    position: 'relative',
+    zIndex: Z_INDEX.topbar,
+    userSelect: 'none',
+  },
+  narrowTopRow: {
+    minHeight: 'var(--topbar-h)',
+    padding: '4px 8px',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    position: 'relative',
+  },
+  narrowMenuRow: {
+    height: 28,
+    padding: '0 6px',
+    borderTop: '1px solid var(--rmx-brandbar-border)',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 4,
+    position: 'relative',
+  },
+  leftZone: { display: 'flex', alignItems: 'center', gap: 6, flex: '1 1 auto', minWidth: 22 },
+  utilityZone: { display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 },
+  utilityZoneNarrow: { display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 },
   iconTrigger: {
     width: 26,
     height: 26,
@@ -514,7 +610,7 @@ const styles: Record<string, CSSProperties> = {
     cursor: 'pointer',
     flexShrink: 0,
   },
-  brand: { display: 'flex', alignItems: 'center', gap: 7, minWidth: 0, overflow: 'hidden' },
+  brand: { display: 'flex', alignItems: 'center', gap: 7, minWidth: 22, overflow: 'hidden' },
   brandLogo: { width: 22, height: 22, objectFit: 'contain', flexShrink: 0 },
   brandEmblem: {
     width: 22,
@@ -537,6 +633,7 @@ const styles: Record<string, CSSProperties> = {
   },
   divider: { width: 1, height: 16, backgroundColor: 'var(--rmx-brandbar-divider)', flexShrink: 0, margin: '0 2px' },
   menuWrap: { position: 'relative', flexShrink: 0 },
+  menuWrapStatic: { position: 'static', flexShrink: 0 },
   dropdown: {
     position: 'absolute',
     top: 'calc(100% + 4px)',
@@ -582,6 +679,19 @@ const styles: Record<string, CSSProperties> = {
     display: 'inline-flex',
     alignItems: 'center',
     gap: 6,
+    fontSize: 11.5,
+    fontWeight: 600,
+    cursor: 'pointer',
+  },
+  userTriggerCompact: {
+    height: 26,
+    padding: '0 5px 0 4px',
+    border: '1px solid var(--rmx-brandbar-btn-border)',
+    backgroundColor: 'var(--rmx-brandbar-btn-bg)',
+    color: 'var(--rmx-brandbar-fg)',
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 4,
     fontSize: 11.5,
     fontWeight: 600,
     cursor: 'pointer',

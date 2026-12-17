@@ -15,7 +15,9 @@ import {
     Users,
     X,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { useModalA11y } from '@/hooks/useModalA11y';
+import { getIntlLocale } from '@/i18n';
 import { buildConnectionDetails } from '@/services/pexipSchedulerApi';
 import type { CalendarSettings, EndpointResource, PexipMeetingEvent } from '@/types/pexipCalendar';
 import { formatTimeLabel } from '@/utils/dateGrid';
@@ -47,6 +49,7 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
     onDuplicate,
     onDelete,
 }) => {
+    const { t } = useTranslation();
     const [copiedKey, setCopiedKey] = useState<string | null>(null);
     const copyTimerRef = useRef<number | null>(null);
     const dialogRef = useRef<HTMLDivElement>(null);
@@ -77,16 +80,16 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
 
     const statusBadge =
         event.status === 'live'
-            ? { text: `ĐANG DIỄN RA (${event.liveParticipantCount})`, cls: 'ops-badge ops-badge--red' }
+            ? { text: t('calendar.eventPopover.statusLive', { count: event.liveParticipantCount }), cls: 'ops-badge ops-badge--red' }
             : event.status === 'ready'
-                ? { text: 'Đã mở sẵn (Ready)', cls: 'ops-badge ops-badge--amber' }
+                ? { text: t('calendar.eventPopover.statusReady'), cls: 'ops-badge ops-badge--amber' }
                 : event.status === 'ended'
-                    ? { text: 'Đã kết thúc', cls: 'ops-badge' }
+                    ? { text: t('calendar.eventPopover.statusEnded'), cls: 'ops-badge' }
                     : event.status === 'cancelled'
-                        ? { text: 'Đã hủy', cls: 'ops-badge ops-badge--red' }
-                        : { text: 'Đã lên lịch', cls: 'ops-badge ops-badge--sky' };
+                        ? { text: t('calendar.eventPopover.statusCancelled'), cls: 'ops-badge ops-badge--red' }
+                        : { text: t('calendar.eventPopover.statusScheduled'), cls: 'ops-badge ops-badge--sky' };
 
-    const dateStr = new Date(event.startAt).toLocaleDateString('vi-VN', {
+    const dateStr = new Date(event.startAt).toLocaleDateString(getIntlLocale(), {
         weekday: 'long',
         day: '2-digit',
         month: '2-digit',
@@ -94,11 +97,11 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
     });
 
     const copyRows: Array<{ key: string; label: string; value: string }> = [
-        { key: 'webrtc', label: 'WebRTC Join URL', value: conn.webrtcUrl },
-        { key: 'sip', label: 'SIP URI', value: conn.sipUri },
-        { key: 'h323', label: 'H.323 Alias', value: conn.h323Alias },
-        { key: 'hostPin', label: 'Host PIN', value: conn.hostPin },
-        { key: 'guestPin', label: 'Guest PIN', value: conn.guestPin },
+        { key: 'webrtc', label: t('calendar.eventPopover.webrtcUrl'), value: conn.webrtcUrl },
+        { key: 'sip', label: t('calendar.eventPopover.sipUri'), value: conn.sipUri },
+        { key: 'h323', label: t('calendar.eventPopover.h323Alias'), value: conn.h323Alias },
+        { key: 'hostPin', label: t('calendar.eventPopover.hostPin'), value: conn.hostPin },
+        { key: 'guestPin', label: t('calendar.eventPopover.guestPin'), value: conn.guestPin },
     ];
 
     if (holiday) {
@@ -120,7 +123,7 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
                         <div className="flex items-start justify-between gap-2">
                             <div>
                                 <span className="ops-badge ops-badge--emerald mb-1">
-                                    Ngày lễ Việt Nam
+                                    {t('calendar.eventPopover.holidayBadge')}
                                 </span>
                                 <h3 className="m-0 text-base font-bold text-[var(--cal-text)]">
                                     {event.title}
@@ -129,7 +132,7 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
                             <button
                                 type="button"
                                 onClick={onClose}
-                                aria-label="Đóng chi tiết ngày lễ"
+                                aria-label={t('calendar.eventPopover.closeHolidayAria')}
                                 className="w-7 h-7 p-0 inline-flex items-center justify-center border-0 bg-transparent text-[var(--cal-text-muted)] hover:bg-[var(--cal-hover)] cursor-pointer"
                             >
                                 <X size={15} aria-hidden="true" />
@@ -137,7 +140,7 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
                         </div>
                         <div className="flex items-center gap-2 text-[var(--cal-text-secondary)]">
                             <Clock size={13} className="text-[var(--cal-text-muted)] shrink-0" />
-                            <span className="capitalize">{dateStr} · Cả ngày</span>
+                            <span className="capitalize">{dateStr} · {t('calendar.eventPopover.allDayLabel')}</span>
                         </div>
                         {event.description && (
                             <div className="p-2 bg-[var(--cal-surface)] border border-[var(--cal-border)] text-[var(--cal-text-secondary)]">
@@ -175,7 +178,9 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
                                 {statusBadge.text}
                             </span>
                             <span className="text-[11px] font-mono text-[var(--cal-text-muted)]">
-                                {event.vmrMode === 'dynamic' ? 'Dynamic VMR' : 'Static VMR'} · {event.vmrAlias}
+                                {event.vmrMode === 'dynamic'
+                                    ? t('calendar.eventPopover.dynamicVmr')
+                                    : t('calendar.eventPopover.staticVmr')} · {event.vmrAlias}
                             </span>
                         </div>
                         <h3 className="m-0 text-sm font-bold text-[var(--cal-text)] leading-snug">
@@ -187,7 +192,7 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
                             <span>·</span>
                             <span className="tabular-nums font-medium text-[var(--cal-text-secondary)]">
                                 {event.allDay
-                                    ? 'Cả ngày'
+                                    ? t('calendar.eventPopover.allDayLabel')
                                     : `${formatTimeLabel(event.startAt, settings.use24Hour)} – ${formatTimeLabel(event.endAt, settings.use24Hour)}`}
                             </span>
                         </div>
@@ -197,7 +202,7 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
                         type="button"
                         onClick={onClose}
                         className="w-7 h-7 p-0 inline-flex items-center justify-center border border-[var(--cal-border)] bg-transparent text-[var(--cal-text-muted)] hover:bg-[var(--cal-hover)] cursor-pointer shrink-0"
-                        aria-label="Đóng"
+                        aria-label={t('calendar.eventPopover.closeAria')}
                     >
                         <X size={14} />
                     </button>
@@ -214,29 +219,31 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
                     {/* Lifecycle & VMR Specs */}
                     <div className="grid grid-cols-2 gap-2 p-2.5 bg-[var(--cal-cell-muted)] border border-[var(--cal-border)] text-[11px]">
                         <div>
-                            <span className="text-[var(--cal-text-dim)]">Mở phòng tự động: </span>
+                            <span className="text-[var(--cal-text-dim)]">{t('calendar.eventPopover.autoOpenLabel')} </span>
                             <strong className="text-[var(--cal-text)]">
-                                Trước {event.lifecycle.autoOpenBeforeMinutes}p
+                                {t('calendar.eventPopover.autoOpenBefore', { count: event.lifecycle.autoOpenBeforeMinutes })}
                             </strong>
                         </div>
                         <div>
-                            <span className="text-[var(--cal-text-dim)]">Tự đóng sau: </span>
+                            <span className="text-[var(--cal-text-dim)]">{t('calendar.eventPopover.autoCloseLabel')} </span>
                             <strong className="text-[var(--cal-text)]">
-                                {event.lifecycle.autoCloseAfterMinutes}p
-                                {event.lifecycle.keepOpenWhileActive ? ' (Giữ nếu còn người)' : ''}
+                                {t('calendar.eventPopover.autoCloseMinutes', { count: event.lifecycle.autoCloseAfterMinutes })}
+                                {event.lifecycle.keepOpenWhileActive ? t('calendar.eventPopover.keepOpenSuffix') : ''}
                             </strong>
                         </div>
                         <div>
-                            <span className="text-[var(--cal-text-dim)]">Layout / Location: </span>
+                            <span className="text-[var(--cal-text-dim)]">{t('calendar.eventPopover.layoutLocationLabel')} </span>
                             <strong className="text-[var(--cal-text)]">
                                 {event.vmrConfig.defaultLayout} · {event.vmrConfig.systemLocation}
                             </strong>
                         </div>
                         <div className="flex items-center gap-1">
                             <Shield size={11} className="text-[var(--cal-accent-bg)]" />
-                            <span className="text-[var(--cal-text-dim)]">Lobby: </span>
+                            <span className="text-[var(--cal-text-dim)]">{t('calendar.eventPopover.lobbyLabel')} </span>
                             <strong className="text-[var(--cal-text)]">
-                                {event.lifecycle.lobbyEnabled ? 'Bật (Chờ Host)' : 'Tắt'}
+                                {event.lifecycle.lobbyEnabled
+                                    ? t('calendar.eventPopover.lobbyEnabled')
+                                    : t('calendar.eventPopover.lobbyDisabled')}
                             </strong>
                         </div>
                     </div>
@@ -244,14 +251,14 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
                     {event.recurrence.frequency !== 'none' && (
                         <div className="flex items-center gap-1.5 text-[11px] text-[var(--cal-text-muted)]">
                             <Repeat size={12} />
-                            <span>Lặp lại: {describeRecurrence(event.recurrence)}</span>
+                            <span>{t('calendar.eventPopover.recurrencePrefix', { summary: describeRecurrence(event.recurrence) })}</span>
                         </div>
                     )}
 
                     {bookedEndpoints.length > 0 && (
                         <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
                             <Users size={12} className="text-[var(--cal-text-muted)] shrink-0" />
-                            <span className="text-[var(--cal-text-muted)]">Điểm cầu đặt kèm:</span>
+                            <span className="text-[var(--cal-text-muted)]">{t('calendar.eventPopover.bookedEndpoints')}</span>
                             {bookedEndpoints.map((ep) => (
                                 <span
                                     key={ep.id}
@@ -285,11 +292,11 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
                                 >
                                     {copiedKey === row.key ? (
                                         <>
-                                            <Check size={10} className="text-emerald-500" /> Copied
+                                            <Check size={10} className="text-emerald-500" /> {t('calendar.eventPopover.copied')}
                                         </>
                                     ) : (
                                         <>
-                                            <Copy size={10} /> Copy
+                                            <Copy size={10} /> {t('calendar.eventPopover.copy')}
                                         </>
                                     )}
                                 </button>
@@ -307,7 +314,7 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
                                 onClick={() => onOpenRoomNow(event)}
                                 className="h-8 px-2.5 inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white border-0 text-xs font-semibold cursor-pointer"
                             >
-                                <Play size={12} /> Open Room Now
+                                <Play size={12} /> {t('calendar.eventPopover.openRoomNow')}
                             </button>
                         )}
                         {onOpenOpsConsole && !event.cancelled && (
@@ -316,7 +323,7 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
                                 onClick={() => onOpenOpsConsole(event.vmrAlias)}
                                 className="h-8 px-2.5 inline-flex items-center gap-1 bg-[var(--cal-accent-bg)] hover:bg-[var(--cal-accent-hover)] text-[var(--cal-accent-fg)] border-0 text-xs font-semibold cursor-pointer"
                             >
-                                <ExternalLink size={12} /> Ops Console
+                                <ExternalLink size={12} /> {t('calendar.eventPopover.opsConsole')}
                             </button>
                         )}
                         {(event.status === 'live' || event.status === 'ready') && (
@@ -325,7 +332,7 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
                                 onClick={() => onExtend15m(event)}
                                 className="h-8 px-2.5 inline-flex items-center gap-1 border border-[var(--cal-border)] bg-[var(--cal-cell)] hover:bg-[var(--cal-hover)] text-xs font-semibold text-[var(--cal-text)] cursor-pointer"
                             >
-                                <PlusCircle size={12} /> Extend +15m
+                                <PlusCircle size={12} /> {t('calendar.eventPopover.extend15m')}
                             </button>
                         )}
                     </div>
@@ -335,15 +342,15 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
                             type="button"
                             onClick={() => onEdit(event)}
                             className="h-8 px-2 inline-flex items-center gap-1 border border-[var(--cal-border)] bg-transparent hover:bg-[var(--cal-hover)] text-xs text-[var(--cal-text-secondary)] cursor-pointer"
-                            title="Chỉnh sửa cuộc họp"
+                            title={t('calendar.eventPopover.editTitle')}
                         >
-                            <Edit3 size={12} /> Edit
+                            <Edit3 size={12} /> {t('calendar.eventPopover.edit')}
                         </button>
                         <button
                             type="button"
                             onClick={() => onDuplicate(event)}
                             className="h-8 px-2 inline-flex items-center gap-1 border border-[var(--cal-border)] bg-transparent hover:bg-[var(--cal-hover)] text-xs text-[var(--cal-text-secondary)] cursor-pointer"
-                            title="Nhân bản cuộc họp"
+                            title={t('calendar.eventPopover.duplicateTitle')}
                         >
                             <CopyPlus size={12} />
                         </button>
@@ -351,7 +358,7 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
                             type="button"
                             onClick={() => onDelete(event)}
                             className="h-8 px-2 inline-flex items-center gap-1 border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 text-xs text-rose-500 cursor-pointer"
-                            title="Hủy / Xóa cuộc họp"
+                            title={t('calendar.eventPopover.deleteTitle')}
                         >
                             <Trash2 size={12} />
                         </button>

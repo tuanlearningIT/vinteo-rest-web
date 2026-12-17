@@ -1,6 +1,8 @@
 import { useState, type CSSProperties, type FC, type FormEvent } from 'react';
 import { Eye, EyeOff, Lock, LogIn, Radio, ShieldCheck, User } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import loginBgUrl from '@/assets/login-bg.jpg';
+import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import type { BrandingConfig } from '@/types/vinteo';
 import { getErrorMessage } from '@/utils/formatters';
 
@@ -10,14 +12,15 @@ export interface LoginScreenProps {
 }
 
 export const LoginScreen: FC<LoginScreenProps> = ({ branding, onLogin }) => {
+  const { t } = useTranslation();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const appName = branding?.appName || 'Vinteo Operations Console';
-  const subtitle = branding?.subtitle || 'Trung tâm Điều hành Hội nghị Truyền hình';
+  const appName = branding?.appName || t('app.defaultName');
+  const subtitle = branding?.subtitle || t('app.defaultSubtitle');
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -27,7 +30,7 @@ export const LoginScreen: FC<LoginScreenProps> = ({ branding, onLogin }) => {
     try {
       await onLogin(username.trim(), password);
     } catch (err) {
-      setError(getErrorMessage(err, 'Đăng nhập thất bại'));
+      setError(getErrorMessage(err, t('auth.loginFailed')));
     } finally {
       setBusy(false);
     }
@@ -39,6 +42,9 @@ export const LoginScreen: FC<LoginScreenProps> = ({ branding, onLogin }) => {
     <div style={{ ...styles.backdrop, backgroundImage: `url(${bgUrl})` }}>
       <div style={styles.scrim} aria-hidden="true" />
       <form onSubmit={(e) => void handleSubmit(e)} className="ops-panel" style={styles.card}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: -6 }}>
+          <LanguageSwitcher variant="surface" compact />
+        </div>
         <div style={styles.brandBlock}>
           {branding?.logoUrl ? (
             <img src={branding.logoUrl} alt={appName} referrerPolicy="no-referrer" style={styles.logoImg} />
@@ -53,7 +59,7 @@ export const LoginScreen: FC<LoginScreenProps> = ({ branding, onLogin }) => {
 
         <div style={styles.fieldsStack}>
           <div style={styles.field}>
-            <label htmlFor="login-username" style={styles.label}>Tên đăng nhập</label>
+            <label htmlFor="login-username" style={styles.label}>{t('auth.usernameLabel')}</label>
             <div className="ops-input-group" style={styles.inputWrap}>
               <User size={14} color="var(--text-dim)" />
               <input
@@ -62,7 +68,7 @@ export const LoginScreen: FC<LoginScreenProps> = ({ branding, onLogin }) => {
                 style={styles.bareInput}
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="Nhập tên đăng nhập (VD: admin)"
+                placeholder={t('auth.usernamePlaceholder')}
                 autoComplete="username"
                 autoFocus
               />
@@ -70,7 +76,7 @@ export const LoginScreen: FC<LoginScreenProps> = ({ branding, onLogin }) => {
           </div>
 
           <div style={styles.field}>
-            <label htmlFor="login-password" style={styles.label}>Mật khẩu</label>
+            <label htmlFor="login-password" style={styles.label}>{t('auth.passwordLabel')}</label>
             <div className="ops-input-group" style={styles.inputWrap}>
               <Lock size={14} color="var(--text-dim)" />
               <input
@@ -80,15 +86,15 @@ export const LoginScreen: FC<LoginScreenProps> = ({ branding, onLogin }) => {
                 type={showPassword ? 'text' : 'password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Nhập mật khẩu..."
+                placeholder={t('auth.passwordPlaceholder')}
                 autoComplete="current-password"
               />
               <button
                 type="button"
                 style={styles.eyeBtn}
                 onClick={() => setShowPassword((v) => !v)}
-                aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                title={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
+                title={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
               >
                 {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
               </button>
@@ -105,12 +111,12 @@ export const LoginScreen: FC<LoginScreenProps> = ({ branding, onLogin }) => {
           disabled={busy || !username.trim() || !password}
         >
           <LogIn size={14} />
-          <span>{busy ? 'Đang xác thực...' : 'Đăng nhập hệ thống'}</span>
+          <span>{busy ? t('auth.signingIn') : t('auth.signIn')}</span>
         </button>
 
         <div style={styles.footerBadge}>
           <ShieldCheck size={12} color="var(--text-accent)" />
-          <span>Vinteo MCU Console · Phiên bảo mật RBAC</span>
+          <span>{t('auth.rbacBadge')}</span>
         </div>
       </form>
     </div>

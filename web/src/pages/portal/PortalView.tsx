@@ -1,6 +1,9 @@
 import { lazy, Suspense, useState, type FC } from 'react';
 import { FileClock, History, KeyRound, Loader2, LogOut, Moon, Radio, Sun } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { useOpsAuth, useOpsInfra } from '@/context';
+import { translateRole } from '@/i18n';
 import type { ThemeMode } from '@/types/vinteo';
 
 const AuditView = lazy(() => import('@/features/admin/AuditView'));
@@ -15,13 +18,14 @@ export interface PortalViewProps {
 }
 
 export const PortalView: FC<PortalViewProps> = ({ theme, onToggleTheme, onOpenChangePassword }) => {
+  const { t } = useTranslation();
   const { user, branding, hasPerm, logout } = useOpsAuth();
   const { mcus, selectedMcu, setSelectedMcu } = useOpsInfra();
   const canAudit = hasPerm('audit.view');
   const [tab, setTab] = useState<PortalTab>('audit');
   const activeTab: PortalTab = tab;
 
-  const appName = branding?.appName || 'Vinteo Operations Console';
+  const appName = branding?.appName || t('app.defaultName');
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', backgroundColor: 'var(--bg-canvas)' }}>
@@ -44,14 +48,14 @@ export const PortalView: FC<PortalViewProps> = ({ theme, onToggleTheme, onOpenCh
             <Radio size={16} color="var(--rmx-brandbar-emblem-fg)" />
           )}
           <span style={{ fontWeight: 800, fontSize: 13.5, color: 'var(--rmx-brandbar-fg)' }}>{appName}</span>
-          <span className="ops-badge ops-badge--sky">{user?.roleLabel || user?.role}</span>
+          <span className="ops-badge ops-badge--sky">{translateRole(user?.role, user?.roleLabel)}</span>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           {mcus.length > 1 && (
             <select
               className="ops-select ops-select--sm"
-              aria-label="Chọn máy chủ MCU"
+              aria-label={t('portal.selectMcuAria')}
               value={selectedMcu}
               onChange={(e) => setSelectedMcu(e.target.value)}
             >
@@ -60,27 +64,28 @@ export const PortalView: FC<PortalViewProps> = ({ theme, onToggleTheme, onOpenCh
               ))}
             </select>
           )}
+          <LanguageSwitcher variant="brandbar" />
           <button
             type="button"
             className="ops-btn ops-btn--xs"
             onClick={onToggleTheme}
-            title="Đổi giao diện Sáng / Tối"
-            aria-label="Đổi giao diện Sáng / Tối"
+            title={t('portal.toggleTheme')}
+            aria-label={t('portal.toggleTheme')}
           >
             {theme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
           </button>
           <button type="button" className="ops-btn ops-btn--xs" onClick={onOpenChangePassword}>
-            <KeyRound size={12} /> Đổi mật khẩu
+            <KeyRound size={12} /> {t('header.changePassword')}
           </button>
           <button type="button" className="ops-btn ops-btn--xs ops-btn--red-soft" onClick={() => void logout()}>
-            <LogOut size={12} /> Đăng xuất
+            <LogOut size={12} /> {t('header.logout')}
           </button>
         </div>
       </header>
 
       <main style={{ flex: 1, maxWidth: 1200, width: '100%', margin: '0 auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div className="ops-panel" style={{ overflow: 'hidden' }}>
-          <div className="ops-workbench-tabs" role="tablist" aria-label="Phân hệ cổng thông tin">
+          <div className="ops-workbench-tabs" role="tablist" aria-label={t('portal.tabsAria')}>
             {canAudit && (
               <button
                 type="button"
@@ -89,7 +94,7 @@ export const PortalView: FC<PortalViewProps> = ({ theme, onToggleTheme, onOpenCh
                 className={`ops-workbench-tab${activeTab === 'audit' ? ' ops-workbench-tab--active' : ''}`}
                 onClick={() => setTab('audit')}
               >
-                <FileClock size={13} /> Nhật ký kiểm toán (Audit)
+                <FileClock size={13} /> {t('portal.auditTab')}
               </button>
             )}
             {canAudit && (
@@ -100,7 +105,7 @@ export const PortalView: FC<PortalViewProps> = ({ theme, onToggleTheme, onOpenCh
                 className={`ops-workbench-tab${activeTab === 'cdr' ? ' ops-workbench-tab--active' : ''}`}
                 onClick={() => setTab('cdr')}
               >
-                <History size={13} /> Lịch sử cuộc gọi (CDR)
+                <History size={13} /> {t('portal.cdrTab')}
               </button>
             )}
           </div>
@@ -109,7 +114,7 @@ export const PortalView: FC<PortalViewProps> = ({ theme, onToggleTheme, onOpenCh
             <Suspense
               fallback={
                 <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)', fontSize: 12 }}>
-                  <Loader2 size={15} className="ops-spin" /> Đang tải dữ liệu...
+                  <Loader2 size={15} className="ops-spin" /> {t('app.loadingData')}
                 </div>
               }
             >

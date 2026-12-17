@@ -1,5 +1,6 @@
 import { useState, type ChangeEvent, type CSSProperties, type FC } from 'react';
 import { ImagePlus, Palette, RotateCcw, Save, Trash2, Upload } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { opsApi } from '@/services';
 import { DEFAULT_BRAND_ACCENT, DEFAULT_BRANDING, type BrandingConfig } from '@/types/vinteo';
@@ -17,6 +18,7 @@ const ALLOWED_BG_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const ALLOWED_LOGO_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml']);
 
 export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, onBrandingChange, say }) => {
+  const { t } = useTranslation();
   const [draft, setDraft] = useState<BrandingConfig | null>(null);
   const [pendingLogo, setPendingLogo] = useState<PendingAsset>(null);
   const [pendingBg, setPendingBg] = useState<PendingAsset>(null);
@@ -49,11 +51,11 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
     e.target.value = '';
     if (!file) return;
     if (file.type && !ALLOWED_LOGO_MIMES.has(file.type)) {
-      setNotice({ tone: 'error', text: 'Logo chỉ hỗ trợ định dạng PNG, JPG, WEBP hoặc SVG.' });
+      setNotice({ tone: 'error', text: t('admin.branding.logoInvalidFormat') });
       return;
     }
     if (file.size > 512 * 1024) {
-      setNotice({ tone: 'error', text: 'File logo phải nhỏ hơn 512 KB.' });
+      setNotice({ tone: 'error', text: t('admin.branding.logoTooLarge') });
       return;
     }
     const reader = new FileReader();
@@ -61,7 +63,7 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
       setPendingLogo({ kind: 'upload', dataUrl: String(reader.result), name: file.name });
       setNotice({
         tone: 'warn',
-        text: `Đã chọn logo "${file.name}". Bấm "Lưu nhận diện" để áp dụng cấu hình.`,
+        text: t('admin.branding.logoSelectedNotice', { name: file.name }),
       });
     };
     reader.readAsDataURL(file);
@@ -72,11 +74,11 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
     e.target.value = '';
     if (!file) return;
     if (file.type && !ALLOWED_BG_MIMES.has(file.type)) {
-      setNotice({ tone: 'error', text: 'Hình nền chỉ hỗ trợ định dạng JPG, PNG hoặc WEBP.' });
+      setNotice({ tone: 'error', text: t('admin.branding.bgInvalidFormat') });
       return;
     }
     if (file.size > 2 * 1024 * 1024) {
-      setNotice({ tone: 'error', text: 'File hình nền phải nhỏ hơn hoặc bằng 2 MB.' });
+      setNotice({ tone: 'error', text: t('admin.branding.bgTooLarge') });
       return;
     }
     const reader = new FileReader();
@@ -84,7 +86,7 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
       setPendingBg({ kind: 'upload', dataUrl: String(reader.result), name: file.name });
       setNotice({
         tone: 'warn',
-        text: `Đã chọn hình nền "${file.name}". Bấm "Lưu nhận diện" để áp dụng cấu hình.`,
+        text: t('admin.branding.bgSelectedNotice', { name: file.name }),
       });
     };
     reader.readAsDataURL(file);
@@ -97,7 +99,7 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
       return;
     }
     setPendingLogo({ kind: 'delete' });
-    setNotice({ tone: 'warn', text: 'Logo sẽ bị xóa sau khi bấm "Lưu nhận diện".' });
+    setNotice({ tone: 'warn', text: t('admin.branding.logoStageDeleteNotice') });
   };
 
   const handleStageDeleteBg = () => {
@@ -107,7 +109,7 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
       return;
     }
     setPendingBg({ kind: 'delete' });
-    setNotice({ tone: 'warn', text: 'Hình nền sẽ bị xóa sau khi bấm "Lưu nhận diện".' });
+    setNotice({ tone: 'warn', text: t('admin.branding.bgStageDeleteNotice') });
   };
 
   const handleSave = async () => {
@@ -143,8 +145,8 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
       setPendingLogo(null);
       setPendingBg(null);
       onBrandingChange(saved);
-      say('Đã lưu nhận diện thương hiệu');
-      setNotice({ tone: 'info', text: 'Đã lưu nhận diện thương hiệu thành công.' });
+      say(t('admin.branding.savedToast'));
+      setNotice({ tone: 'info', text: t('admin.branding.savedNotice') });
     } catch (err) {
       setNotice({ tone: 'error', text: getErrorMessage(err) });
     } finally {
@@ -168,8 +170,8 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
       setPendingLogo(null);
       setPendingBg(null);
       onBrandingChange(saved);
-      say('Đã khôi phục nhận diện mặc định');
-      setNotice({ tone: 'info', text: 'Đã khôi phục toàn bộ nhận diện thương hiệu về mặc định hệ thống.' });
+      say(t('admin.branding.resetToast'));
+      setNotice({ tone: 'info', text: t('admin.branding.resetNotice') });
     } catch (err) {
       setNotice({ tone: 'error', text: getErrorMessage(err) });
     } finally {
@@ -183,54 +185,54 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <Palette size={15} color="var(--text-accent)" />
           <strong style={{ fontSize: 13, color: 'var(--text-primary)' }}>
-            Nhận diện Thương hiệu Khách hàng (Giao diện Console, Calendar &amp; Login)
+            {t('admin.branding.sectionTitle')}
           </strong>
         </div>
 
         <div style={styles.grid}>
           <div style={styles.field}>
-            <label style={styles.label}>Tên phần mềm / Hệ thống</label>
+            <label style={styles.label}>{t('admin.branding.appNameLabel')}</label>
             <input
               className="ops-input ops-input--sm"
               value={form.appName || ''}
               onChange={(e) => setForm({ ...form, appName: e.target.value })}
-              placeholder={DEFAULT_BRANDING.appName}
+              placeholder={t('app.defaultName')}
             />
           </div>
 
           <div style={styles.field}>
-            <label style={styles.label}>Tên Đơn vị / Khách hàng</label>
+            <label style={styles.label}>{t('admin.branding.orgLabel')}</label>
             <input
               className="ops-input ops-input--sm"
               value={form.org || ''}
               onChange={(e) => setForm({ ...form, org: e.target.value })}
-              placeholder="Trung tâm Điều hành Hội nghị Truyền hình"
+              placeholder={t('admin.branding.orgPlaceholder')}
             />
           </div>
 
           <div style={styles.field}>
-            <label style={styles.label}>Dòng mô tả phụ</label>
+            <label style={styles.label}>{t('admin.branding.subtitleLabel')}</label>
             <input
               className="ops-input ops-input--sm"
               value={form.subtitle || ''}
               onChange={(e) => setForm({ ...form, subtitle: e.target.value })}
-              placeholder={DEFAULT_BRANDING.subtitle}
+              placeholder={t('app.defaultSubtitle')}
             />
           </div>
 
           <div style={styles.field}>
-            <label style={styles.label}>Màu nhấn chủ đạo (Accent Color)</label>
+            <label style={styles.label}>{t('admin.branding.accentLabel')}</label>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
               <input
                 type="color"
-                aria-label="Chọn màu nhấn chủ đạo"
+                aria-label={t('admin.branding.accentPickerAria')}
                 value={colorPickerValue}
                 onChange={(e) => setForm({ ...form, accent: e.target.value })}
                 style={{ width: 38, height: 30, border: '1px solid var(--border-default)', padding: 0, background: 'transparent', cursor: 'pointer' }}
               />
               <input
                 className="ops-input ops-input--sm ops-mono"
-                aria-label="Mã màu hex"
+                aria-label={t('admin.branding.accentHexAria')}
                 style={{ width: 110 }}
                 value={form.accent || DEFAULT_BRAND_ACCENT}
                 onChange={(e) => setForm({ ...form, accent: e.target.value })}
@@ -239,13 +241,13 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
           </div>
 
           <div style={styles.field}>
-            <label style={styles.label}>Logo đơn vị (PNG / SVG / WEBP ≤ 512KB)</label>
+            <label style={styles.label}>{t('admin.branding.logoLabel')}</label>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               {previewLogoUrl && (
-                <img src={previewLogoUrl} alt="Logo" style={styles.previewImg} />
+                <img src={previewLogoUrl} alt={t('admin.branding.logoAlt')} style={styles.previewImg} />
               )}
               <label className="ops-btn ops-btn--sm" style={{ cursor: 'pointer' }}>
-                <Upload size={12} /> Chọn Logo
+                <Upload size={12} /> {t('admin.branding.chooseLogoBtn')}
                 <input
                   type="file"
                   data-testid="branding-logo-input"
@@ -259,28 +261,28 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
                   type="button"
                   className="ops-btn ops-btn--xs ops-btn--danger"
                   onClick={handleStageDeleteLogo}
-                  title="Đánh dấu xóa logo (áp dụng khi Lưu nhận diện)"
+                  title={t('admin.branding.deleteLogoTitle')}
                 >
-                  <Trash2 size={11} /> Xóa logo
+                  <Trash2 size={11} /> {t('admin.branding.deleteLogoBtn')}
                 </button>
               )}
               {pendingLogo?.kind === 'upload' && (
-                <span style={styles.pendingTag}>Chưa lưu</span>
+                <span style={styles.pendingTag}>{t('admin.branding.pendingUploadTag')}</span>
               )}
               {pendingLogo?.kind === 'delete' && (
-                <span style={styles.pendingTag}>Sẽ xóa khi lưu</span>
+                <span style={styles.pendingTag}>{t('admin.branding.pendingDeleteTag')}</span>
               )}
             </div>
           </div>
 
           <div style={styles.field}>
-            <label style={styles.label}>Hình nền cuộc họp &amp; đăng nhập (JPG / PNG / WEBP ≤ 2MB)</label>
+            <label style={styles.label}>{t('admin.branding.bgLabel')}</label>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               {previewBgUrl && (
-                <img src={previewBgUrl} alt="Hình nền" style={styles.previewBgImg} />
+                <img src={previewBgUrl} alt={t('admin.branding.bgAlt')} style={styles.previewBgImg} />
               )}
               <label className="ops-btn ops-btn--sm" style={{ cursor: 'pointer' }}>
-                <ImagePlus size={12} /> Chọn Hình nền
+                <ImagePlus size={12} /> {t('admin.branding.chooseBgBtn')}
                 <input
                   type="file"
                   data-testid="branding-bg-input"
@@ -294,16 +296,16 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
                   type="button"
                   className="ops-btn ops-btn--xs ops-btn--danger"
                   onClick={handleStageDeleteBg}
-                  title="Đánh dấu xóa hình nền (áp dụng khi Lưu nhận diện)"
+                  title={t('admin.branding.deleteBgTitle')}
                 >
-                  <Trash2 size={11} /> Xóa hình nền
+                  <Trash2 size={11} /> {t('admin.branding.deleteBgBtn')}
                 </button>
               )}
               {pendingBg?.kind === 'upload' && (
-                <span style={styles.pendingTag}>Chưa lưu</span>
+                <span style={styles.pendingTag}>{t('admin.branding.pendingUploadTag')}</span>
               )}
               {pendingBg?.kind === 'delete' && (
-                <span style={styles.pendingTag}>Sẽ xóa khi lưu</span>
+                <span style={styles.pendingTag}>{t('admin.branding.pendingDeleteTag')}</span>
               )}
             </div>
           </div>
@@ -345,9 +347,9 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
             className="ops-btn ops-btn--sm"
             disabled={saving}
             onClick={() => setConfirmResetOpen(true)}
-            title="Đặt lại tên, màu sắc, logo và hình nền về mặc định gốc của hệ thống"
+            title={t('admin.branding.resetTitle')}
           >
-            <RotateCcw size={12} /> Khôi phục mặc định
+            <RotateCcw size={12} /> {t('admin.branding.resetBtn')}
           </button>
           <button
             type="button"
@@ -355,16 +357,16 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
             disabled={saving}
             onClick={() => void handleSave()}
           >
-            <Save size={13} /> {saving ? 'Đang lưu...' : hasUnsavedAssets ? 'Lưu nhận diện *' : 'Lưu nhận diện'}
+            <Save size={13} /> {saving ? t('admin.branding.savingBtn') : hasUnsavedAssets ? t('admin.branding.savePendingBtn') : t('admin.branding.saveBtn')}
           </button>
         </div>
       </div>
 
       {confirmResetOpen && (
         <ConfirmDialog
-          title="Khôi phục nhận diện mặc định"
-          message="Đặt lại toàn bộ Tên hệ thống, Màu nhấn chủ đạo, Logo và Hình nền về giá trị mặc định gốc?"
-          confirmLabel="Khôi phục mặc định"
+          title={t('admin.branding.resetConfirmTitle')}
+          message={t('admin.branding.resetConfirmMsg')}
+          confirmLabel={t('admin.branding.resetConfirmBtn')}
           danger
           onCancel={() => setConfirmResetOpen(false)}
           onConfirm={() => void handleResetDefaults()}

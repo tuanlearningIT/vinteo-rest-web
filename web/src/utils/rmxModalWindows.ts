@@ -1,4 +1,5 @@
 import { getCurrentUiZoom } from '@/constants/layout';
+import { i18n } from '@/i18n';
 
 const EDGE_THRESHOLD = 9;
 const DRAG_START_PX = 3;
@@ -108,13 +109,13 @@ function enhanceModalWindow(overlay: HTMLElement, win: HTMLElement, autoFocus: b
     if (header) {
       header.setAttribute('data-rmx-modal-header', 'true');
       if (!header.title) {
-        header.title = 'Kéo để di chuyển · Nháy đúp để khôi phục vị trí & kích thước ban đầu';
+        header.title = i18n.t('backend.modalDragTitle');
       }
     }
     if (!win.querySelector(':scope > [data-rmx-resize-se="true"]')) {
       const grip = document.createElement('div');
       grip.setAttribute('data-rmx-resize-se', 'true');
-      grip.title = 'Kéo để thay đổi kích thước cửa sổ';
+      grip.title = i18n.t('backend.modalResizeTitle');
       win.appendChild(grip);
     }
     bringToFront(overlay);

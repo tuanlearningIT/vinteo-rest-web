@@ -1,4 +1,5 @@
 import { useState, type FC, type FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Network, Pencil, Plus, Power, RefreshCw, Save, Trash2, X } from 'lucide-react';
 import { useDeleteGatewayMutation, useGatewaysQuery, useSaveGatewayMutation } from '@/queries';
 import { opsApi } from '@/services';
@@ -31,6 +32,7 @@ export const GatewaysView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
   mcuId,
   say,
 }) => {
+  const { t } = useTranslation();
   const { data: gateways = [], isFetching, refetch } = useGatewaysQuery(mcuId, !!mcuId);
   const saveMut = useSaveGatewayMutation(mcuId);
   const delMut = useDeleteGatewayMutation(mcuId);
@@ -75,14 +77,14 @@ export const GatewaysView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
         setBusyId(editingId);
         await opsApi.updateGateway(mcuId, editingId, payload);
         await refetch();
-        say(`Đã cập nhật Gateway "${payload.name}"`);
+        say(t('admin.gateways.savedUpdate', { name: payload.name }));
       } else {
         await saveMut.mutateAsync({ ...payload, status: 'active', enabled: true });
-        say(`Đã thêm Gateway "${payload.name}"`);
+        say(t('admin.gateways.savedCreate', { name: payload.name }));
       }
       resetForm();
     } catch (err) {
-      say(`Lỗi lưu Gateway: ${getErrorMessage(err)}`, 'error');
+      say(t('admin.gateways.saveError', { err: getErrorMessage(err) }), 'error');
     } finally {
       setBusyId(null);
     }
@@ -97,9 +99,9 @@ export const GatewaysView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
         status: nextEnabled ? 'active' : 'inactive',
       });
       await refetch();
-      say(`${nextEnabled ? 'Đã bật' : 'Đã tắt'} Gateway "${g.name}"`);
+      say(t(nextEnabled ? 'admin.gateways.toggledOn' : 'admin.gateways.toggledOff', { name: g.name }));
     } catch (err) {
-      say(`Không đổi được trạng thái Gateway: ${getErrorMessage(err)}`, 'error');
+      say(t('admin.gateways.toggleError', { err: getErrorMessage(err) }), 'error');
     } finally {
       setBusyId(null);
     }
@@ -110,9 +112,9 @@ export const GatewaysView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
     try {
       await delMut.mutateAsync(g.id);
       if (editingId === g.id) resetForm();
-      say(`Đã xóa Gateway "${g.name}"`);
+      say(t('admin.gateways.deleted', { name: g.name }));
     } catch (err) {
-      say(`Không xóa được Gateway: ${getErrorMessage(err)}`, 'error');
+      say(t('admin.gateways.deleteError', { err: getErrorMessage(err) }), 'error');
     } finally {
       setBusyId(null);
     }
@@ -126,17 +128,17 @@ export const GatewaysView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
         onSubmit={(e) => void submit(e)}
       >
         <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, flex: 1, minWidth: 140 }}>
-          <span>Tên Gateway</span>
+          <span>{t('admin.gateways.nameLabel')}</span>
           <input
             className="ops-input ops-input--sm"
             value={form.name}
             onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-            placeholder="VD: SIP Trunk HN"
+            placeholder={t('admin.gateways.namePlaceholder')}
             required
           />
         </label>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, width: 94 }}>
-          <span>Giao thức</span>
+          <span>{t('admin.gateways.protocolLabel')}</span>
           <select
             className="ops-select ops-select--sm"
             value={form.protocol}
@@ -149,17 +151,17 @@ export const GatewaysView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
           </select>
         </label>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, flex: 1, minWidth: 140 }}>
-          <span>Địa chỉ IP / Host</span>
+          <span>{t('admin.gateways.addressLabel')}</span>
           <input
             className="ops-input ops-input--sm"
             value={form.address}
             onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))}
-            placeholder="192.168.100.10"
+            placeholder={t('admin.gateways.addressPlaceholder')}
             required
           />
         </label>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, width: 72 }}>
-          <span>Port</span>
+          <span>{t('admin.gateways.portLabel')}</span>
           <input
             type="number"
             className="ops-input ops-input--sm"
@@ -168,16 +170,16 @@ export const GatewaysView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
           />
         </label>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, width: 78 }}>
-          <span>Prefix</span>
+          <span>{t('admin.gateways.prefixLabel')}</span>
           <input
             className="ops-input ops-input--sm"
             value={form.prefix}
             onChange={(e) => setForm((f) => ({ ...f, prefix: e.target.value }))}
-            placeholder="9*"
+            placeholder={t('admin.gateways.prefixPlaceholder')}
           />
         </label>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, width: 88 }}>
-          <span>BW (kbps)</span>
+          <span>{t('admin.gateways.bwLabel')}</span>
           <input
             type="number"
             className="ops-input ops-input--sm"
@@ -187,14 +189,14 @@ export const GatewaysView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
         </label>
         <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, height: 28, padding: '0 4px' }}>
           <input type="checkbox" checked={form.tls} onChange={(e) => setForm((f) => ({ ...f, tls: e.target.checked }))} />
-          TLS
+          {t('admin.gateways.tlsLabel')}
         </label>
         <button type="submit" className="ops-btn ops-btn--sm ops-btn--primary" disabled={saveMut.isPending || !!busyId}>
-          {editingId ? <Save size={12} /> : <Plus size={12} />} {editingId ? 'Lưu Gateway' : 'Thêm Gateway'}
+          {editingId ? <Save size={12} /> : <Plus size={12} />} {editingId ? t('admin.gateways.saveBtn') : t('admin.gateways.addBtn')}
         </button>
         {editingId && (
           <button type="button" className="ops-btn ops-btn--sm ops-btn--ghost" onClick={resetForm}>
-            <X size={12} /> Hủy
+            <X size={12} /> {t('common.cancel')}
           </button>
         )}
         <button type="button" className="ops-btn ops-btn--sm" disabled={isFetching} onClick={() => void refetch()}>
@@ -206,20 +208,20 @@ export const GatewaysView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
         <table className="rmx-table rmx-grid">
           <thead>
             <tr>
-              <th>Tên Gateway</th>
-              <th>Giao thức</th>
-              <th>Địa chỉ : Port</th>
-              <th>Prefix / BW</th>
-              <th>Trạng thái</th>
-              <th>Cuộc gọi</th>
-              <th style={{ width: 120, textAlign: 'right' }}>Thao tác</th>
+              <th>{t('admin.gateways.colName')}</th>
+              <th>{t('admin.gateways.colProtocol')}</th>
+              <th>{t('admin.gateways.colAddrPort')}</th>
+              <th>{t('admin.gateways.colPrefixBw')}</th>
+              <th>{t('admin.gateways.colStatus')}</th>
+              <th>{t('admin.gateways.colCalls')}</th>
+              <th style={{ width: 120, textAlign: 'right' }}>{t('admin.gateways.colActions')}</th>
             </tr>
           </thead>
           <tbody>
             {gateways.length === 0 ? (
               <tr>
                 <td colSpan={7} style={{ padding: 20, textAlign: 'center', color: 'var(--text-muted)' }}>
-                  Chưa có Gateway nào trên MCU Vinteo.
+                  {t('admin.gateways.empty')}
                 </td>
               </tr>
             ) : (
@@ -245,7 +247,7 @@ export const GatewaysView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
                     </td>
                     <td>
                       <span className={`ops-badge ${isOn ? 'ops-badge--emerald' : 'ops-badge--red'}`}>
-                        {isOn ? 'Đang bật' : 'Đã tắt'}
+                        {isOn ? t('admin.gateways.statusOn') : t('admin.gateways.statusOff')}
                       </span>
                     </td>
                     <td className="ops-mono">
@@ -257,7 +259,7 @@ export const GatewaysView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
                           type="button"
                           className={`ops-btn ops-btn--xs ${isOn ? 'ops-btn--amber' : 'ops-btn--emerald-soft'}`}
                           disabled={busyId === g.id}
-                          title={isOn ? 'Tắt Gateway' : 'Bật Gateway'}
+                          title={isOn ? t('admin.gateways.turnOffTitle') : t('admin.gateways.turnOnTitle')}
                           onClick={() => void toggleEnabled(g)}
                         >
                           <Power size={11} />
@@ -266,7 +268,7 @@ export const GatewaysView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
                           type="button"
                           className="ops-btn ops-btn--xs"
                           disabled={busyId === g.id}
-                          title={`Sửa ${g.name}`}
+                          title={t('admin.gateways.editTitle', { name: g.name })}
                           onClick={() => startEdit(g)}
                         >
                           <Pencil size={11} />
@@ -275,7 +277,7 @@ export const GatewaysView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
                           type="button"
                           className="ops-btn ops-btn--xs ops-btn--red-soft"
                           disabled={busyId === g.id}
-                          title={`Xóa ${g.name}`}
+                          title={t('admin.gateways.deleteTitleAttr', { name: g.name })}
                           onClick={() => void remove(g)}
                         >
                           <Trash2 size={11} />

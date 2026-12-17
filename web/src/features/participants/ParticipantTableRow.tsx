@@ -27,6 +27,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { StatusDot, type DotState } from '@/components/StatusDot';
 import { useSharedSecondClock } from '@/hooks/useSharedSecondClock';
 import type { ParticipantInfo } from '@/types/vinteo';
@@ -131,6 +132,7 @@ export const ParticipantRow: FC<ParticipantRowProps> = memo(
     onCancelCalling,
     onOpenAdvanced,
   }) => {
+    const { t } = useTranslation();
     const m = p.media || {};
     const st = p.stats;
     const rxRes = st?.rxResolution || st?.videoRx || null;
@@ -171,12 +173,12 @@ export const ParticipantRow: FC<ParticipantRowProps> = memo(
           ? 'warning'
           : 'online';
     const statusLabel = !p.online
-      ? 'Chưa kết nối'
+      ? t('participants.statusDisconnected')
       : dotState === 'error'
-        ? 'Mạng kém'
+        ? t('participants.statusWeak')
         : dotState === 'warning'
-          ? 'Cảnh báo'
-          : 'Kết nối';
+          ? t('participants.statusWarning')
+          : t('participants.statusConnected');
     const statusColor = !p.online
       ? 'var(--text-muted)'
       : dotState === 'error'
@@ -213,7 +215,7 @@ export const ParticipantRow: FC<ParticipantRowProps> = memo(
               e.stopPropagation();
               onToggleOne(p.id, e.shiftKey);
             }}
-            title="Chọn (giữ Shift + click để chọn dải)"
+            title={t('participants.selectRowTitle')}
           />
         </td>
         <td>
@@ -235,22 +237,22 @@ export const ParticipantRow: FC<ParticipantRowProps> = memo(
               cursor: canDragRow ? 'grab' : undefined,
               userSelect: canDragRow ? 'none' : undefined,
             }}
-            title={canDragRow ? `${p.name || p.id} — kéo thả vào ô trên Sân khấu để ghim` : undefined}
+            title={canDragRow ? t('participants.dragToStageTitle', { name: p.name || p.id }) : undefined}
           >
             {canDragRow && <GripVertical size={11} color="var(--text-dim)" style={{ flexShrink: 0 }} />}
             <span style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{p.name || p.id}</span>
             {p.speaking && (
-              <span title="Đang nói" style={{ display: 'inline-flex', color: 'var(--badge-emerald-text)', flexShrink: 0 }}>
+              <span title={t('participants.speakingBadge')} style={{ display: 'inline-flex', color: 'var(--badge-emerald-text)', flexShrink: 0 }}>
                 <AudioLines size={12} />
               </span>
             )}
             {p.hidden && (
-              <span className="ops-badge" style={{ fontSize: 9.5, gap: 2 }} title="Đang ẩn khỏi bố cục">
-                <EyeOff size={9} /> Ẩn
+              <span className="ops-badge" style={{ fontSize: 9.5, gap: 2 }} title={t('participants.hiddenTitle')}>
+                <EyeOff size={9} /> {t('participants.hiddenBadge')}
               </span>
             )}
-            {p.isLecturer && <span className="ops-badge ops-badge--amber">Giảng viên</span>}
-            {p.presenting && <span className="ops-badge ops-badge--sky">Trình chiếu</span>}
+            {p.isLecturer && <span className="ops-badge ops-badge--amber">{t('participants.lecturerBadge')}</span>}
+            {p.presenting && <span className="ops-badge ops-badge--sky">{t('participants.presentingBadge')}</span>}
             {p.requestingFloor && (
               <span style={{ display: 'inline-flex', alignItems: 'stretch', flexShrink: 0 }}>
                 <button
@@ -264,7 +266,7 @@ export const ParticipantRow: FC<ParticipantRowProps> = memo(
                     borderBottomRightRadius: 0,
                     borderRight: 'none',
                   }}
-                  title="Bấm để cho phát biểu (bật mic + Giảng viên)"
+                  title={t('participants.giveFloorTitle')}
                   onClick={(e) => {
                     e.stopPropagation();
                     onRowAction('giveFloor', [p.id], true);
@@ -283,8 +285,8 @@ export const ParticipantRow: FC<ParticipantRowProps> = memo(
                     borderBottomLeftRadius: 0,
                     borderLeft: '1px solid rgba(255, 255, 255, 0.28)',
                   }}
-                  aria-label={`Xóa yêu cầu xin phát biểu của ${p.name || p.id}`}
-                  title="Xóa yêu cầu xin phát biểu"
+                  aria-label={t('participants.dismissFloorAria', { name: p.name || p.id })}
+                  title={t('participants.dismissFloorTitle')}
                   onClick={(e) => {
                     e.stopPropagation();
                     onRowAction('dismissFloor', [p.id], false);
@@ -297,13 +299,17 @@ export const ParticipantRow: FC<ParticipantRowProps> = memo(
           </div>
         </td>
         <td style={{ whiteSpace: 'nowrap', fontSize: 10.5, color: p.role === 'chair' || p.isModerator ? 'var(--text-accent)' : 'var(--text-muted)' }}>
-          {p.role === 'chair' || p.isModerator ? 'Chủ tọa' : p.isLecturer ? 'Giảng viên' : 'Thành viên'}
+          {p.role === 'chair' || p.isModerator
+            ? t('participants.chairBadge')
+            : p.isLecturer
+              ? t('participants.lecturerBadge')
+              : t('participants.memberBadge')}
         </td>
         <td style={{ whiteSpace: 'nowrap' }}>
           {isCallingRow ? (
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 600, color: 'var(--text-accent)', whiteSpace: 'nowrap' }}>
               <Loader2 size={11} className="ops-spin" />
-              <span>Đang gọi...</span>
+              <span>{t('participants.callingStatus')}</span>
             </span>
           ) : (
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 600, whiteSpace: 'nowrap' }}>
@@ -348,9 +354,9 @@ export const ParticipantRow: FC<ParticipantRowProps> = memo(
               title={
                 cellIdx >= 0
                   ? isPinnedCell
-                    ? `Đang ghim cố định ở ô #${cellIdx + 1} — bấm để đổi ô`
-                    : `Đang hiển thị tự động ở ô #${cellIdx + 1} — bấm để ghim cố định`
-                  : 'Ghim nhanh vào ô trên sân khấu'
+                    ? t('participants.pinMenuPinnedTitle', { slot: cellIdx + 1 })
+                    : t('participants.pinMenuAutoTitle', { slot: cellIdx + 1 })
+                  : t('participants.pinMenuAddTitle')
               }
               onClick={(e) => {
                 e.stopPropagation();
@@ -381,23 +387,23 @@ export const ParticipantRow: FC<ParticipantRowProps> = memo(
               isCallingRow ? (
                 <>
                   <button type="button" className="ops-btn ops-btn--xs ops-btn--sky-soft" style={{ height: 22, padding: '0 7px', opacity: 1, cursor: 'default' }} disabled>
-                    <Loader2 size={10} className="ops-spin" /> Đang gọi
+                    <Loader2 size={10} className="ops-spin" /> {t('participants.callingShort')}
                   </button>
                   {onCancelCalling && (
                     <button
                       type="button"
                       className="ops-btn ops-btn--xs ops-btn--red-soft"
                       style={{ height: 22, padding: '0 7px' }}
-                      title="Hủy cuộc gọi đang thực hiện"
+                      title={t('participants.cancelCallTitle')}
                       onClick={() => onCancelCalling(String(p.id))}
                     >
-                      <X size={10} /> Hủy
+                      <X size={10} /> {t('common.cancel')}
                     </button>
                   )}
                 </>
               ) : (
                 <button type="button" className="ops-btn ops-btn--xs ops-btn--emerald-soft" style={{ height: 22, padding: '0 7px' }} disabled={!confActive || isPending} onClick={() => onRowAction('call', [p.id], true)}>
-                  <RefreshCw size={10} className={isPending ? 'ops-spin' : ''} /> Gọi lại
+                  <RefreshCw size={10} className={isPending ? 'ops-spin' : ''} /> {t('participants.redialBtn')}
                 </button>
               )
             ) : (
@@ -415,7 +421,7 @@ export const ParticipantRow: FC<ParticipantRowProps> = memo(
                         }
                       : undefined),
                   }}
-                  title={p.isLecturer ? 'Bỏ Giảng viên' : 'Chỉ định Giảng viên'}
+                  title={p.isLecturer ? t('participants.lecturerOnTitle') : t('participants.lecturerOffTitle')}
                   onClick={(e) => {
                     e.currentTarget.blur();
                     onRowAction('lecturer', [p.id], !p.isLecturer);
@@ -423,16 +429,16 @@ export const ParticipantRow: FC<ParticipantRowProps> = memo(
                 >
                   <Star size={12} color={p.isLecturer ? 'var(--status-warning)' : 'currentColor'} />
                 </button>
-                <button type="button" className="ops-icon-btn" disabled={isPending} style={{ ...styles.rowActBtn, ...(!m.mic ? styles.rowActOff : {}) }} title={m.mic ? 'Tắt mic' : 'Bật mic'} onClick={() => onRowAction('mic', [p.id], !m.mic)}>
+                <button type="button" className="ops-icon-btn" disabled={isPending} style={{ ...styles.rowActBtn, ...(!m.mic ? styles.rowActOff : {}) }} title={m.mic ? t('participants.micOnTitle') : t('participants.micOffTitle')} onClick={() => onRowAction('mic', [p.id], !m.mic)}>
                   {m.mic ? <Mic size={12} /> : <MicOff size={12} />}
                 </button>
-                <button type="button" className="ops-icon-btn" disabled={isPending} style={{ ...styles.rowActBtn, ...(!m.camera ? styles.rowActOff : {}) }} title={m.camera ? 'Tắt camera' : 'Bật camera'} onClick={() => onRowAction('camera', [p.id], !m.camera)}>
+                <button type="button" className="ops-icon-btn" disabled={isPending} style={{ ...styles.rowActBtn, ...(!m.camera ? styles.rowActOff : {}) }} title={m.camera ? t('participants.camOnTitle') : t('participants.camOffTitle')} onClick={() => onRowAction('camera', [p.id], !m.camera)}>
                   {m.camera ? <Video size={12} /> : <VideoOff size={12} />}
                 </button>
-                <button type="button" className="ops-icon-btn" disabled={isPending} style={{ ...styles.rowActBtn, ...(!m.audioOut ? styles.rowActOff : {}) }} title={m.audioOut ? 'Tắt loa' : 'Bật loa'} onClick={() => onRowAction('audioOut', [p.id], !m.audioOut)}>
+                <button type="button" className="ops-icon-btn" disabled={isPending} style={{ ...styles.rowActBtn, ...(!m.audioOut ? styles.rowActOff : {}) }} title={m.audioOut ? t('participants.audioOnTitle') : t('participants.audioOffTitle')} onClick={() => onRowAction('audioOut', [p.id], !m.audioOut)}>
                   {m.audioOut ? <Volume2 size={12} /> : <VolumeX size={12} />}
                 </button>
-                <button type="button" className="ops-icon-btn" disabled={isPending} style={{ ...styles.rowActBtn, ...(!m.videoOut ? styles.rowActOff : {}) }} title={m.videoOut ? 'Tắt nhận hình' : 'Bật nhận hình'} onClick={() => onRowAction('videoOut', [p.id], !m.videoOut)}>
+                <button type="button" className="ops-icon-btn" disabled={isPending} style={{ ...styles.rowActBtn, ...(!m.videoOut ? styles.rowActOff : {}) }} title={m.videoOut ? t('participants.videoOnTitle') : t('participants.videoOffTitle')} onClick={() => onRowAction('videoOut', [p.id], !m.videoOut)}>
                   {m.videoOut ? <Monitor size={12} /> : <MonitorOff size={12} />}
                 </button>
                 {onOpenAdvanced && (
@@ -440,18 +446,18 @@ export const ParticipantRow: FC<ParticipantRowProps> = memo(
                     type="button"
                     className="ops-icon-btn"
                     style={styles.rowActBtn}
-                    title="Điều khiển nâng cao (Bố cục cá nhân, Thông số, Watermark, Kênh âm thanh)"
+                    title={t('participants.advancedTitle')}
                     onClick={() => onOpenAdvanced(p)}
                   >
                     <SlidersHorizontal size={11} />
                   </button>
                 )}
-                <button type="button" className="ops-btn ops-btn--xs ops-btn--red-soft" disabled={isPending} style={styles.rowActBtn} title="Ngắt kết nối" onClick={() => onRowAction('disconnect', [p.id], false)}>
+                <button type="button" className="ops-btn ops-btn--xs ops-btn--red-soft" disabled={isPending} style={styles.rowActBtn} title={t('participants.disconnectTitle')} onClick={() => onRowAction('disconnect', [p.id], false)}>
                   <PhoneOff size={12} />
                 </button>
               </>
             )}
-            <button type="button" className="ops-icon-btn" disabled={isPending} style={styles.rowActBtn} title="Xóa khỏi phòng" onClick={() => onRowAction('remove', [p.id], false)}>
+            <button type="button" className="ops-icon-btn" disabled={isPending} style={styles.rowActBtn} title={t('participants.removeTitle')} onClick={() => onRowAction('remove', [p.id], false)}>
               <Trash2 size={11} />
             </button>
           </div>

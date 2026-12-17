@@ -3,13 +3,15 @@ import { CalendarPlus, Clock, Radio, Repeat } from 'lucide-react';
 import { ContextMenu } from '../context-menu/ContextMenu';
 import type { ContextMenuEntry } from '../context-menu/contextMenuTypes';
 import { useContextMenu } from '../context-menu/useContextMenu';
+import { useTranslation } from 'react-i18next';
+import { getIntlLocale } from '@/i18n';
 import type { CalendarSettings, PexipMeetingEvent } from '@/types/pexipCalendar';
 import {
-    DAY_NAMES_SHORT_SUN,
     endOfDay,
     formatHourLabel,
     formatTimeLabel,
     formatTimezoneGmtLabel,
+    getDayNamesShortSun,
     getTimezoneOffsetHours,
     isToday,
     MS_PER_MINUTE,
@@ -89,6 +91,9 @@ export const TimeGridView: FC<TimeGridViewProps> = ({
     onMoveOrResizeEvent,
     draftRange,
 }) => {
+    const { t, i18n } = useTranslation();
+    const intlLocale = getIntlLocale(i18n.language === 'en' ? 'en' : 'vi');
+    const dayNamesShortSun = getDayNamesShortSun();
     const scrollRef = useRef<HTMLDivElement | null>(null);
     const stickyHeaderRef = useRef<HTMLDivElement | null>(null);
     const gridRef = useRef<HTMLDivElement | null>(null);
@@ -313,7 +318,7 @@ export const TimeGridView: FC<TimeGridViewProps> = ({
         const slotStart = dayStart + startMin * MS_PER_MINUTE;
         const slotEnd60 = dayStart + Math.min(MINUTES_PER_DAY - 1, startMin + 60) * MS_PER_MINUTE;
         const slotEnd30 = dayStart + Math.min(MINUTES_PER_DAY - 1, startMin + 30) * MS_PER_MINUTE;
-        const dateLabel = day.toLocaleDateString('vi-VN', {
+        const dateLabel = day.toLocaleDateString(intlLocale, {
             weekday: 'short',
             day: '2-digit',
             month: '2-digit',
@@ -323,18 +328,18 @@ export const TimeGridView: FC<TimeGridViewProps> = ({
             { kind: 'header', id: 'hdr-slot', label: `${dateLabel} · ${startLabel}` },
             {
                 id: 'create-slot-60',
-                label: `Đặt lịch họp lúc ${startLabel} (60 phút)`,
+                label: t('calendar.grid.timeGrid.createSlot60', { time: startLabel }),
                 icon: <CalendarPlus size={13} />,
                 onSelect: () => onSelectTimeRange(slotStart, slotEnd60),
             },
             {
                 id: 'create-slot-30',
-                label: `Đặt lịch họp nhanh lúc ${startLabel} (30 phút)`,
+                label: t('calendar.grid.timeGrid.createSlot30', { time: startLabel }),
                 icon: <Clock size={13} />,
                 onSelect: () => onSelectTimeRange(slotStart, slotEnd30),
             },
         ];
-    }, [onSelectTimeRange, settings.use24Hour, slotMenu]);
+    }, [intlLocale, onSelectTimeRange, settings.use24Hour, slotMenu, t]);
 
     const nowDate = new Date(nowMs);
     const nowMinutes = nowDate.getHours() * 60 + nowDate.getMinutes();
@@ -376,7 +381,7 @@ export const TimeGridView: FC<TimeGridViewProps> = ({
                                                 todayFlag ? 'text-[var(--cal-accent-bg)]' : 'text-[var(--cal-text-muted)]'
                                             }`}
                                         >
-                                            {DAY_NAMES_SHORT_SUN[d.getDay()]}
+                                            {dayNamesShortSun[d.getDay()]}
                                         </span>
                                         <span
                                             className={`w-7 h-7 flex items-center justify-center text-sm font-bold tabular-nums ${
@@ -399,7 +404,7 @@ export const TimeGridView: FC<TimeGridViewProps> = ({
                             <div
                                 className={`${gutterWidthClass} shrink-0 border-r border-[var(--cal-border)] px-1.5 py-1.5 text-right text-[10px] font-semibold text-[var(--cal-text-dim)]`}
                             >
-                                All-day
+                                {t('calendar.grid.allDay')}
                             </div>
                             <div
                                 className="flex-1 grid py-1 gap-y-1"
@@ -560,7 +565,7 @@ export const TimeGridView: FC<TimeGridViewProps> = ({
                                                         height: Math.max(22, ((eMin - sMin) / 60) * HOUR_HEIGHT),
                                                     }}
                                                 >
-                                                    <div className="truncate font-bold">(Cuộc họp mới)</div>
+                                                    <div className="truncate font-bold">{t('calendar.grid.draftNewMeeting')}</div>
                                                     <div className="text-[10px] tabular-nums opacity-85">
                                                         {formatTimeLabel(draftRange.startAt, settings.use24Hour)} –{' '}
                                                         {formatTimeLabel(draftRange.endAt, settings.use24Hour)}
@@ -681,18 +686,18 @@ export const TimeGridView: FC<TimeGridViewProps> = ({
                                                     width: `calc(${widthPct}% - 4px)`,
                                                     backgroundColor: ev.color,
                                                 }}
-                                                title={`${ev.title} · VMR ${ev.vmrAlias}`}
+                                                title={t('calendar.grid.timeGrid.eventCardTitle', { title: ev.title, alias: ev.vmrAlias })}
                                             >
                                                 <div className="min-w-0">
                                                     <div className="flex items-center gap-1 min-w-0">
                                                         {ev.status === 'live' && (
                                                             <span className="inline-flex items-center gap-0.5 px-1 bg-rose-600 text-[9px] font-bold uppercase shrink-0">
-                                                                <Radio size={8} /> LIVE
+                                                                <Radio size={8} /> {t('calendar.grid.timeGrid.badgeLive')}
                                                             </span>
                                                         )}
                                                         {ev.status === 'ready' && (
                                                             <span className="px-1 bg-amber-500 text-slate-950 text-[9px] font-bold uppercase shrink-0">
-                                                                READY
+                                                                {t('calendar.grid.timeGrid.badgeReady')}
                                                             </span>
                                                         )}
                                                         <span className="text-[11px] font-bold truncate">
@@ -732,7 +737,7 @@ export const TimeGridView: FC<TimeGridViewProps> = ({
                                                         });
                                                     }}
                                                     className="absolute left-0 right-0 bottom-0 h-1.5 cursor-ns-resize hover:bg-white/30"
-                                                    title="Kéo để thay đổi thời lượng (bước 15 phút)"
+                                                    title={t('calendar.grid.timeGrid.resizeTitle')}
                                                 />
                                             </div>
                                         );
@@ -751,7 +756,7 @@ export const TimeGridView: FC<TimeGridViewProps> = ({
                     items={slotMenuItems}
                     menuRef={slotMenuRef}
                     onClose={closeSlotMenu}
-                    ariaLabel="Menu ngữ cảnh khung giờ lịch họp"
+                    ariaLabel={t('calendar.grid.timeGrid.slotMenuAria')}
                 />
             )}
         </div>

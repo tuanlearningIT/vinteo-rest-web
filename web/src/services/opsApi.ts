@@ -1,4 +1,5 @@
 // Typed Fetch REST client for Vinteo Console Backend with OpsApiError & global 401 session-expiry event.
+import { i18n } from '@/i18n';
 import type {
   AddressEntry,
   AddressGroup,
@@ -93,7 +94,7 @@ async function req<T = unknown>(method: string, path: string, body?: unknown, op
       rawDetails && typeof rawDetails === 'object'
         ? Object.values(rawDetails as Record<string, unknown>).join('; ')
         : rawDetails;
-    const message = typeof json?.error === 'string' ? json.error : `Lỗi HTTP ${r.status}`;
+    const message = typeof json?.error === 'string' ? json.error : i18n.t('backend.httpErrorFallback', { status: r.status });
     throw new OpsApiError(message, r.status, details);
   }
   return json as T;

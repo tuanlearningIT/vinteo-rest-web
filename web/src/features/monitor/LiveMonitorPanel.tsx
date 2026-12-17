@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState, type CSSProperties, type FC } from 'react';
 import { Maximize2, MonitorPlay, Play, RefreshCw, Square } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { opsApi } from '@/services';
 import type { ConferenceSummary } from '@/types/vinteo';
 
@@ -13,6 +14,7 @@ export interface LiveMonitorPanelProps {
 }
 
 const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, conf, videoHeight, backgroundUrl, run }) => {
+  const { t } = useTranslation();
   const [loadingTarget, setLoadingTarget] = useState<string | null>(null);
   const [mon, setMon] = useState<{ status: 'off' | 'on'; url: string | null; mcu: string | null; conf: string | null }>({
     status: 'off',
@@ -75,7 +77,7 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
     const target = `${mcuId}:${confId}`;
     setLoadingTarget(target);
     try {
-      const r = await run('Kết nối giám sát', () => opsApi.monitor(mcuId, confId));
+      const r = await run(t('monitor.connectAction'), () => opsApi.monitor(mcuId, confId));
       if (seq !== reqSeqRef.current) return;
       if (r?.url) setMon({ status: 'on', url: r.url, mcu: mcuId, conf: confId });
     } finally {
@@ -86,10 +88,15 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
   return (
     <div data-rmx-pane="monitor" style={{ flexShrink: 0 }}>
       <div className="rmx-pane-header">
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-          <span>Giám sát trực tiếp</span>
+        <span
+          style={{ display: 'flex', alignItems: 'center', gap: 5, flex: 1, minWidth: 0, overflow: 'hidden' }}
+          title={t('monitor.title')}
+        >
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+            {t('monitor.title')}
+          </span>
         </span>
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} onClick={(e) => e.stopPropagation()}>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
           {isLive && mon.url && (
             <>
               <button
@@ -99,8 +106,8 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
                 onClick={() => {
                   void opsApi.stopMonitor(mcuId, confId).catch(() => {}).finally(() => setMonKey((k) => k + 1));
                 }}
-                title="Tải lại luồng giám sát"
-                aria-label="Tải lại luồng giám sát"
+                title={t('monitor.reloadStream')}
+                aria-label={t('monitor.reloadStream')}
               >
                 <RefreshCw size={11} />
               </button>
@@ -110,8 +117,8 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
                 href={mon.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                title="Mở toàn màn hình"
-                aria-label="Mở toàn màn hình"
+                title={t('monitor.openFullscreenWindow')}
+                aria-label={t('monitor.openFullscreenWindow')}
               >
                 <Maximize2 size={11} />
               </a>
@@ -140,7 +147,7 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
               <iframe
                 key={monKey}
                 src={mon.url}
-                title={`Giám sát ${mon.conf}`}
+                title={t('monitor.iframeTitle', { conf: mon.conf || '' })}
                 style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
                 allow="camera; microphone; autoplay; fullscreen; display-capture"
                 referrerPolicy="no-referrer"
@@ -149,18 +156,23 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
               <div style={styles.standby}>
                 <MonitorPlay size={20} color="var(--text-accent)" />
                 <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-on-media)', marginTop: 4 }}>
-                  Bấm Giám sát để xem hình ảnh trực tiếp.
+                  {t('monitor.standbyTitle')}
                 </div>
                 <div style={{ fontSize: 10.5, color: 'var(--text-on-media-muted)', marginTop: 2 }}>
-                  {conf?.active ? `Phòng ${conf.number || confId} đang hoạt động` : `Hội nghị ${confId || '—'} chưa bật`}
+                  {conf?.active
+                    ? t('monitor.roomActiveDesc', { room: conf.number || confId })
+                    : t('monitor.roomInactiveDesc', { room: confId || '—' })}
                 </div>
               </div>
             )}
           </div>
 
           <div style={styles.monControls}>
-            <span style={{ fontSize: 11, color: isLive ? 'var(--text-success)' : 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>
-              {isLive ? `Đang xem #${mon.conf}` : 'Sẵn sàng'}
+            <span
+              style={{ fontSize: 11, color: isLive ? 'var(--text-success)' : 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}
+              title={isLive ? t('monitor.watchingState', { conf: mon.conf || '' }) : t('monitor.readyState')}
+            >
+              {isLive ? t('monitor.watchingState', { conf: mon.conf || '' }) : t('monitor.readyState')}
             </span>
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
               <button
@@ -173,8 +185,8 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
                     void videoBoxRef.current.requestFullscreen().catch(() => {});
                   }
                 }}
-                title="Toàn màn hình"
-                aria-label="Toàn màn hình"
+                title={t('monitor.fullscreenTitle')}
+                aria-label={t('monitor.fullscreenTitle')}
               >
                 <Maximize2 size={10} />
               </button>
@@ -185,7 +197,7 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
                 disabled={!conf?.active || isLive || loading}
                 onClick={() => void startMonitor()}
               >
-                <Play size={10} /> {loading ? 'Đang nối...' : 'Giám sát'}
+                <Play size={10} /> {loading ? t('monitor.connectingBtn') : t('monitor.startBtn')}
               </button>
               <button
                 type="button"
@@ -194,7 +206,7 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
                 disabled={!isLive}
                 onClick={stopMonitor}
               >
-                <Square size={10} /> Dừng
+                <Square size={10} /> {t('monitor.stopBtn')}
               </button>
             </div>
           </div>

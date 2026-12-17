@@ -4,17 +4,25 @@ import {
   Search,
   X,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { StatusDot, type DotState } from '@/components/StatusDot';
 import { ContextMenu, useContextMenu } from '@/components/context-menu';
 import { buildConferenceMenuItems } from '@/components/context-menu/contextMenuActions';
 import { usePaneHeight } from '@/hooks';
-import { MCU_RESIZE_BOUNDS, MOSAICS, STORAGE_KEYS, type ConferenceSummary, type McuInfo, type VinteoLicenseSummary, type VinteoSystemStatus } from '@/types/vinteo';
+import { translateMosaic } from '@/i18n';
+import { MCU_RESIZE_BOUNDS, STORAGE_KEYS, type ConferenceSummary, type McuInfo, type VinteoLicenseSummary, type VinteoSystemStatus } from '@/types/vinteo';
 
-function mcuDotState(m: McuInfo): { state: DotState; label: string } {
-  if (m.status?.ok === true) return { state: 'online', label: `Trực tuyến${m.status.version ? ` (v${m.status.version})` : ''}` };
-  if (m.status?.ok === null || m.status?.ok === undefined) return { state: 'connecting', label: 'Đang kết nối MCU...' };
-  if (m.status?.error) return { state: 'error', label: `Lỗi: ${m.status.error}` };
-  return { state: 'disconnected', label: 'Ngoại tuyến' };
+function mcuDotState(m: McuInfo, t: TFunction): { state: DotState; label: string } {
+  if (m.status?.ok === true) {
+    return {
+      state: 'online',
+      label: `${t('cluster.statusOnline')}${m.status.version ? ` (v${m.status.version})` : ''}`,
+    };
+  }
+  if (m.status?.ok === null || m.status?.ok === undefined) return { state: 'connecting', label: t('statusDot.connecting') };
+  if (m.status?.error) return { state: 'error', label: `${t('cluster.statusError')}: ${m.status.error}` };
+  return { state: 'disconnected', label: t('cluster.statusOffline') };
 }
 
 export interface ClusterSidebarProps {
@@ -51,6 +59,7 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
   systemStatus,
   onConfAction,
 }) => {
+  const { t } = useTranslation();
   const { menuState, openMenu, closeMenu } = useContextMenu();
   const { height: mcuHeight, reset: resetMcuHeight, onPointerDown: onMcuResizeDown } = usePaneHeight(
     STORAGE_KEYS.mcuHeight,
@@ -86,8 +95,11 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
     <aside className="cockpit-left">
       <div style={styles.mcuSection} data-rmx-pane="mcu">
         <div className="rmx-pane-header">
-          <span style={styles.paneTitle}>
-            <span>MÁY CHỦ MCU ({mcus.length})</span>
+          <span
+            style={styles.paneTitle}
+            title={t('cluster.mcuServersTitle', { count: mcus.length })}
+          >
+            <span style={styles.paneTitleText}>{t('cluster.mcuServersTitle', { count: mcus.length })}</span>
           </span>
         </div>
 
@@ -97,13 +109,13 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
             <input
               className="ops-bare-input"
               style={{ fontSize: 11 }}
-              aria-label="Tìm máy chủ MCU"
-              placeholder="Tìm node, IP..."
+              aria-label={t('cluster.searchMcuAria')}
+              placeholder={t('cluster.searchMcuPlaceholder')}
               value={mcuQuery}
               onChange={(e) => setMcuQuery(e.target.value)}
             />
             {mcuQuery && (
-              <button type="button" aria-label="Xóa tìm kiếm MCU" className="ops-search-clear" onClick={() => setMcuQuery('')}>
+              <button type="button" aria-label={t('cluster.clearMcuSearchAria')} className="ops-search-clear" onClick={() => setMcuQuery('')}>
                 <X size={11} />
               </button>
             )}
@@ -114,23 +126,23 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
               <table className="rmx-table rmx-grid">
                 <thead>
                   <tr>
-                    <th>Tên máy chủ</th>
-                    <th>Địa chỉ</th>
-                    <th style={{ width: 52, textAlign: 'right' }}>Tải</th>
-                    <th>Phiên bản</th>
-                    <th>Trạng thái</th>
+                    <th>{t('cluster.colServerName')}</th>
+                    <th>{t('cluster.colAddress')}</th>
+                    <th style={{ width: 52, textAlign: 'right' }}>{t('cluster.colLoad')}</th>
+                    <th>{t('cluster.colVersion')}</th>
+                    <th>{t('cluster.colStatus')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {visibleMcus.map((m) => {
                     const isSel = m.id === selectedMcu;
-                    const { state, label } = mcuDotState(m);
+                    const { state, label } = mcuDotState(m, t);
                     return (
                       <tr
                         key={m.id}
                         className={isSel ? 'rmx-row--selected' : ''}
                         style={{ cursor: 'pointer' }}
-                        title={`${label} — Nhấp để chọn / bỏ chọn máy chủ MCU`}
+                        title={t('cluster.mcuRowTitle', { label })}
                         onClick={() => onSelectMcu(isSel ? '' : m.id)}
                       >
                         <td style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
@@ -149,7 +161,7 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
                           {m.status?.version || (isSel ? systemStatus?.version : undefined) || '—'}
                         </td>
                         <td style={{ fontSize: 10.5, whiteSpace: 'nowrap', color: state === 'online' ? 'var(--text-success)' : state === 'error' ? 'var(--status-danger)' : 'var(--text-muted)' }}>
-                          {state === 'online' ? 'Trực tuyến' : state === 'connecting' ? 'Đang nối' : state === 'error' ? 'Lỗi' : 'Ngoại tuyến'}
+                          {state === 'online' ? t('cluster.statusOnline') : state === 'connecting' ? t('cluster.statusConnecting') : state === 'error' ? t('cluster.statusError') : t('cluster.statusOffline')}
                         </td>
                       </tr>
                     );
@@ -162,8 +174,8 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
       <div
         role="separator"
         aria-orientation="horizontal"
-        aria-label="Điều chỉnh chiều cao MCUs và Conferences"
-        title="Kéo để thay đổi chiều cao · Nháy đúp để khôi phục mặc định"
+        aria-label={t('cluster.resizeHeightAria')}
+        title={t('app.resizeHeightTitle')}
         className="rmx-h-resizer"
         onDoubleClick={resetMcuHeight}
         onPointerDown={onMcuResizeDown}
@@ -174,9 +186,12 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
       {selectedMcu ? (
         <div style={styles.confSection} data-rmx-pane="conferences">
           <div className="rmx-pane-header">
-            <span style={styles.paneTitle}>
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                PHÒNG HỌP ({filterMode === 'active' ? activeConfs.length : conferences.length})
+            <span
+              style={styles.paneTitle}
+              title={t('cluster.conferencesTitle', { count: filterMode === 'active' ? activeConfs.length : conferences.length })}
+            >
+              <span style={styles.paneTitleText}>
+                {t('cluster.conferencesTitle', { count: filterMode === 'active' ? activeConfs.length : conferences.length })}
               </span>
             </span>
           </div>
@@ -187,13 +202,13 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
               <input
                 className="ops-bare-input"
                 style={{ fontSize: 11 }}
-                aria-label="Tìm phòng hội nghị"
-                placeholder="Tìm phòng, số..."
+                aria-label={t('cluster.searchConfAria')}
+                placeholder={t('cluster.searchConfPlaceholder')}
                 value={confQuery}
                 onChange={(e) => setConfQuery(e.target.value)}
               />
               {confQuery && (
-                <button type="button" aria-label="Xóa tìm kiếm phòng họp" className="ops-search-clear" onClick={() => setConfQuery('')}>
+                <button type="button" aria-label={t('cluster.clearConfSearchAria')} className="ops-search-clear" onClick={() => setConfQuery('')}>
                   <X size={11} />
                 </button>
               )}
@@ -203,29 +218,31 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
               className="ops-icon-btn"
               style={{ width: 22, height: 22, flexShrink: 0 }}
               onClick={onCreateConf}
-              title="Tạo phòng hội nghị mới"
-              aria-label="Tạo phòng hội nghị mới"
+              title={t('cluster.createConfTitle')}
+              aria-label={t('cluster.createConfTitle')}
             >
               <Plus size={12} />
             </button>
           </div>
 
-          <div className="ops-workbench-tabs" style={{ padding: '0 4px' }}>
+          <div className="ops-workbench-tabs" style={{ padding: '0 4px', overflow: 'hidden' }}>
             <button
               type="button"
               className={`ops-workbench-tab${filterMode === 'active' ? ' ops-workbench-tab--active' : ''}`}
-              style={{ flex: 1, justifyContent: 'center', height: 24, fontSize: 11 }}
+              style={{ flex: '1 1 0', minWidth: 0, flexShrink: 1, justifyContent: 'center', height: 24, padding: '0 4px', fontSize: 11 }}
+              title={t('cluster.tabActive', { count: activeConfs.length })}
               onClick={() => setFilterMode('active')}
             >
-              Đang họp ({activeConfs.length})
+              <span style={styles.paneTitleText}>{t('cluster.tabActive', { count: activeConfs.length })}</span>
             </button>
             <button
               type="button"
               className={`ops-workbench-tab${filterMode === 'all' ? ' ops-workbench-tab--active' : ''}`}
-              style={{ flex: 1, justifyContent: 'center', height: 24, fontSize: 11 }}
+              style={{ flex: '1 1 0', minWidth: 0, flexShrink: 1, justifyContent: 'center', height: 24, padding: '0 4px', fontSize: 11 }}
+              title={t('cluster.tabAll', { count: conferences.length })}
               onClick={() => setFilterMode('all')}
             >
-              Tất cả ({conferences.length})
+              <span style={styles.paneTitleText}>{t('cluster.tabAll', { count: conferences.length })}</span>
             </button>
           </div>
 
@@ -234,25 +251,25 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
             onContextMenu={(e) => {
               if ((e.target as HTMLElement).closest('tbody tr') || !onCreateConf) return;
               openMenu(e, [
-                { id: 'conf-empty-new', label: 'Tạo phòng hội nghị mới', icon: <Plus size={13} color="var(--text-success)" />, onSelect: onCreateConf },
+                { id: 'conf-empty-new', label: t('cluster.createConfTitle'), icon: <Plus size={13} color="var(--text-success)" />, onSelect: onCreateConf },
               ]);
             }}
           >
             {visibleConfs.length === 0 ? (
               <div style={styles.emptyState}>
-                {filterMode === 'active' ? 'Chưa có phòng nào đang họp.' : 'Không tìm thấy phòng hội nghị.'}
+                {filterMode === 'active' ? t('cluster.emptyActiveConfs') : t('cluster.emptyFilteredConfs')}
               </div>
             ) : (
               <table className="rmx-table rmx-grid">
                 <thead>
                   <tr>
-                    <th>Tên phòng</th>
-                    <th>Số phòng</th>
-                    <th style={{ textAlign: 'right' }}>Điểm cầu</th>
-                    <th>Trạng thái</th>
-                    <th>Bố cục</th>
-                    <th>Khóa</th>
-                    <th>Băng thông</th>
+                    <th>{t('cluster.colRoomName')}</th>
+                    <th>{t('cluster.colRoomNumber')}</th>
+                    <th style={{ textAlign: 'right' }}>{t('cluster.colParticipants')}</th>
+                    <th>{t('cluster.colStatus')}</th>
+                    <th>{t('cluster.colLayout')}</th>
+                    <th>{t('cluster.colSecurity')}</th>
+                    <th>{t('cluster.colBandwidth')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -294,13 +311,19 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
                           {c.onlineCount ?? 0}
                         </td>
                         <td style={{ fontSize: 10.5, whiteSpace: 'nowrap', color: c.active ? 'var(--text-success)' : 'var(--text-dim)' }}>
-                          {c.active ? 'Đang họp' : 'Chờ'}
+                          {c.active ? t('cluster.stateActive') : t('cluster.stateIdle')}
                         </td>
-                        <td className="ops-mono" style={{ fontSize: 10.5, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
-                          {c.layout ? MOSAICS[c.layout]?.label || c.layout : 'Tự động'}
+                        <td className="ops-mono" style={{ fontSize: 10.5, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }} title={translateMosaic(c.layout)}>
+                          {translateMosaic(c.layout)}
                         </td>
                         <td style={{ fontSize: 10.5, color: c.locked || c.openConference === false ? 'var(--badge-amber-text)' : 'var(--text-dim)', whiteSpace: 'nowrap' }}>
-                          {c.locked || c.openConference === false ? (c.pin ? `Khóa · PIN` : 'Khóa') : c.pin ? 'PIN' : 'Mở'}
+                          {c.locked || c.openConference === false
+                            ? c.pin
+                              ? t('cluster.secLockedPin')
+                              : t('cluster.secLocked')
+                            : c.pin
+                              ? t('cluster.secPin')
+                              : t('cluster.secOpen')}
                         </td>
                         <td className="ops-mono" style={{ fontSize: 10.5, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
                           {c.anonymousBandwidth
@@ -319,7 +342,7 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
         </div>
       ) : (
         <div style={styles.emptyState}>
-          Nhấp vào một MCU ở trên để hiện danh sách hội nghị.
+          {t('cluster.selectMcuPrompt')}
         </div>
       )}
       <ContextMenu open={menuState.open} x={menuState.x} y={menuState.y} items={menuState.items} onClose={closeMenu} />
@@ -344,7 +367,8 @@ const styles: Record<string, CSSProperties> = {
   },
   mcuSection: { display: 'flex', flexDirection: 'column', flexShrink: 0 },
   confSection: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' },
-  paneTitle: { display: 'inline-flex', alignItems: 'center', gap: 5, minWidth: 0 },
+  paneTitle: { display: 'flex', alignItems: 'center', gap: 5, flex: 1, minWidth: 0, overflow: 'hidden' },
+  paneTitleText: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 },
   roomList: { flex: 1, minHeight: 0, overflowY: 'auto', padding: '4px 6px', display: 'flex', flexDirection: 'column', gap: 2 },
   roomCard: { padding: '5px 7px', alignItems: 'center' },
   roomNameRow: { display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 },

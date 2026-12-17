@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FC } from 'react';
 import { RefreshCw } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { useListVirtualizer } from '@/hooks';
 import { opsApi } from '@/services';
 import type { AuditEntry } from '@/types/vinteo';
@@ -10,6 +11,7 @@ export interface AuditViewProps {
 }
 
 export const AuditView: FC<AuditViewProps> = ({ refreshSignal = 0 }) => {
+  const { t } = useTranslation();
   const [auditList, setAuditList] = useState<AuditEntry[]>([]);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -27,8 +29,8 @@ export const AuditView: FC<AuditViewProps> = ({ refreshSignal = 0 }) => {
   } = useListVirtualizer(auditList, { rowHeight: 36, threshold: 80, resetKey: debouncedSearch });
 
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedSearch(search), 300);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setDebouncedSearch(search), 300);
+    return () => clearTimeout(timer);
   }, [search]);
 
   const load = useCallback(async (q = debouncedSearch) => {
@@ -41,11 +43,11 @@ export const AuditView: FC<AuditViewProps> = ({ refreshSignal = 0 }) => {
       setAuditList(data);
     } catch (err) {
       if (seq !== reqSeqRef.current) return;
-      setError(getErrorMessage(err, 'Không tải được nhật ký kiểm toán'));
+      setError(getErrorMessage(err, t('admin.audit.loadError')));
     } finally {
       if (seq === reqSeqRef.current) setLoading(false);
     }
-  }, [debouncedSearch]);
+  }, [debouncedSearch, t]);
 
   useEffect(() => {
     let cancelled = false;
@@ -64,7 +66,7 @@ export const AuditView: FC<AuditViewProps> = ({ refreshSignal = 0 }) => {
         <input
           className="ops-input ops-input--sm"
           style={{ width: 280 }}
-          placeholder="Lọc theo người dùng, hành động..."
+          placeholder={t('admin.audit.searchPlaceholder')}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           onKeyDown={(e) => {
@@ -72,7 +74,7 @@ export const AuditView: FC<AuditViewProps> = ({ refreshSignal = 0 }) => {
           }}
         />
         <button type="button" className="ops-btn ops-btn--sm" onClick={() => void load()} disabled={loading}>
-          <RefreshCw size={11} className={loading ? 'ops-spin' : ''} /> Tìm kiếm
+          <RefreshCw size={11} className={loading ? 'ops-spin' : ''} /> {t('admin.audit.searchBtn')}
         </button>
       </div>
 
@@ -85,18 +87,18 @@ export const AuditView: FC<AuditViewProps> = ({ refreshSignal = 0 }) => {
         <table className="rmx-table rmx-grid">
           <thead>
             <tr>
-              <th>Thời gian</th>
-              <th>Người dùng</th>
-              <th>Hành động</th>
-              <th>MCU / Phòng</th>
-              <th>Chi tiết</th>
+              <th>{t('admin.audit.colTime')}</th>
+              <th>{t('admin.audit.colUser')}</th>
+              <th>{t('admin.audit.colAction')}</th>
+              <th>{t('admin.audit.colTarget')}</th>
+              <th>{t('admin.audit.colDetails')}</th>
             </tr>
           </thead>
           <tbody>
             {auditList.length === 0 ? (
               <tr>
                 <td colSpan={5} style={{ padding: '20px 12px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                  {loading ? 'Đang tải...' : 'Chưa có nhật ký kiểm toán.'}
+                  {loading ? t('common.loading') : t('admin.audit.empty')}
                 </td>
               </tr>
             ) : (
@@ -109,7 +111,7 @@ export const AuditView: FC<AuditViewProps> = ({ refreshSignal = 0 }) => {
               {visibleItems.map((a, idx) => (
                 <tr key={`${a.ts}_${idx}`}>
                   <td className="ops-mono" style={{ whiteSpace: 'nowrap' }}>{formatDateTimeVi(a.ts)}</td>
-                  <td style={{ fontWeight: 600 }}>{a.user || 'system'}</td>
+                  <td style={{ fontWeight: 600 }}>{a.user || t('common.system')}</td>
                   <td className="ops-mono">{a.action}</td>
                   <td className="ops-mono" style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
                     {a.mcu ? `${a.mcu}${a.conf ? ` / ${a.conf}` : ''}` : '—'}

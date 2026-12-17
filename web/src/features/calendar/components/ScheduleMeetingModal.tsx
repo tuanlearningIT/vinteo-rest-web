@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type FC, type FormEvent } from 'react';
 import { AlertTriangle, CalendarClock, FileText, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { useOpsDirectory } from '@/context';
 import { useModalA11y } from '@/hooks/useModalA11y';
 import {
@@ -85,6 +86,7 @@ export const ScheduleMeetingModal: FC<ScheduleMeetingModalProps> = ({
     onSave,
     onClose,
 }) => {
+    const { t } = useTranslation();
     const { templates } = useOpsDirectory();
     const staticVmrs = useMemo(() => vmrs.filter((v) => v.type === 'static'), [vmrs]);
     const [initialBounds] = useState(() => {
@@ -119,7 +121,7 @@ export const ScheduleMeetingModal: FC<ScheduleMeetingModalProps> = ({
     const [endpointIds, setEndpointIds] = useState<string[]>(
         initialEvent?.endpointIds ?? initialDraft?.endpointIds ?? []
     );
-    const [host, setHost] = useState(initialEvent?.host ?? 'Quản trị hệ thống');
+    const [host, setHost] = useState(initialEvent?.host ?? t('calendar.page.defaultAdminHost'));
     const [participantsText, setParticipantsText] = useState(initialEvent?.participants.join(', ') ?? '');
 
     const [autoOpenBefore, setAutoOpenBefore] = useState<LifecycleConfig['autoOpenBeforeMinutes']>(
@@ -146,12 +148,13 @@ export const ScheduleMeetingModal: FC<ScheduleMeetingModalProps> = ({
     );
     const initialSystemLocation = initialEvent?.vmrConfig.systemLocation;
     const locationOptions = useMemo(() => {
-        const set = new Set<string>(systemLocations.length > 0 ? systemLocations : ['Default']);
+        const defaultLoc = t('calendar.page.defaultLocation');
+        const set = new Set<string>(systemLocations.length > 0 ? systemLocations : [defaultLoc]);
         if (initialSystemLocation) set.add(initialSystemLocation);
         return Array.from(set);
-    }, [initialSystemLocation, systemLocations]);
+    }, [initialSystemLocation, systemLocations, t]);
     const [systemLocation, setSystemLocation] = useState<PexipSystemLocation>(
-        initialSystemLocation ?? locationOptions[0] ?? 'Default'
+        initialSystemLocation ?? locationOptions[0] ?? t('calendar.page.defaultLocation')
     );
     const [maxBandwidthKbps, setMaxBandwidthKbps] = useState<number>(
         initialEvent?.vmrConfig.maxBandwidthKbps ?? 2048
@@ -244,10 +247,10 @@ export const ScheduleMeetingModal: FC<ScheduleMeetingModalProps> = ({
 
     const handleSubmit = (e: FormEvent) => {
         e.preventDefault();
-        if (!title.trim()) return setFormError('Vui lòng nhập tiêu đề cuộc họp.');
-        if (endAt <= startAt) return setFormError('Giờ kết thúc phải lớn hơn giờ bắt đầu.');
+        if (!title.trim()) return setFormError(t('calendar.modal.validationMissingTitle'));
+        if (endAt <= startAt) return setFormError(t('calendar.modal.validationEndBeforeStart'));
         if (conflicts.length > 0) {
-            return setFormError('Vui lòng giải quyết xung đột VMR/Điểm cầu trước khi lưu (hoặc dùng tab Find a Time).');
+            return setFormError(t('calendar.modal.validationConflict'));
         }
 
         const resolvedVmr =
@@ -267,9 +270,12 @@ export const ScheduleMeetingModal: FC<ScheduleMeetingModalProps> = ({
             vmrMode,
             vmrId: vmrMode === 'dynamic' ? DYNAMIC_POOL_VMR_ID : vmrId,
             vmrAlias: resolvedAlias,
-            vmrName: vmrMode === 'dynamic' ? `Dynamic VMR #${resolvedAlias}` : resolvedVmr?.name ?? `VMR ${resolvedAlias}`,
+            vmrName:
+                vmrMode === 'dynamic'
+                    ? t('calendar.schedulerApi.dynamicVmrPrefix', { alias: resolvedAlias })
+                    : resolvedVmr?.name ?? t('calendar.schedulerApi.vmrPrefix', { alias: resolvedAlias }),
             endpointIds,
-            host: host.trim() || 'Operator',
+            host: host.trim() || t('calendar.page.defaultOperatorHost'),
             participants: participantsText.split(',').map((s) => s.trim()).filter(Boolean),
             color: resolvedVmr?.color ?? VMR_COLOR_PALETTE[0],
             lifecycle: { autoOpenBeforeMinutes: autoOpenBefore, autoCloseAfterMinutes: autoCloseAfter, keepOpenWhileActive, lobbyEnabled },
@@ -291,7 +297,7 @@ export const ScheduleMeetingModal: FC<ScheduleMeetingModalProps> = ({
             className="fixed inset-0 z-[var(--z-modal)] bg-[var(--surface-overlay)] flex items-center justify-center p-3 sm:p-5"
             role="dialog"
             aria-modal="true"
-            aria-label={initialEvent ? 'Chỉnh sửa Lịch họp Vinteo' : 'Tạo Lịch họp Vinteo'}
+            aria-label={initialEvent ? t('calendar.modal.editAria') : t('calendar.modal.createAria')}
         >
             <form
                 ref={dialogRef}
@@ -304,7 +310,7 @@ export const ScheduleMeetingModal: FC<ScheduleMeetingModalProps> = ({
                     <div className="flex items-center gap-2 min-w-0">
                         <CalendarClock size={14} className="text-[var(--cal-accent-bg)] shrink-0" aria-hidden="true" />
                         <strong className="text-xs font-bold text-[var(--cal-text)] truncate whitespace-nowrap">
-                            {initialEvent ? 'Chỉnh sửa Lịch họp Vinteo' : 'Đặt lịch họp Vinteo'}
+                            {initialEvent ? t('calendar.modal.editTitle') : t('calendar.modal.createTitle')}
                         </strong>
                     </div>
 
@@ -312,15 +318,15 @@ export const ScheduleMeetingModal: FC<ScheduleMeetingModalProps> = ({
                         type="button"
                         onClick={onClose}
                         className="ops-btn ops-btn--xs ops-btn--ghost shrink-0"
-                        aria-label="Đóng"
-                        title="Đóng (Esc)"
+                        aria-label={t('calendar.modal.closeAria')}
+                        title={t('calendar.modal.closeTitle')}
                     >
                         <X size={14} aria-hidden="true" />
                     </button>
                 </div>
 
                 <div className="px-3.5 pt-1 bg-[var(--surface-sub)] border-b border-[var(--border-subtle)] shrink-0">
-                    <div className="ops-segmented" role="tablist" aria-label="Chế độ đặt lịch">
+                    <div className="ops-segmented" role="tablist" aria-label={t('calendar.modal.modeTablistAria')}>
                         <button
                             type="button"
                             role="tab"
@@ -330,7 +336,7 @@ export const ScheduleMeetingModal: FC<ScheduleMeetingModalProps> = ({
                                 activeTab === 'details' ? ' ops-segmented__btn--active' : ''
                             }`}
                         >
-                            Chi tiết &amp; Phòng họp Vinteo
+                            {t('calendar.modal.detailsTab')}
                         </button>
                         <button
                             type="button"
@@ -341,7 +347,7 @@ export const ScheduleMeetingModal: FC<ScheduleMeetingModalProps> = ({
                                 activeTab === 'findTime' ? ' ops-segmented__btn--active' : ''
                             }`}
                         >
-                            Tìm giờ trống
+                            {t('calendar.modal.findTimeTab')}
                         </button>
                     </div>
                 </div>
@@ -353,14 +359,18 @@ export const ScheduleMeetingModal: FC<ScheduleMeetingModalProps> = ({
                     >
                         <AlertTriangle size={14} className="shrink-0 mt-0.5" aria-hidden="true" />
                         <div className="flex-1">
-                            <strong>Phát hiện xung đột tài nguyên ({conflicts.length}):</strong>
+                            <strong>{t('calendar.modal.conflictHeading', { count: conflicts.length })}</strong>
                             <ul className="m-0 pl-4 mt-0.5">
                                 {conflicts.map((c, idx) => (
                                     <li key={idx}>
-                                        <b>{c.resourceName}</b> trùng với &quot;{c.conflictingEventTitle}&quot; (
-                                        {formatTimeLabel(c.conflictingStartAt, settings.use24Hour)} –{' '}
-                                        {formatTimeLabel(c.conflictingEndAt, settings.use24Hour)})
-                                        {c.reason === 'buffer' && ` [Buffer ${settings.bufferMinutes}p]`}
+                                        {t('calendar.modal.conflictItem', {
+                                            name: c.resourceName,
+                                            title: c.conflictingEventTitle,
+                                            start: formatTimeLabel(c.conflictingStartAt, settings.use24Hour),
+                                            end: formatTimeLabel(c.conflictingEndAt, settings.use24Hour),
+                                        })}
+                                        {c.reason === 'buffer' &&
+                                            ` ${t('calendar.modal.conflictBufferTag', { minutes: settings.bufferMinutes })}`}
                                     </li>
                                 ))}
                             </ul>
@@ -396,18 +406,23 @@ export const ScheduleMeetingModal: FC<ScheduleMeetingModalProps> = ({
                                 <div className="p-2.5 bg-[var(--cal-cell-muted)] border border-[var(--cal-border)] flex items-center justify-between gap-2.5 flex-wrap">
                                     <span className="font-semibold text-[var(--cal-text)] inline-flex items-center gap-1.5">
                                         <FileText size={13} className="text-[var(--cal-accent-bg)]" aria-hidden="true" />
-                                        Nạp từ Mẫu cấu hình cuộc họp:
+                                        {t('calendar.modal.loadTemplateLabel')}
                                     </span>
                                     <select
                                         value={templateId}
                                         onChange={(e) => handleApplyTemplate(e.target.value)}
-                                        aria-label="Chọn mẫu cấu hình cuộc họp"
+                                        aria-label={t('calendar.modal.templateSelectAria')}
                                         className="flex-1 min-w-[220px] h-8 px-2 bg-[var(--cal-cell)] border border-[var(--cal-border)] text-[var(--cal-text)]"
                                     >
-                                        <option value="">-- Tự thiết lập thủ công (không gắn mẫu) --</option>
-                                        {templates.map((t) => (
-                                            <option key={t.id} value={t.id}>
-                                                {t.name} — Phòng {t.conf || '—'} · Layout {t.mosaic || 'Auto'} ({t.participants?.length ?? 0} thành viên)
+                                        <option value="">{t('calendar.modal.templateManualOption')}</option>
+                                        {templates.map((tpl) => (
+                                            <option key={tpl.id} value={tpl.id}>
+                                                {t('calendar.modal.templateOptionItem', {
+                                                    name: tpl.name,
+                                                    conf: tpl.conf || '—',
+                                                    layout: tpl.mosaic || t('mosaic.auto'),
+                                                    count: tpl.participants?.length ?? 0,
+                                                })}
                                             </option>
                                         ))}
                                     </select>
@@ -513,7 +528,8 @@ export const ScheduleMeetingModal: FC<ScheduleMeetingModalProps> = ({
 
                 <div className="rmx-modal-footer justify-between gap-2">
                     <span className="text-[11px] text-[var(--cal-text-muted)]">
-                        Buffer chống trùng lịch: <b>{settings.bufferMinutes} phút</b>
+                        {t('calendar.modal.bufferFooterNotice')}{' '}
+                        <b>{t('calendar.modal.bufferMinutesValue', { count: settings.bufferMinutes })}</b>
                     </span>
                     <div className="flex items-center gap-2">
                         <button
@@ -521,13 +537,15 @@ export const ScheduleMeetingModal: FC<ScheduleMeetingModalProps> = ({
                             onClick={onClose}
                             className="h-7 px-3 border border-[var(--cal-border)] bg-transparent text-xs text-[var(--cal-text-secondary)] hover:bg-[var(--cal-hover)] cursor-pointer"
                         >
-                            Hủy
+                            {t('calendar.modal.cancelBtn')}
                         </button>
                         <button
                             type="submit"
                             className="h-7 px-4 bg-[var(--cal-accent-bg)] hover:bg-[var(--cal-accent-hover)] text-[var(--cal-accent-fg)] border-0 text-xs font-bold cursor-pointer"
                         >
-                            {initialEvent ? 'Lưu thay đổi' : 'Lưu lịch họp'}
+                            {initialEvent
+                                ? t('calendar.modal.saveChangesBtn')
+                                : t('calendar.modal.saveMeetingBtn')}
                         </button>
                     </div>
                 </div>

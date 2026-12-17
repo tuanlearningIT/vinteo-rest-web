@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState, type FC, type FormEvent } from 'react';
 import { Activity, History, Pencil, Plus, Power, Radio, RefreshCw, Save, Trash2, Webhook, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { getIntlLocale } from '@/i18n';
 import { useDeleteWebhookMutation, useSaveWebhookMutation, useWebhooksQuery } from '@/queries';
 import { opsApi } from '@/services';
 import type { VinteoWebhookConfig, VinteoWebhookDaemonStatus, VinteoWebhookEventItem } from '@/types/vinteo';
@@ -11,6 +13,7 @@ export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
   mcuId,
   say,
 }) => {
+  const { t } = useTranslation();
   const { data: list = [], refetch } = useWebhooksQuery(mcuId, !!mcuId);
   const saveMut = useSaveWebhookMutation(mcuId);
   const delMut = useDeleteWebhookMutation(mcuId);
@@ -41,7 +44,7 @@ export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
       ]);
       if (d) setDaemon(d);
       if (Array.isArray(types) && types.length > 0) {
-        const filtered = types.filter((t) => !/^(recording|webcast)\b/i.test(t));
+        const filtered = types.filter((ev) => !/^(recording|webcast)\b/i.test(ev));
         setEventTypes(filtered.length > 0 ? filtered : DEFAULT_EVENTS);
       }
       if (Array.isArray(evts)) setEventsLog(evts);
@@ -51,10 +54,10 @@ export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
   }, [mcuId]);
 
   useEffect(() => {
-    const t = window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
       void loadMeta();
     }, 0);
-    return () => window.clearTimeout(t);
+    return () => window.clearTimeout(timer);
   }, [loadMeta]);
 
   const toggleEventChip = (ev: string) => {
@@ -100,7 +103,7 @@ export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
           ...(form.secret.trim() ? { secret: form.secret.trim() } : {}),
         });
         await refetch();
-        say(`Đã cập nhật Webhook "${form.name.trim()}"`);
+        say(t('admin.webhooks.savedUpdate', { name: form.name.trim() }));
       } else {
         await saveMut.mutateAsync({
           name: form.name.trim(),
@@ -109,12 +112,12 @@ export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
           enabled: true,
           ...(form.secret.trim() ? { secret: form.secret.trim() } : {}),
         });
-        say('Đã thêm Webhook subscriber trên MCU Vinteo');
+        say(t('admin.webhooks.savedCreate'));
       }
       resetForm();
       void loadMeta();
     } catch (err) {
-      say(getErrorMessage(err, 'Không lưu được Webhook'), 'error');
+      say(getErrorMessage(err, t('admin.webhooks.saveError')), 'error');
     } finally {
       setBusyId(null);
     }
@@ -127,9 +130,9 @@ export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
       else await opsApi.enableWebhook(mcuId, w.id);
       await refetch();
       void loadMeta();
-      say(`${w.enabled ? 'Đã tắt' : 'Đã bật'} Webhook "${w.name}"`);
+      say(w.enabled ? t('admin.webhooks.toggledOff', { name: w.name }) : t('admin.webhooks.toggledOn', { name: w.name }));
     } catch (err) {
-      say(getErrorMessage(err, 'Không đổi được trạng thái Webhook'), 'error');
+      say(getErrorMessage(err, t('admin.webhooks.toggleError')), 'error');
     } finally {
       setBusyId(null);
     }
@@ -140,13 +143,18 @@ export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
     try {
       const res = await opsApi.pingWebhook(mcuId, w.id);
       say(
-        `Ping "${w.name}": ${res?.ok ? 'Thành công' : 'Thất bại'}${res?.status ? ` (HTTP ${res.status})` : ''}${res?.latencyMs != null ? ` · ${res.latencyMs}ms` : ''}`,
+        t('admin.webhooks.pingResult', {
+          name: w.name,
+          status: res?.ok ? t('admin.webhooks.pingOk') : t('admin.webhooks.pingFail'),
+          http: res?.status ? ` (HTTP ${res.status})` : '',
+          latency: res?.latencyMs != null ? ` · ${res.latencyMs}ms` : '',
+        }),
         res?.ok ? 'info' : 'warn'
       );
       await refetch();
       void loadMeta();
     } catch (err) {
-      say(`Ping lỗi: ${getErrorMessage(err)}`, 'error');
+      say(t('admin.webhooks.pingError', { err: getErrorMessage(err) }), 'error');
     } finally {
       setBusyId(null);
     }
@@ -157,10 +165,10 @@ export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
     try {
       await delMut.mutateAsync(w.id);
       if (editingId === w.id) resetForm();
-      say(`Đã xóa Webhook "${w.name}"`);
+      say(t('admin.webhooks.deleted', { name: w.name }));
       void loadMeta();
     } catch (err) {
-      say(getErrorMessage(err, 'Không xóa được Webhook'), 'error');
+      say(getErrorMessage(err, t('admin.webhooks.deleteError')), 'error');
     } finally {
       setBusyId(null);
     }
@@ -176,14 +184,14 @@ export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
             className={`ops-workbench-tab${tab === 'subscribers' ? ' ops-workbench-tab--active' : ''}`}
             onClick={() => setTab('subscribers')}
           >
-            <Webhook size={12} /> Subscribers ({list.length})
+            <Webhook size={12} /> {t('admin.webhooks.tabSubscribers', { count: list.length })}
           </button>
           <button
             type="button"
             className={`ops-workbench-tab${tab === 'events' ? ' ops-workbench-tab--active' : ''}`}
             onClick={() => setTab('events')}
           >
-            <History size={12} /> Lịch sử sự kiện ({eventsLog.length})
+            <History size={12} /> {t('admin.webhooks.tabEvents', { count: eventsLog.length })}
           </button>
         </div>
 
@@ -193,8 +201,8 @@ export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
             style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
           >
             <Activity size={11} />
-            Daemon: {daemon ? (daemon.running ? 'Đang chạy' : daemon.status || 'Dừng') : '—'}
-            {daemon?.queueSize != null ? ` · Hàng đợi: ${daemon.queueSize}` : ''}
+            {t('admin.webhooks.daemonLabel')} {daemon ? (daemon.running ? t('admin.webhooks.daemonRunning') : daemon.status || t('admin.webhooks.daemonStopped')) : '—'}
+            {daemon?.queueSize != null ? ` · ${t('admin.webhooks.daemonQueue', { count: daemon.queueSize })}` : ''}
           </span>
           <button
             type="button"
@@ -205,7 +213,7 @@ export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
               void loadMeta();
             }}
           >
-            <RefreshCw size={11} className={loadingMeta ? 'ops-spin' : ''} /> Làm mới
+            <RefreshCw size={11} className={loadingMeta ? 'ops-spin' : ''} /> {t('common.refresh')}
           </button>
         </div>
       </div>
@@ -219,47 +227,47 @@ export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
           >
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, width: 160 }}>
-                <span>Tên Webhook</span>
+                <span>{t('admin.webhooks.nameLabel')}</span>
                 <input
                   className="ops-input ops-input--sm"
                   value={form.name}
                   onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                  placeholder="VD: SIEM Alert"
+                  placeholder={t('admin.webhooks.namePlaceholder')}
                   required
                 />
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, flex: 1, minWidth: 220 }}>
-                <span>Endpoint URL (http/https)</span>
+                <span>{t('admin.webhooks.urlLabel')}</span>
                 <input
                   className="ops-input ops-input--sm"
                   value={form.url}
                   onChange={(e) => setForm((f) => ({ ...f, url: e.target.value }))}
-                  placeholder="https://example.local/hook"
+                  placeholder={t('admin.webhooks.urlPlaceholder')}
                   required
                 />
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, width: 150 }}>
-                <span>Secret (tùy chọn)</span>
+                <span>{t('admin.webhooks.secretLabel')}</span>
                 <input
                   className="ops-input ops-input--sm"
                   type="password"
                   value={form.secret}
                   onChange={(e) => setForm((f) => ({ ...f, secret: e.target.value }))}
-                  placeholder="HMAC secret..."
+                  placeholder={t('admin.webhooks.secretPlaceholder')}
                 />
               </label>
               <button type="submit" className="ops-btn ops-btn--sm ops-btn--primary" disabled={saveMut.isPending || !!busyId}>
-                {editingId ? <Save size={12} /> : <Plus size={12} />} {editingId ? 'Lưu Webhook' : 'Thêm Webhook'}
+                {editingId ? <Save size={12} /> : <Plus size={12} />} {editingId ? t('admin.webhooks.saveBtn') : t('admin.webhooks.addBtn')}
               </button>
               {editingId && (
                 <button type="button" className="ops-btn ops-btn--sm ops-btn--ghost" onClick={resetForm}>
-                  <X size={12} /> Hủy
+                  <X size={12} /> {t('common.cancel')}
                 </button>
               )}
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>Sự kiện:</span>
+              <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>{t('admin.webhooks.eventsLabel')}</span>
               {eventTypes.map((ev) => {
                 const active = form.selectedEvents.includes(ev);
                 return (
@@ -280,18 +288,18 @@ export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
             <table className="rmx-table rmx-grid">
               <thead>
                 <tr>
-                  <th>Tên</th>
-                  <th>URL</th>
-                  <th>Sự kiện</th>
-                  <th>Trạng thái</th>
-                  <th style={{ width: 148, textAlign: 'right' }}>Thao tác</th>
+                  <th>{t('admin.webhooks.colName')}</th>
+                  <th>{t('admin.webhooks.colUrl')}</th>
+                  <th>{t('admin.webhooks.colEvents')}</th>
+                  <th>{t('admin.webhooks.colStatus')}</th>
+                  <th style={{ width: 148, textAlign: 'right' }}>{t('admin.webhooks.colActions')}</th>
                 </tr>
               </thead>
               <tbody>
                 {list.length === 0 ? (
                   <tr>
                     <td colSpan={5} style={{ padding: 16, textAlign: 'center', color: 'var(--text-muted)' }}>
-                      Chưa có webhook subscriber nào trên MCU.
+                      {t('admin.webhooks.emptySubscribers')}
                     </td>
                   </tr>
                 ) : (
@@ -306,7 +314,7 @@ export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
                       <td className="ops-mono" style={{ fontSize: 10.5, whiteSpace: 'normal', wordBreak: 'break-word', maxWidth: 260 }}>{w.events.join(', ')}</td>
                       <td style={{ whiteSpace: 'nowrap' }}>
                         <span className={`ops-badge ${w.enabled ? 'ops-badge--emerald' : 'ops-badge--red'}`}>
-                          {w.enabled ? 'Đang bật' : 'Đã tắt'}
+                          {w.enabled ? t('common.enabled') : t('common.disabled')}
                         </span>
                         {w.lastStatus != null && (
                           <span className="ops-mono" style={{ fontSize: 10, color: 'var(--text-muted)', marginLeft: 5 }}>
@@ -320,7 +328,7 @@ export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
                             type="button"
                             className="ops-btn ops-btn--xs"
                             disabled={busyId === w.id}
-                            title="Ping kiểm tra kết nối"
+                            title={t('admin.webhooks.pingTitle')}
                             onClick={() => void handlePing(w)}
                           >
                             <Radio size={11} />
@@ -329,7 +337,7 @@ export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
                             type="button"
                             className={`ops-btn ops-btn--xs ${w.enabled ? 'ops-btn--amber' : 'ops-btn--emerald-soft'}`}
                             disabled={busyId === w.id}
-                            title={w.enabled ? 'Tắt subscriber' : 'Bật subscriber'}
+                            title={w.enabled ? t('admin.webhooks.toggleOffTitle') : t('admin.webhooks.toggleOnTitle')}
                             onClick={() => void handleToggle(w)}
                           >
                             <Power size={11} />
@@ -338,14 +346,14 @@ export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
                             type="button"
                             className="ops-btn ops-btn--xs"
                             disabled={busyId === w.id}
-                            title={`Sửa ${w.name}`}
+                            title={t('admin.webhooks.editTitle', { name: w.name })}
                             onClick={() => startEdit(w)}
                           >
                             <Pencil size={11} />
                           </button>
                           <button
                             type="button"
-                            aria-label={`Xóa webhook ${w.name}`}
+                            aria-label={t('admin.webhooks.deleteAria', { name: w.name })}
                             className="ops-btn ops-btn--xs ops-btn--red-soft"
                             disabled={busyId === w.id}
                             onClick={() => void handleDelete(w)}
@@ -368,34 +376,34 @@ export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
           <table className="rmx-table rmx-grid">
             <thead>
               <tr>
-                <th>Thời gian</th>
-                <th>Loại sự kiện</th>
-                <th>Endpoint URL</th>
-                <th>Kết quả</th>
-                <th>Chi tiết</th>
+                <th>{t('admin.webhooks.colTime')}</th>
+                <th>{t('admin.webhooks.colEventType')}</th>
+                <th>{t('admin.webhooks.colUrl')}</th>
+                <th>{t('admin.webhooks.colResult')}</th>
+                <th>{t('admin.webhooks.colDetail')}</th>
               </tr>
             </thead>
             <tbody>
               {eventsLog.length === 0 ? (
                 <tr>
                   <td colSpan={5} style={{ padding: 20, textAlign: 'center', color: 'var(--text-muted)' }}>
-                    Chưa có nhật ký sự kiện webhook nào.
+                    {t('admin.webhooks.emptyEvents')}
                   </td>
                 </tr>
               ) : (
                 eventsLog.map((ev) => (
                   <tr key={ev.id}>
                     <td className="ops-mono" style={{ fontSize: 11 }}>
-                      {ev.createdAt ? new Date(ev.createdAt).toLocaleString('vi-VN') : '—'}
+                      {ev.createdAt ? new Date(ev.createdAt).toLocaleString(getIntlLocale()) : '—'}
                     </td>
                     <td className="ops-mono" style={{ fontWeight: 600 }}>{ev.type}</td>
                     <td className="ops-mono" style={{ fontSize: 11 }}>{ev.url || ev.subscriberId || '—'}</td>
                     <td>
                       <span className={`ops-badge ${ev.delivered !== false && (!ev.status || ev.status < 400) ? 'ops-badge--emerald' : 'ops-badge--red'}`}>
-                        {ev.status ? `HTTP ${ev.status}` : ev.delivered !== false ? 'OK' : 'Lỗi'}
+                        {ev.status ? `HTTP ${ev.status}` : ev.delivered !== false ? t('admin.webhooks.okStatus') : t('admin.webhooks.errStatus')}
                       </span>
                     </td>
-                    <td style={{ fontSize: 11, color: 'var(--text-muted)' }}>{ev.error || 'Đã gửi'}</td>
+                    <td style={{ fontSize: 11, color: 'var(--text-muted)' }}>{ev.error || t('admin.webhooks.deliveredDefault')}</td>
                   </tr>
                 ))
               )}

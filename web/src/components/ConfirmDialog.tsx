@@ -1,6 +1,7 @@
 import { useEffect, useState, type FC } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, Loader2, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { Z_INDEX } from '@/styles/zIndex';
 
 export interface ConfirmDialogProps {
@@ -15,11 +16,12 @@ export interface ConfirmDialogProps {
 export const ConfirmDialog: FC<ConfirmDialogProps> = ({
   title,
   message,
-  confirmLabel = 'Xác nhận',
+  confirmLabel,
   danger = true,
   onConfirm,
   onCancel,
 }) => {
+  const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -57,7 +59,7 @@ export const ConfirmDialog: FC<ConfirmDialogProps> = ({
             <AlertTriangle size={13} color={danger ? 'var(--status-danger)' : 'var(--status-warning)'} />
             {title}
           </span>
-          <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" onClick={onCancel} aria-label="Đóng">
+          <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" onClick={onCancel} aria-label={t('common.close')}>
             <X size={13} />
           </button>
         </div>
@@ -66,7 +68,7 @@ export const ConfirmDialog: FC<ConfirmDialogProps> = ({
         </div>
         <div className="rmx-modal-footer" style={{ justifyContent: 'flex-end', gap: 8 }}>
           <button type="button" className="ops-btn ops-btn--sm" disabled={busy} onClick={onCancel}>
-            Hủy
+            {t('common.cancel')}
           </button>
           <button
             type="button"
@@ -76,7 +78,7 @@ export const ConfirmDialog: FC<ConfirmDialogProps> = ({
             autoFocus
           >
             {busy && <Loader2 size={12} className="ops-spin" />}
-            {confirmLabel}
+            {confirmLabel ?? t('common.confirm')}
           </button>
         </div>
       </div>

@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState, type FC, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import {
   ArrowRightLeft,
   ChevronDown,
@@ -19,13 +20,13 @@ import {
   X,
 } from 'lucide-react';
 import type { ConferenceSummary } from '@/types/vinteo';
-import type { ParticipantFilterMode, ParticipantStats } from '@/utils/participantList';
+import type { ParticipantFilterMode, ParticipantListStats } from '@/utils/participantList';
 import { participantGroupStyles as styles } from './participantGroupStyles';
 
 export interface ParticipantToolbarProps {
   visibleCount: number;
   totalPartsCount: number;
-  stats: ParticipantStats;
+  stats: ParticipantListStats;
   selCount: number;
   selectedOnlineCount: number;
   selectedOfflineCount: number;
@@ -71,6 +72,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
   onMoveSelected,
   searchInputRef,
 }) => {
+  const { t } = useTranslation();
   const [selectMenuOpen, setSelectMenuOpen] = useState(false);
   const [selectMenuPos, setSelectMenuPos] = useState<{ left: number; top?: number; bottom?: number }>({
     left: 0,
@@ -139,7 +141,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
             className={`ops-btn ops-btn--xs${selectMenuOpen ? ' ops-btn--sky-soft' : ''}`}
             style={{ height: 26, padding: '0 6px' }}
             onClick={toggleSelectMenu}
-            title="Chọn nhanh nhóm điểm cầu"
+            title={t('participants.quickSelectTitle')}
           >
             <Users size={13} />
             <ChevronDown size={11} />
@@ -154,7 +156,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
                   disabled={visibleCount === 0}
                   onClick={() => handleQuickSelectClick('all')}
                 >
-                  <span>Chọn tất cả đang lọc</span>
+                  <span>{t('participants.quickSelectFiltered')}</span>
                   <span className="ops-mono ops-tabular" style={styles.dropCount}>
                     {visibleCount}
                   </span>
@@ -166,7 +168,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
                   disabled={stats.connected === 0}
                   onClick={() => handleQuickSelectClick('connected')}
                 >
-                  <span>Đang kết nối</span>
+                  <span>{t('participants.quickSelectConnected')}</span>
                   <span className="ops-mono ops-tabular" style={styles.dropCount}>
                     {stats.connected}
                   </span>
@@ -178,7 +180,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
                   disabled={stats.disconnected === 0}
                   onClick={() => handleQuickSelectClick('disconnected')}
                 >
-                  <span>Chưa kết nối</span>
+                  <span>{t('participants.quickSelectDisconnected')}</span>
                   <span className="ops-mono ops-tabular" style={styles.dropCount}>
                     {stats.disconnected}
                   </span>
@@ -190,7 +192,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
                   disabled={stats.unmuted === 0}
                   onClick={() => handleQuickSelectClick('unmuted')}
                 >
-                  <span>Đang mở mic</span>
+                  <span>{t('participants.quickSelectUnmuted')}</span>
                   <span className="ops-mono ops-tabular" style={styles.dropCount}>
                     {stats.unmuted}
                   </span>
@@ -202,7 +204,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
                   disabled={stats.muted === 0}
                   onClick={() => handleQuickSelectClick('muted')}
                 >
-                  <span>Đang tắt mic</span>
+                  <span>{t('participants.quickSelectMuted')}</span>
                   <span className="ops-mono ops-tabular" style={styles.dropCount}>
                     {stats.muted}
                   </span>
@@ -215,7 +217,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
                   disabled={totalPartsCount === 0}
                   onClick={() => handleQuickSelectClick('invert')}
                 >
-                  <span>Đảo ngược lựa chọn</span>
+                  <span>{t('participants.quickSelectInvert')}</span>
                 </button>
                 <button
                   type="button"
@@ -224,7 +226,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
                   disabled={selCount === 0}
                   onClick={() => handleQuickSelectClick('clear')}
                 >
-                  <span>Bỏ chọn tất cả</span>
+                  <span>{t('participants.quickSelectClear')}</span>
                 </button>
               </div>,
               document.body
@@ -239,7 +241,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
             className="ops-icon-btn"
             style={styles.actBtn}
             disabled={batchBusy || !hasSelOnline}
-            title={hasSelOnline ? `Tắt mic (${selectedOnlineCount} đang kết nối)` : 'Chọn điểm cầu đang kết nối để tắt mic'}
+            title={hasSelOnline ? t('participants.bulkMuteTitle', { count: selectedOnlineCount }) : t('participants.bulkMuteEmpty')}
             onClick={() => onBatchAction('mic', false)}
           >
             <MicOff size={13} />
@@ -249,7 +251,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
             className="ops-icon-btn"
             style={styles.actBtn}
             disabled={batchBusy || !hasSelOnline}
-            title={hasSelOnline ? `Bật mic (${selectedOnlineCount} đang kết nối)` : 'Chọn điểm cầu đang kết nối để bật mic'}
+            title={hasSelOnline ? t('participants.bulkUnmuteTitle', { count: selectedOnlineCount }) : t('participants.bulkUnmuteEmpty')}
             onClick={() => onBatchAction('mic', true)}
           >
             <Mic size={13} />
@@ -259,7 +261,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
             className="ops-icon-btn"
             style={styles.actBtn}
             disabled={batchBusy || !hasSelOnline}
-            title={hasSelOnline ? `Tắt camera (${selectedOnlineCount} đang kết nối)` : 'Chọn điểm cầu đang kết nối để tắt camera'}
+            title={hasSelOnline ? t('participants.bulkCamOffTitle', { count: selectedOnlineCount }) : t('participants.bulkCamOffEmpty')}
             onClick={() => onBatchAction('camera', false)}
           >
             <VideoOff size={13} />
@@ -269,7 +271,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
             className="ops-icon-btn"
             style={styles.actBtn}
             disabled={batchBusy || !hasSelOnline}
-            title={hasSelOnline ? `Bật camera (${selectedOnlineCount} đang kết nối)` : 'Chọn điểm cầu đang kết nối để bật camera'}
+            title={hasSelOnline ? t('participants.bulkCamOnTitle', { count: selectedOnlineCount }) : t('participants.bulkCamOnEmpty')}
             onClick={() => onBatchAction('camera', true)}
           >
             <Video size={13} />
@@ -284,7 +286,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
             className="ops-icon-btn"
             style={styles.actBtn}
             disabled={batchBusy || !hasSelOnline}
-            title={hasSelOnline ? `Tắt loa (${selectedOnlineCount} đang kết nối)` : 'Chọn điểm cầu đang kết nối để tắt loa'}
+            title={hasSelOnline ? t('participants.bulkAudioOffTitle', { count: selectedOnlineCount }) : t('participants.bulkAudioOffEmpty')}
             onClick={() => onBatchAction('audioOut', false)}
           >
             <VolumeX size={13} />
@@ -294,7 +296,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
             className="ops-icon-btn"
             style={styles.actBtn}
             disabled={batchBusy || !hasSelOnline}
-            title={hasSelOnline ? `Bật loa (${selectedOnlineCount} đang kết nối)` : 'Chọn điểm cầu đang kết nối để bật loa'}
+            title={hasSelOnline ? t('participants.bulkAudioOnTitle', { count: selectedOnlineCount }) : t('participants.bulkAudioOnEmpty')}
             onClick={() => onBatchAction('audioOut', true)}
           >
             <Volume2 size={13} />
@@ -304,7 +306,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
             className="ops-icon-btn"
             style={styles.actBtn}
             disabled={batchBusy || !hasSelOnline}
-            title={hasSelOnline ? `Tắt nhận hình (${selectedOnlineCount} đang kết nối)` : 'Chọn điểm cầu đang kết nối để tắt nhận hình'}
+            title={hasSelOnline ? t('participants.bulkVideoOffTitle', { count: selectedOnlineCount }) : t('participants.bulkVideoOffEmpty')}
             onClick={() => onBatchAction('videoOut', false)}
           >
             <MonitorOff size={13} />
@@ -314,7 +316,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
             className="ops-icon-btn"
             style={styles.actBtn}
             disabled={batchBusy || !hasSelOnline}
-            title={hasSelOnline ? `Bật nhận hình (${selectedOnlineCount} đang kết nối)` : 'Chọn điểm cầu đang kết nối để bật nhận hình'}
+            title={hasSelOnline ? t('participants.bulkVideoOnTitle', { count: selectedOnlineCount }) : t('participants.bulkVideoOnEmpty')}
             onClick={() => onBatchAction('videoOut', true)}
           >
             <Monitor size={13} />
@@ -329,7 +331,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
             className="ops-btn ops-btn--xs ops-btn--emerald-soft"
             style={styles.actBtn}
             disabled={batchBusy || !hasSelOffline || !confActive}
-            title={hasSelOffline ? `Gọi (${selectedOfflineCount} chưa kết nối)` : 'Chọn điểm cầu chưa kết nối để gọi'}
+            title={hasSelOffline ? t('participants.bulkCallTitle', { count: selectedOfflineCount }) : t('participants.bulkCallEmpty')}
             onClick={() => onBatchAction('call', true)}
           >
             <Phone size={12} />
@@ -339,7 +341,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
             className="ops-btn ops-btn--xs ops-btn--red-soft"
             style={styles.actBtn}
             disabled={batchBusy || !hasSelOnline}
-            title={hasSelOnline ? `Ngắt kết nối (${selectedOnlineCount} đang kết nối)` : 'Chọn điểm cầu đang kết nối để ngắt'}
+            title={hasSelOnline ? t('participants.bulkDisconnectTitle', { count: selectedOnlineCount }) : t('participants.bulkDisconnectEmpty')}
             onClick={() => onBatchAction('disconnect', false)}
           >
             <PhoneOff size={12} />
@@ -352,9 +354,9 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
             className="ops-btn ops-btn--xs ops-btn--sky-soft"
             style={{ height: 24, gap: 4 }}
             onClick={onClearSelection}
-            title="Bỏ chọn tất cả"
+            title={t('participants.clearSelection')}
           >
-            <span>Chọn {selCount}</span>
+            <span>{t('participants.selectedBadge', { count: selCount })}</span>
             <X size={11} />
           </button>
         )}
@@ -364,7 +366,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
           className="ops-btn ops-btn--xs ops-btn--emerald-soft"
           style={styles.actBtn}
           disabled={batchBusy || disconnectedCount === 0 || !confActive}
-          title={`Gọi lại tất cả điểm cầu đã ngắt (${disconnectedCount})`}
+          title={t('participants.redialAllTitle', { count: disconnectedCount })}
           onClick={onRedialAllDisconnected}
         >
           <RefreshCw size={12} className={batchBusy ? 'ops-spin' : ''} />
@@ -376,7 +378,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
             ref={searchInputRef}
             className="ops-bare-input"
             style={{ fontSize: 11.5 }}
-            placeholder="Tìm tên, số, giao thức... (Ctrl+F)"
+            placeholder={t('participants.searchPlaceholder')}
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
           />
@@ -393,14 +395,14 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
             className={`ops-segmented__btn${effectiveFilter === 'all' ? ' ops-segmented__btn--active' : ''}`}
             onClick={() => onSelectFilter('all')}
           >
-            Tất cả {stats.all}
+            {t('participants.filterAll', { count: stats.all })}
           </button>
           <button
             type="button"
             className={`ops-segmented__btn${effectiveFilter === 'connected' ? ' ops-segmented__btn--active' : ''}`}
             onClick={() => onSelectFilter('connected')}
           >
-            Kết nối {stats.connected}
+            {t('participants.filterConnected', { count: stats.connected })}
           </button>
           {stats.onstage > 0 && (
             <button
@@ -408,7 +410,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
               className={`ops-segmented__btn${effectiveFilter === 'onstage' ? ' ops-segmented__btn--active' : ''}`}
               onClick={() => onSelectFilter('onstage')}
             >
-              Sân khấu {stats.onstage}
+              {t('participants.filterOnstage', { count: stats.onstage })}
             </button>
           )}
           {stats.speaking > 0 && (
@@ -417,7 +419,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
               className={`ops-segmented__btn${effectiveFilter === 'speaking' ? ' ops-segmented__btn--active' : ''}`}
               onClick={() => onSelectFilter('speaking')}
             >
-              Đang nói {stats.speaking}
+              {t('participants.filterSpeaking', { count: stats.speaking })}
             </button>
           )}
           {stats.unmuted > 0 && (
@@ -426,7 +428,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
               className={`ops-segmented__btn${effectiveFilter === 'unmuted' ? ' ops-segmented__btn--active' : ''}`}
               onClick={() => onSelectFilter('unmuted')}
             >
-              Bật mic {stats.unmuted}
+              {t('participants.filterUnmuted', { count: stats.unmuted })}
             </button>
           )}
           {stats.weak > 0 && (
@@ -436,7 +438,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
               style={{ color: 'var(--badge-amber-text)' }}
               onClick={() => onSelectFilter('weak')}
             >
-              Mạng yếu {stats.weak}
+              {t('participants.filterWeak', { count: stats.weak })}
             </button>
           )}
           <button
@@ -444,14 +446,14 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
             className={`ops-segmented__btn${effectiveFilter === 'muted' ? ' ops-segmented__btn--active' : ''}`}
             onClick={() => onSelectFilter('muted')}
           >
-            Tắt mic {stats.muted}
+            {t('participants.filterMuted', { count: stats.muted })}
           </button>
           <button
             type="button"
             className={`ops-segmented__btn${effectiveFilter === 'disconnected' ? ' ops-segmented__btn--active' : ''}`}
             onClick={() => onSelectFilter('disconnected')}
           >
-            Ngắt {stats.disconnected}
+            {t('participants.filterDisconnected', { count: stats.disconnected })}
           </button>
           {hasSel && (
             <button
@@ -459,7 +461,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
               className={`ops-segmented__btn${effectiveFilter === 'selected' ? ' ops-segmented__btn--active' : ''}`}
               onClick={() => onSelectFilter('selected')}
             >
-              Đã chọn {selCount}
+              {t('participants.filterSelected', { count: selCount })}
             </button>
           )}
         </div>
@@ -469,7 +471,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
         <div className="ops-subpanel" style={styles.transferBar}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
             <ArrowRightLeft size={13} color="var(--text-accent)" />
-            Điều chuyển nhóm sang phòng khác:
+            {t('participants.moveLabel')}
           </span>
           <select
             className="ops-select ops-select--sm"
@@ -477,10 +479,10 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
             value={activeTargetConf}
             onChange={(e) => onChangeTargetConf(e.target.value)}
           >
-            <option value="">-- Chọn phòng hội nghị đích --</option>
+            <option value="">{t('participants.movePlaceholder')}</option>
             {otherConfs.map((o) => (
               <option key={o.id} value={o.id}>
-                {o.number || o.id} · {o.name} {o.active ? '(Đang họp)' : '(Chưa bật)'}
+                {o.number || o.id} · {o.name} {o.active ? t('participants.moveRoomActiveTag') : t('participants.moveRoomStandbyTag')}
               </option>
             ))}
           </select>
@@ -490,7 +492,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
             disabled={!activeTargetConf}
             onClick={onMoveSelected}
           >
-            Chuyển ({selectedOnlineCount})
+            {t('participants.moveBtn', { count: selectedOnlineCount })}
           </button>
         </div>
       )}

@@ -1,4 +1,5 @@
 import { useCallback, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { computeLiveRoomStatus, extractCoreAlias } from '@/services/pexipSchedulerApi';
 import type {
     CalendarFilterState,
@@ -36,6 +37,9 @@ export function useCalendarEventViews({
     rangeEndMs,
     showHolidays,
 }: UseCalendarEventViewsParams) {
+    const { i18n } = useTranslation();
+    const locale: 'vi' | 'en' = i18n.language === 'en' ? 'en' : 'vi';
+
     const expandedEvents = useMemo(() => {
         const occurrences = expandEventsInRange(events, rangeStartMs, rangeEndMs);
         const mapped = occurrences.map((ev) => ({
@@ -43,8 +47,8 @@ export function useCalendarEventViews({
             ...computeLiveRoomStatus(ev, nowMs),
         }));
         if (!showHolidays) return mapped;
-        return [...mapped, ...buildVietnamHolidaysInRange(rangeStartMs, rangeEndMs)];
-    }, [events, nowMs, rangeEndMs, rangeStartMs, showHolidays]);
+        return [...mapped, ...buildVietnamHolidaysInRange(rangeStartMs, rangeEndMs, locale)];
+    }, [events, locale, nowMs, rangeEndMs, rangeStartMs, showHolidays]);
 
     const liveVmrs = useMemo(() => {
         const statusByVmrId = new Map<string, { status: 'live' | 'ready'; count: number }>();

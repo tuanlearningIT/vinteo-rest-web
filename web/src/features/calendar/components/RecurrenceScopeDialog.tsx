@@ -1,10 +1,11 @@
 import { useRef, useState, type FC } from 'react';
 import { Repeat, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { useModalA11y } from '@/hooks/useModalA11y';
 import type { RecurrenceEditScope } from '@/types/pexipCalendar';
 
 interface RecurrenceScopeDialogProps {
-    actionLabel: 'Sửa' | 'Xóa';
+    actionLabel: string;
     eventTitle: string;
     onConfirm: (scope: RecurrenceEditScope) => void;
     onCancel: () => void;
@@ -16,6 +17,7 @@ export const RecurrenceScopeDialog: FC<RecurrenceScopeDialogProps> = ({
     onConfirm,
     onCancel,
 }) => {
+    const { t } = useTranslation();
     const [scope, setScope] = useState<RecurrenceEditScope>('this');
     const dialogRef = useRef<HTMLDivElement>(null);
     useModalA11y(dialogRef, onCancel, true);
@@ -25,7 +27,7 @@ export const RecurrenceScopeDialog: FC<RecurrenceScopeDialogProps> = ({
             className="fixed inset-0 z-[var(--z-dialog)] bg-[var(--surface-overlay)] flex items-center justify-center p-4"
             role="dialog"
             aria-modal="true"
-            aria-label={`${actionLabel} sự kiện lặp lại`}
+            aria-label={t('calendar.recurrenceScope.dialogTitle', { action: actionLabel })}
             data-no-window-drag="true"
             data-blocking-modal="true"
         >
@@ -39,13 +41,13 @@ export const RecurrenceScopeDialog: FC<RecurrenceScopeDialogProps> = ({
                     <div className="flex items-center gap-2">
                         <Repeat size={14} className="text-[var(--cal-accent-bg)]" aria-hidden="true" />
                         <strong className="text-sm text-[var(--cal-text)]">
-                            {actionLabel} sự kiện lặp lại
+                            {t('calendar.recurrenceScope.dialogTitle', { action: actionLabel })}
                         </strong>
                     </div>
                     <button
                         type="button"
                         onClick={onCancel}
-                        aria-label="Đóng"
+                        aria-label={t('calendar.recurrenceScope.closeAria')}
                         className="w-7 h-7 p-0 inline-flex items-center justify-center border-0 bg-transparent text-[var(--cal-text-muted)] cursor-pointer"
                     >
                         <X size={13} aria-hidden="true" />
@@ -53,7 +55,8 @@ export const RecurrenceScopeDialog: FC<RecurrenceScopeDialogProps> = ({
                 </div>
 
                 <div className="text-xs text-[var(--cal-text-muted)]">
-                    Áp dụng thao tác cho <strong className="text-[var(--cal-text)]">"{eventTitle}"</strong>:
+                    {t('calendar.recurrenceScope.promptPrefix')}{' '}
+                    <strong className="text-[var(--cal-text)]">&quot;{eventTitle}&quot;</strong>:
                 </div>
 
                 <div className="flex flex-col gap-2 text-xs text-[var(--cal-text-secondary)]">
@@ -64,7 +67,7 @@ export const RecurrenceScopeDialog: FC<RecurrenceScopeDialogProps> = ({
                             checked={scope === 'this'}
                             onChange={() => setScope('this')}
                         />
-                        <span>This event (Chỉ buổi họp này)</span>
+                        <span>{t('calendar.recurrenceScope.scopeThis')}</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer">
                         <input
@@ -73,7 +76,7 @@ export const RecurrenceScopeDialog: FC<RecurrenceScopeDialogProps> = ({
                             checked={scope === 'following'}
                             onChange={() => setScope('following')}
                         />
-                        <span>This and following events (Buổi này và các buổi tiếp theo)</span>
+                        <span>{t('calendar.recurrenceScope.scopeFollowing')}</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer">
                         <input
@@ -82,7 +85,7 @@ export const RecurrenceScopeDialog: FC<RecurrenceScopeDialogProps> = ({
                             checked={scope === 'all'}
                             onChange={() => setScope('all')}
                         />
-                        <span>All events (Toàn bộ chuỗi lịch lặp)</span>
+                        <span>{t('calendar.recurrenceScope.scopeAll')}</span>
                     </label>
                 </div>
 
@@ -92,14 +95,14 @@ export const RecurrenceScopeDialog: FC<RecurrenceScopeDialogProps> = ({
                         onClick={onCancel}
                         className="h-8 px-3 border border-[var(--cal-border)] bg-transparent text-xs text-[var(--cal-text-secondary)] cursor-pointer"
                     >
-                        Hủy
+                        {t('calendar.recurrenceScope.cancelBtn')}
                     </button>
                     <button
                         type="button"
                         onClick={() => onConfirm(scope)}
                         className="h-8 px-3 bg-[var(--cal-accent-bg)] text-[var(--cal-accent-fg)] border-0 text-xs font-bold cursor-pointer"
                     >
-                        Xác nhận
+                        {t('calendar.recurrenceScope.confirmBtn')}
                     </button>
                 </div>
             </div>

@@ -12,6 +12,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { Hand, PhoneOutgoing, SlidersHorizontal, Users, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { opsApi, type LockConferenceOptions } from '@/services/opsApi';
 import { Z_INDEX } from '@/styles/zIndex';
 import { usePaneHeight } from '@/hooks';
@@ -111,6 +112,7 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
   actions,
   say,
 }) => {
+  const { t } = useTranslation();
   const [selState, setSelState] = useState<{ confId: string; ids: string[] }>({ confId: '', ids: [] });
   const selParts = selState.confId === activeConfId ? selState.ids : [];
   const setSelParts: Dispatch<SetStateAction<string[]>> = useCallback(
@@ -347,7 +349,7 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
           markCalling([{ id: num, name: lbl }]);
           void actions.invite([num]);
         }
-        say?.(`Đang gọi "${lbl || num}" — sẽ tự động ghim vào ô #${idx + 1} khi kết nối.`);
+        say?.(t('room.callingAutoPin', { label: lbl || num, slot: idx + 1 }));
         return;
       }
 
@@ -366,7 +368,7 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
           markCalling([{ id: addr, name: lbl || addr, protocol: proto }]);
           void actions.dial(addr, proto);
         }
-        say?.(`Đang gọi "${lbl || addr}" — sẽ tự động ghim vào ô #${idx + 1} khi kết nối.`);
+        say?.(t('room.callingAutoPin', { label: lbl || addr, slot: idx + 1 }));
         return;
       }
 
@@ -379,14 +381,14 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
             markCalling([{ id: pid, name: lbl || existing.name || pid, protocol: existing.protocol || undefined }]);
             void actions.participant('call', [pid], true);
           }
-          say?.(`Đang gọi lại "${lbl || existing.name || pid}" — sẽ tự động ghim vào ô #${idx + 1} khi kết nối.`);
+          say?.(t('room.redialAutoPin', { label: lbl || existing.name || pid, slot: idx + 1 }));
           return;
         }
       }
 
       void actions.place(idx, src, lbl);
     },
-    [actions, activeCallingIdsRef, activeConfId, markCalling, partsRef, queuePendingPin, say]
+    [actions, activeCallingIdsRef, activeConfId, markCalling, partsRef, queuePendingPin, say, t]
   );
 
   const handleStageClear = useCallback((idx: number) => void actions.clear(idx), [actions]);
@@ -434,10 +436,10 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
       if (!mcuId || !activeConfId) return;
       void opsApi
         .showTiter(mcuId, activeConfId, p.id, { text: p.name || p.id, duration: 8 })
-        .then(() => say(`Đã bật tiêu đề (Titer) cho ${p.name || p.id}`))
-        .catch((err) => say(err instanceof Error ? err.message : 'Lỗi hiện tiêu đề', 'error'));
+        .then(() => say(t('room.titerShownToast', { name: p.name || p.id })))
+        .catch((err) => say(err instanceof Error ? err.message : t('room.titerErrorToast'), 'error'));
     },
-    [mcuId, activeConfId, say]
+    [mcuId, activeConfId, say, t]
   );
 
   const advancedPart = useMemo(
@@ -567,10 +569,10 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
               <PhoneOutgoing size={14} />
               <span>
                 {dropKind === 'group'
-                  ? `Thả nhóm vào đây để gọi mời vào phòng ${effectiveConf.name || effectiveConf.id}`
+                  ? t('room.dropBannerGroup', { room: effectiveConf.name || effectiveConf.id })
                   : workspaceMode === 'list'
-                    ? `Thả điểm cầu vào đây để gọi mời vào phòng ${effectiveConf.name || effectiveConf.id}`
-                    : `Thả điểm cầu vào ô trên Sân khấu để ghim, hoặc vào đây để gọi mời vào phòng ${effectiveConf.name || effectiveConf.id}`}
+                    ? t('room.dropBannerList', { room: effectiveConf.name || effectiveConf.id })
+                    : t('room.dropBannerBalanced', { room: effectiveConf.name || effectiveConf.id })}
               </span>
             </div>
           )}
@@ -580,11 +582,11 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 <Hand size={14} color="var(--status-warning-end)" />
                 {touchPick.kind === 'cell'
-                  ? `Đang giữ ô #${touchPick.index + 1} (${touchPick.label || 'Đã ghim'}) — Chạm vào ô khác trên sơ đồ để hoán đổi`
-                  : `Đang chọn "${touchPick.label || 'Điểm cầu'}" — Chạm vào một ô trên sơ đồ bố cục để đặt người`}
+                  ? t('room.touchHoldCell', { slot: touchPick.index + 1, label: touchPick.label || t('room.pinnedTag') })
+                  : t('room.touchHoldPart', { label: touchPick.label || t('room.participantFallback') })}
               </span>
               <button type="button" className="ops-btn ops-btn--xs" onClick={() => setTouchPick(null)}>
-                <X size={12} /> Hủy chọn
+                <X size={12} /> {t('room.touchCancelPick')}
               </button>
             </div>
           )}
@@ -622,10 +624,10 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
                 }}
               >
                 <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>
-                  Chọn phòng hội nghị từ thanh bên trái
+                  {t('room.selectRoomHintTitle')}
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>
-                  Hoặc bấm nút <b>+</b> ở cột Conferences để tạo một phòng hội nghị mới trên MCU Vinteo.
+                  {t('room.selectRoomHintDesc')}
                 </div>
               </div>
             </div>
@@ -675,8 +677,8 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
                 <div
                   role="separator"
                   aria-orientation="horizontal"
-                  aria-label="Điều chỉnh chiều cao Sân khấu và Điểm cầu"
-                  title="Kéo để thay đổi chiều cao Sân khấu · Nháy đúp để khôi phục mặc định"
+                  aria-label={t('room.resizeStageAria')}
+                  title={t('room.resizeStageTitle')}
                   className="rmx-h-resizer"
                   onDoubleClick={resetStageHeight}
                   onPointerDown={onStageResizeDown}
@@ -705,9 +707,13 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
                       onClick={() => setWorkbenchTab('participants')}
                     >
                       <Users size={13} />
-                      <span>Điểm cầu</span>
+                      <span>{t('room.workbenchTabParticipants')}</span>
                       <span className="ops-badge ops-badge--sky">{connectedCount}</span>
-                      {disconnectedCount > 0 && <span className="ops-badge ops-badge--red">{disconnectedCount} ngắt</span>}
+                      {disconnectedCount > 0 && (
+                        <span className="ops-badge ops-badge--red">
+                          {t('room.disconnectedBadge', { count: disconnectedCount })}
+                        </span>
+                      )}
                     </button>
 
                     <button
@@ -716,7 +722,7 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
                       onClick={() => setWorkbenchTab('ops')}
                     >
                       <SlidersHorizontal size={13} />
-                      <span>Cấu hình phòng</span>
+                      <span>{t('room.workbenchTabConfig')}</span>
                     </button>
                   </div>
 

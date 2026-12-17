@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   useConferencesForMcu,
   useOpsAlerts,
@@ -8,6 +9,7 @@ import {
 import { useSchedulesQuery } from '@/queries/useSchedulesQuery';
 import {
   computeLiveRoomStatus,
+  DYNAMIC_POOL_VMR_ID,
   INITIAL_ENDPOINT_RESOURCES,
   INITIAL_VMR_RESOURCES,
   pexipSchedulerApi,
@@ -24,6 +26,7 @@ import { useCalendarEventViews } from './useCalendarEventViews';
 import { useMeetingMutations } from './useMeetingMutations';
 
 export function usePexipMeetings(rangeStartMs: number, rangeEndMs: number) {
+  const { t } = useTranslation();
   const { online } = useOpsAlerts();
   const { selectedMcu } = useOpsInfra();
   const { directory, sharedAb } = useOpsDirectory();
@@ -154,13 +157,13 @@ export function usePexipMeetings(rangeStartMs: number, rangeEndMs: number) {
         });
       })
       .catch((err: unknown) => {
-        if (alive) showToast('error', `Không tải được lịch họp: ${getErrorMessage(err)}`);
+        if (alive) showToast('error', t('calendar.toasts.loadFailed', { err: getErrorMessage(err) }));
       });
     return () => {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [addressEntries, conferences, directory, online, selectedMcu, showToast]);
+  }, [addressEntries, conferences, directory, online, selectedMcu, showToast, t]);
 
   useEffect(() => {
     if (!online || !metaLoadedRef.current || schedulesQuery.data === undefined) return;
@@ -169,9 +172,13 @@ export function usePexipMeetings(rangeStartMs: number, rangeEndMs: number) {
   }, [online, schedulesQuery.data, schedulesQuery.dataUpdatedAt]);
 
   const syncedVmrs = useMemo(() => {
-    if (!online) return vmrs;
+    const dynamicName = t('calendar.schedulerApi.dynamicPoolName');
+    const dynamicDesc = t('calendar.schedulerApi.dynamicPoolDesc');
     return vmrs.map((v) => {
-      if (v.type === 'dynamic_pool') return v;
+      if (v.id === DYNAMIC_POOL_VMR_ID || v.type === 'dynamic_pool') {
+        return { ...v, name: dynamicName, description: dynamicDesc };
+      }
+      if (!online) return v;
       const live = conferences.find((c) => String(c.id) === v.id || String(c.number || c.id) === v.alias);
       if (!live) return v;
       const nextStatus: VmrResource['liveStatus'] = live.active ? 'live' : 'idle';
@@ -179,7 +186,7 @@ export function usePexipMeetings(rangeStartMs: number, rangeEndMs: number) {
       if (v.liveStatus === nextStatus && v.activeParticipants === nextCount) return v;
       return { ...v, liveStatus: nextStatus, activeParticipants: nextCount };
     });
-  }, [conferences, online, vmrs]);
+  }, [conferences, online, t, vmrs]);
 
   useEffect(() => {
     const clockTimer = window.setInterval(() => {

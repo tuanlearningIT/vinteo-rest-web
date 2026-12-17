@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FC } from 'react';
 import { Download, FileText, Film, Image, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { RmxModal } from '@/components/RmxModal';
 import { opsApi } from '@/services';
@@ -37,6 +38,7 @@ function formatBytes(val: unknown): string {
 }
 
 export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say, refreshSignal = 0 }) => {
+  const { t } = useTranslation();
   const [items, setItems] = useState<RecordingItem[]>([]);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -73,12 +75,12 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say,
         setItems(extractList(res));
       } catch (err) {
         if (seq !== reqSeqRef.current) return;
-        setError(getErrorMessage(err, 'Không tải được danh sách bản ghi'));
+        setError(getErrorMessage(err, t('admin.recordings.loadError')));
       } finally {
         if (seq === reqSeqRef.current) setLoading(false);
       }
     },
-    [mcuId, debouncedSearch]
+    [mcuId, debouncedSearch, t]
   );
 
   useEffect(() => {
@@ -101,10 +103,10 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say,
         next.delete(id);
         return next;
       });
-      say?.(`Đã xóa bản ghi #${id}`);
+      say?.(t('admin.recordings.deletedOne', { id }));
       await load();
     } catch (err) {
-      setError(getErrorMessage(err, 'Không xóa được bản ghi'));
+      setError(getErrorMessage(err, t('admin.recordings.deleteError')));
     }
   };
 
@@ -116,10 +118,10 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say,
     try {
       await opsApi.bulkDeleteRecordings(mcuId, ids);
       setSelectedIds(new Set());
-      say?.(`Đã xóa hàng loạt ${ids.length} bản ghi`);
+      say?.(t('admin.recordings.deletedBulk', { count: ids.length }));
       await load();
     } catch (err) {
-      setError(getErrorMessage(err, 'Không xóa hàng loạt được'));
+      setError(getErrorMessage(err, t('admin.recordings.bulkDeleteError')));
     }
   };
 
@@ -138,7 +140,7 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say,
     if (!convRecId) return;
     try {
       await opsApi.createRecordingConversion(mcuId, convRecId, { format: convFormat, resolution: convRes });
-      say?.(`Đã tạo tác vụ chuyển đổi ${convFormat.toUpperCase()} (${convRes})`);
+      say?.(t('admin.recordings.conversionStarted', { format: convFormat.toUpperCase(), res: convRes }));
       const list = await opsApi.listRecordingConversions(mcuId, convRecId);
       setConversions(Array.isArray(list) ? list : []);
     } catch (err) {
@@ -167,7 +169,7 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say,
           <Search size={13} color="var(--text-dim)" />
           <input
             className="ops-bare-input"
-            placeholder="Tìm theo tiêu đề, số phòng họp..."
+            placeholder={t('admin.recordings.searchPlaceholder')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => {
@@ -182,11 +184,11 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say,
               className="ops-btn ops-btn--sm ops-btn--danger"
               onClick={() => setConfirmBulkDelete(true)}
             >
-              <Trash2 size={12} /> Xóa hàng loạt ({selectedIds.size})
+              <Trash2 size={12} /> {t('admin.recordings.bulkDeleteBtn', { count: selectedIds.size })}
             </button>
           )}
           <button type="button" className="ops-btn ops-btn--sm" onClick={() => void load()} disabled={loading}>
-            <RefreshCw size={12} className={loading ? 'ops-spin' : ''} /> Làm mới
+            <RefreshCw size={12} className={loading ? 'ops-spin' : ''} /> {t('common.refresh')}
           </button>
         </div>
       </div>
@@ -202,24 +204,24 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say,
                   <input
                     type="checkbox"
                     checked={allChecked}
-                    aria-label="Chọn tất cả bản ghi"
+                    aria-label={t('admin.recordings.selectAllAria')}
                     onChange={() => setSelectedIds(allChecked ? new Set() : new Set(allIds))}
                   />
                 </th>
               )}
-              <th>ID</th>
-              <th>Hội nghị</th>
-              <th>Thời gian</th>
-              <th>Thời lượng</th>
-              <th>Kích thước</th>
-              <th style={{ textAlign: 'right' }}>Thao tác</th>
+              <th>{t('admin.recordings.colId')}</th>
+              <th>{t('admin.recordings.colConference')}</th>
+              <th>{t('admin.recordings.colDate')}</th>
+              <th>{t('admin.recordings.colDuration')}</th>
+              <th>{t('admin.recordings.colSize')}</th>
+              <th style={{ textAlign: 'right' }}>{t('admin.recordings.colActions')}</th>
             </tr>
           </thead>
           <tbody>
             {items.length === 0 ? (
               <tr>
                 <td colSpan={canDelete ? 7 : 6} style={{ padding: '20px 12px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                  {loading ? 'Đang tải...' : 'Chưa có bản ghi nào trên MCU Vinteo.'}
+                  {loading ? t('common.loading') : t('admin.recordings.empty')}
                 </td>
               </tr>
             ) : (
@@ -260,7 +262,7 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say,
                             <button
                               type="button"
                               className="ops-btn ops-btn--xs"
-                              title="Xem ảnh thu nhỏ (Thumbnail)"
+                              title={t('admin.recordings.thumbTitle')}
                               onClick={() => setThumbRecId(id)}
                             >
                               <Image size={11} />
@@ -268,27 +270,27 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say,
                             <button
                               type="button"
                               className="ops-btn ops-btn--xs"
-                              title="Chuyển đổi định dạng (Conversions)"
+                              title={t('admin.recordings.convertTitle')}
                               onClick={() => void openConversions(id)}
                             >
-                              <Film size={11} /> Convert
+                              <Film size={11} /> {t('admin.recordings.convertBtn')}
                             </button>
                             <button
                               type="button"
                               className="ops-btn ops-btn--xs"
-                              title="Biên bản / Giao thức cuộc họp (Protocols)"
+                              title={t('admin.recordings.protocolTitle')}
                               onClick={() => void openProtocols(id)}
                             >
-                              <FileText size={11} /> Protocol
+                              <FileText size={11} /> {t('admin.recordings.protocolBtn')}
                             </button>
                             <a
                               className="ops-btn ops-btn--xs ops-btn--sky-soft"
                               style={{ textDecoration: 'none' }}
                               href={`/api/mcus/${encodeURIComponent(mcuId)}/recordings/${encodeURIComponent(id)}/download`}
                               download
-                              title="Tải tệp ghi hình về máy"
+                              title={t('admin.recordings.downloadTitle')}
                             >
-                              <Download size={11} /> Tải
+                              <Download size={11} /> {t('admin.recordings.downloadBtn')}
                             </a>
                           </>
                         )}
@@ -314,8 +316,8 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say,
       {/* Thumbnail Preview Modal */}
       {thumbRecId && (
         <RmxModal
-          title={`Ảnh thu nhỏ bản ghi #${thumbRecId}`}
-          ariaLabel="Ảnh thu nhỏ bản ghi"
+          title={t('admin.recordings.thumbModalTitle', { id: thumbRecId })}
+          ariaLabel={t('admin.recordings.thumbModalAria')}
           width={520}
           closeOnBackdrop
           onClose={() => setThumbRecId(null)}
@@ -323,7 +325,7 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say,
         >
           <img
             src={opsApi.recordingThumbnailUrl(mcuId, thumbRecId)}
-            alt={`Thumbnail ${thumbRecId}`}
+            alt={t('admin.recordings.thumbAlt', { id: thumbRecId })}
             style={{ maxWidth: '100%', maxHeight: 320, border: '1px solid var(--border-default)' }}
           />
         </RmxModal>
@@ -332,8 +334,8 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say,
       {/* Conversions Modal */}
       {convRecId && (
         <RmxModal
-          title={`Chuyển đổi định dạng (Conversions) · #${convRecId}`}
-          ariaLabel="Chuyển đổi bản ghi"
+          title={t('admin.recordings.convModalTitle', { id: convRecId })}
+          ariaLabel={t('admin.recordings.convModalAria')}
           width={560}
           closeOnBackdrop
           onClose={() => setConvRecId(null)}
@@ -341,9 +343,9 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say,
         >
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <select className="ops-select ops-select--sm" value={convFormat} onChange={(e) => setConvFormat(e.target.value)}>
-              <option value="mp4">MP4 (H.264)</option>
-              <option value="webm">WebM</option>
-              <option value="mp3">MP3 (Chỉ âm thanh)</option>
+              <option value="mp4">{t('admin.recordings.mp4Option')}</option>
+              <option value="webm">{t('admin.recordings.webmOption')}</option>
+              <option value="mp3">{t('admin.recordings.audioOnlyMp3')}</option>
             </select>
             <select className="ops-select ops-select--sm" value={convRes} onChange={(e) => setConvRes(e.target.value)}>
               <option value="1920x1080">1080p</option>
@@ -351,25 +353,25 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say,
               <option value="854x480">480p</option>
             </select>
             <button type="button" className="ops-btn ops-btn--sm ops-btn--primary" onClick={() => void startConversion()}>
-              <Plus size={12} /> Tạo tác vụ chuyển đổi
+              <Plus size={12} /> {t('admin.recordings.startConvBtn')}
             </button>
           </div>
           <div className="rmx-table-wrap">
             <table className="rmx-table rmx-grid">
               <thead>
                 <tr>
-                  <th>ID</th>
-                  <th>Định dạng</th>
-                  <th>Độ phân giải</th>
-                  <th>Trạng thái</th>
-                  <th>Tiến độ</th>
+                  <th>{t('admin.recordings.colId')}</th>
+                  <th>{t('admin.recordings.colFormat')}</th>
+                  <th>{t('admin.recordings.colResolution')}</th>
+                  <th>{t('admin.recordings.colStatus')}</th>
+                  <th>{t('admin.recordings.colProgress')}</th>
                 </tr>
               </thead>
               <tbody>
                 {conversions.length === 0 ? (
                   <tr>
                     <td colSpan={5} style={{ padding: 14, textAlign: 'center', color: 'var(--text-muted)' }}>
-                      Chưa có tác vụ chuyển đổi nào.
+                      {t('admin.recordings.emptyConv')}
                     </td>
                   </tr>
                 ) : (
@@ -392,8 +394,8 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say,
       {/* Protocols Modal */}
       {protoRecId && (
         <RmxModal
-          title={`Biên bản & Giao thức (Protocols) · #${protoRecId}`}
-          ariaLabel="Giao thức bản ghi"
+          title={t('admin.recordings.protoModalTitle', { id: protoRecId })}
+          ariaLabel={t('admin.recordings.protoModalAria')}
           width={540}
           closeOnBackdrop
           onClose={() => setProtoRecId(null)}
@@ -403,17 +405,17 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say,
             <table className="rmx-table rmx-grid">
               <thead>
                 <tr>
-                  <th>Tên tệp</th>
-                  <th>Loại</th>
-                  <th>Kích thước</th>
-                  <th style={{ textAlign: 'right' }}>Tải về</th>
+                  <th>{t('admin.recordings.colFileName')}</th>
+                  <th>{t('admin.recordings.colFileType')}</th>
+                  <th>{t('admin.recordings.colFileSize')}</th>
+                  <th style={{ textAlign: 'right' }}>{t('admin.recordings.colDownload')}</th>
                 </tr>
               </thead>
               <tbody>
                 {protocols.length === 0 ? (
                   <tr>
                     <td colSpan={4} style={{ padding: 14, textAlign: 'center', color: 'var(--text-muted)' }}>
-                      Không có tệp giao thức / biên bản nào.
+                      {t('admin.recordings.emptyProto')}
                     </td>
                   </tr>
                 ) : (
@@ -429,7 +431,7 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say,
                           href={opsApi.recordingProtocolDownloadUrl(mcuId, protoRecId, p.id)}
                           download
                         >
-                          <Download size={11} /> Tải
+                          <Download size={11} /> {t('admin.recordings.downloadBtn')}
                         </a>
                       </td>
                     </tr>
@@ -443,9 +445,9 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say,
 
       {deleteTarget && (
         <ConfirmDialog
-          title="Xóa bản ghi hội nghị"
-          message={`Xóa bản ghi #${deleteTarget} khỏi máy chủ MCU Vinteo?`}
-          confirmLabel="Xóa bản ghi"
+          title={t('admin.recordings.deleteTitle')}
+          message={t('admin.recordings.deleteMsg', { id: deleteTarget })}
+          confirmLabel={t('admin.recordings.deleteConfirmBtn')}
           danger
           onCancel={() => setDeleteTarget(null)}
           onConfirm={() => void handleDelete(deleteTarget)}
@@ -454,9 +456,9 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say,
 
       {confirmBulkDelete && (
         <ConfirmDialog
-          title="Xóa hàng loạt bản ghi"
-          message={`Xóa vĩnh viễn ${selectedIds.size} bản ghi đã chọn trên MCU Vinteo?`}
-          confirmLabel={`Xóa ${selectedIds.size} bản ghi`}
+          title={t('admin.recordings.bulkDeleteTitle')}
+          message={t('admin.recordings.bulkDeleteMsg', { count: selectedIds.size })}
+          confirmLabel={t('admin.recordings.bulkDeleteConfirmBtn', { count: selectedIds.size })}
           danger
           onCancel={() => setConfirmBulkDelete(false)}
           onConfirm={() => void handleBulkDelete()}

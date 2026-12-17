@@ -38,6 +38,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import i18n from '@/i18n';
 import type { AddressEntry, AddressGroup, ConferenceSummary, ParticipantInfo, ScheduleItem, TemplateItem } from '@/types/vinteo';
 import type { ContextMenuItem } from './contextMenuTypes';
 
@@ -86,42 +87,42 @@ export function buildConferenceMenuItems(conf: ConferenceSummary, cb: Conference
   return [
     {
       id: 'conf-copy',
-      label: 'Sao chép Alias / ID phòng',
+      label: i18n.t('contextMenu.conf.copyAlias'),
       icon: ic(Copy, C_MUTED),
       disabled: !conf.number && !conf.id,
       onSelect: cb.onCopyAlias,
     },
     {
       id: 'conf-power',
-      label: isActive ? 'Kết thúc cuộc họp (Terminate)' : 'Bật cuộc họp (Start)',
+      label: isActive ? i18n.t('contextMenu.conf.terminate') : i18n.t('contextMenu.conf.start'),
       icon: ic(isActive ? PowerOff : Play, isActive ? C_DANGER : C_SUCCESS),
       dividerBefore: true,
       onSelect: () => cb.onStartStop(!isActive),
     },
     {
       id: 'conf-lock',
-      label: conf.locked ? 'Mở khóa phòng (Unlock)' : 'Khóa phòng (Lock)',
+      label: conf.locked ? i18n.t('contextMenu.conf.unlock') : i18n.t('contextMenu.conf.lock'),
       icon: ic(conf.locked ? Unlock : Lock, conf.locked ? C_SUCCESS : C_WARN),
       disabled: !isActive,
       onSelect: () => cb.onLockToggle(!conf.locked),
     },
     {
       id: 'conf-banner',
-      label: 'Đóng / Mở Image Overlay & Banner',
+      label: i18n.t('contextMenu.conf.bannerOverlay'),
       icon: ic(MessageSquare, C_ACCENT),
       disabled: !isActive,
       onSelect: cb.onOpenBannerOverlay,
     },
     {
       id: 'conf-settings',
-      label: 'Thuộc tính phòng (Conference Settings)',
+      label: i18n.t('contextMenu.conf.settings'),
       icon: ic(SlidersHorizontal, C_ACCENT),
       dividerBefore: true,
       onSelect: cb.onOpenSettings,
     },
     {
       id: 'conf-delete',
-      label: 'Xóa phòng họp',
+      label: i18n.t('contextMenu.conf.delete'),
       icon: ic(Trash2, C_DANGER),
       danger: true,
       disabled: isActive,
@@ -177,13 +178,14 @@ export function buildParticipantMenuItems(
   const hiddenCount = onlineList.filter((p) => p.hidden).length;
   const visibleCount = onlineList.length - hiddenCount;
 
+  const suffix = (n: number) => (count > 1 ? ` (${n})` : '');
   const items: ContextMenuItem[] = [];
 
-  // 1. Kết nối (gộp Gọi lại / Ngắt kết nối theo trạng thái hiện tại)
+  // 1. Connection
   if (none) {
     items.push({
       id: 'part-call',
-      label: 'Gọi lại (Dial-out)',
+      label: i18n.t('contextMenu.part.dialOut', { suffix: '' }),
       icon: ic(PhoneCall, C_SUCCESS),
       disabled: true,
       onSelect: cb.onCall,
@@ -192,7 +194,7 @@ export function buildParticipantMenuItems(
     if (hasOffline) {
       items.push({
         id: 'part-call',
-        label: `Gọi lại (Dial-out)${count > 1 ? ` (${offlineList.length})` : ''}`,
+        label: i18n.t('contextMenu.part.dialOut', { suffix: suffix(offlineList.length) }),
         icon: ic(PhoneCall, C_SUCCESS),
         onSelect: cb.onCall,
       });
@@ -200,7 +202,7 @@ export function buildParticipantMenuItems(
     if (hasOnline) {
       items.push({
         id: 'part-disconnect',
-        label: `Ngắt kết nối (Disconnect)${count > 1 ? ` (${onlineList.length})` : ''}`,
+        label: i18n.t('contextMenu.part.disconnect', { suffix: suffix(onlineList.length) }),
         icon: ic(PhoneOff, C_WARN),
         onSelect: cb.onDisconnect,
       });
@@ -208,34 +210,34 @@ export function buildParticipantMenuItems(
   }
   items.push({
     id: 'part-remove',
-    label: `Xóa khỏi phòng${count > 1 ? ` (${count})` : ''}`,
+    label: i18n.t('contextMenu.part.remove', { suffix: suffix(count) }),
     icon: ic(Trash2, C_DANGER),
     danger: true,
     disabled: none,
     onSelect: cb.onRemove,
   });
 
-  // 2. Media (gộp Tắt/Mở Mic, Chặn/Bỏ chặn Mic, Tắt/Mở Camera)
+  // 2. Media
   const mediaStartIdx = items.length;
   if (!hasOnline) {
     items.push(
       {
         id: 'part-mute',
-        label: 'Tắt Mic (Mute Audio)',
+        label: i18n.t('contextMenu.part.mute', { suffix: '' }),
         icon: ic(MicOff, C_DANGER),
         disabled: true,
         onSelect: () => cb.onMic(false),
       },
       {
         id: 'part-block-mic',
-        label: 'Chặn Mic (Block Mic)',
+        label: i18n.t('contextMenu.part.blockMic', { suffix: '' }),
         icon: ic(VolumeX, C_WARN),
         disabled: true,
         onSelect: () => cb.onBlockMic(true),
       },
       {
         id: 'part-cam-off',
-        label: 'Tắt Camera (Suspend Video)',
+        label: i18n.t('contextMenu.part.camOff', { suffix: '' }),
         icon: ic(VideoOff, C_DANGER),
         disabled: true,
         onSelect: () => cb.onCamera(false),
@@ -245,7 +247,7 @@ export function buildParticipantMenuItems(
     if (micOnCount > 0) {
       items.push({
         id: 'part-mute',
-        label: `Tắt Mic (Mute Audio)${count > 1 ? ` (${micOnCount})` : ''}`,
+        label: i18n.t('contextMenu.part.mute', { suffix: suffix(micOnCount) }),
         icon: ic(MicOff, C_DANGER),
         onSelect: () => cb.onMic(false),
       });
@@ -253,7 +255,7 @@ export function buildParticipantMenuItems(
     if (micOffCount > 0) {
       items.push({
         id: 'part-unmute',
-        label: `Mở Mic (Unmute Audio)${count > 1 ? ` (${micOffCount})` : ''}`,
+        label: i18n.t('contextMenu.part.unmute', { suffix: suffix(micOffCount) }),
         icon: ic(Mic, C_SUCCESS),
         onSelect: () => cb.onMic(true),
       });
@@ -262,7 +264,7 @@ export function buildParticipantMenuItems(
     if (micUnblockedCount > 0) {
       items.push({
         id: 'part-block-mic',
-        label: `Chặn Mic (Block Mic)${count > 1 ? ` (${micUnblockedCount})` : ''}`,
+        label: i18n.t('contextMenu.part.blockMic', { suffix: suffix(micUnblockedCount) }),
         icon: ic(VolumeX, C_WARN),
         onSelect: () => cb.onBlockMic(true),
       });
@@ -270,7 +272,7 @@ export function buildParticipantMenuItems(
     if (micBlockedCount > 0) {
       items.push({
         id: 'part-unblock-mic',
-        label: `Bỏ chặn Mic (Unblock Mic)${count > 1 ? ` (${micBlockedCount})` : ''}`,
+        label: i18n.t('contextMenu.part.unblockMic', { suffix: suffix(micBlockedCount) }),
         icon: ic(Volume2, C_SUCCESS),
         onSelect: () => cb.onBlockMic(false),
       });
@@ -279,7 +281,7 @@ export function buildParticipantMenuItems(
     if (camOnCount > 0) {
       items.push({
         id: 'part-cam-off',
-        label: `Tắt Camera (Suspend Video)${count > 1 ? ` (${camOnCount})` : ''}`,
+        label: i18n.t('contextMenu.part.camOff', { suffix: suffix(camOnCount) }),
         icon: ic(VideoOff, C_DANGER),
         onSelect: () => cb.onCamera(false),
       });
@@ -287,7 +289,7 @@ export function buildParticipantMenuItems(
     if (camOffCount > 0) {
       items.push({
         id: 'part-cam-on',
-        label: `Mở Camera (Resume Video)${count > 1 ? ` (${camOffCount})` : ''}`,
+        label: i18n.t('contextMenu.part.camOn', { suffix: suffix(camOffCount) }),
         icon: ic(Video, C_SUCCESS),
         onSelect: () => cb.onCamera(true),
       });
@@ -295,19 +297,19 @@ export function buildParticipantMenuItems(
   }
   if (items[mediaStartIdx]) items[mediaStartIdx].dividerBefore = true;
 
-  // 3. Vai trò & Trình chiếu (gộp Gán/Hủy Giảng viên, Cấp/Thu hồi Trình chiếu, Chủ tọa/Thành viên)
+  // 3. Roles & Presentation
   const roleStartIdx = items.length;
   if (single?.online && single.isLecturer) {
     items.push({
       id: 'part-lecturer-off',
-      label: 'Hủy Giảng viên (Cancel Lecturer)',
+      label: i18n.t('contextMenu.part.cancelLecturer'),
       icon: ic(UserMinus, C_MUTED),
       onSelect: () => cb.onSetLecturer(false),
     });
   } else {
     items.push({
       id: 'part-lecturer-on',
-      label: 'Gán Giảng viên (Set Lecturer)',
+      label: i18n.t('contextMenu.part.setLecturer'),
       icon: ic(GraduationCap, C_WARN),
       disabled: !single || !single.online,
       onSelect: () => cb.onSetLecturer(true),
@@ -317,14 +319,14 @@ export function buildParticipantMenuItems(
   if ((single?.online && single.presenting) || (!single && hasOnline && hasPresenting)) {
     items.push({
       id: 'part-pres-off',
-      label: 'Thu hồi quyền Trình chiếu',
+      label: i18n.t('contextMenu.part.revokePresentation'),
       icon: ic(ScreenShareOff, C_MUTED),
       onSelect: () => cb.onPresentation(false),
     });
   } else {
     items.push({
       id: 'part-pres-on',
-      label: 'Cấp quyền Trình chiếu (Presentation)',
+      label: i18n.t('contextMenu.part.grantPresentation'),
       icon: ic(Presentation, C_ACCENT),
       disabled: !single || !single.online,
       onSelect: () => cb.onPresentation(true),
@@ -334,7 +336,7 @@ export function buildParticipantMenuItems(
   if (!hasOnline) {
     items.push({
       id: 'part-role-chair',
-      label: 'Chuyển vai trò: Chủ tọa (Chairperson)',
+      label: i18n.t('contextMenu.part.roleChair', { suffix: '' }),
       icon: ic(ShieldCheck, C_ACCENT),
       disabled: true,
       onSelect: () => cb.onSetRole('chair'),
@@ -343,7 +345,7 @@ export function buildParticipantMenuItems(
     if (participantRoleCount > 0) {
       items.push({
         id: 'part-role-chair',
-        label: `Chuyển vai trò: Chủ tọa (Chairperson)${count > 1 ? ` (${participantRoleCount})` : ''}`,
+        label: i18n.t('contextMenu.part.roleChair', { suffix: suffix(participantRoleCount) }),
         icon: ic(ShieldCheck, C_ACCENT),
         onSelect: () => cb.onSetRole('chair'),
       });
@@ -351,7 +353,7 @@ export function buildParticipantMenuItems(
     if (chairCount > 0) {
       items.push({
         id: 'part-role-part',
-        label: `Chuyển vai trò: Thành viên (Participant)${count > 1 ? ` (${chairCount})` : ''}`,
+        label: i18n.t('contextMenu.part.roleParticipant', { suffix: suffix(chairCount) }),
         icon: ic(User, C_MUTED),
         onSelect: () => cb.onSetRole('participant'),
       });
@@ -359,19 +361,19 @@ export function buildParticipantMenuItems(
   }
   if (items[roleStartIdx]) items[roleStartIdx].dividerBefore = true;
 
-  // 4. Bố cục & Chi tiết (gộp Ghim/Bỏ ghim, Ẩn/Hiện khỏi bố cục)
+  // 4. Stage & Properties
   const stageStartIdx = items.length;
   if (hasPinned) {
     items.push({
       id: 'part-unpin',
-      label: 'Bỏ ghim khỏi Sân khấu (Unpin)',
+      label: i18n.t('contextMenu.part.unpinStage'),
       icon: ic(PinOff, C_MUTED),
       onSelect: cb.onUnpinFromStage,
     });
   } else {
     items.push({
       id: 'part-pin',
-      label: 'Ghim vào ô Sân khấu (Pin to Position)',
+      label: i18n.t('contextMenu.part.pinStage'),
       icon: ic(Pin, C_ACCENT),
       disabled: !single || !single.online || cb.canStagePin === false,
       onSelect: cb.onPinToStage,
@@ -379,7 +381,7 @@ export function buildParticipantMenuItems(
   }
   items.push({
     id: 'part-props',
-    label: 'Xem thông số kênh truyền (Properties)',
+    label: i18n.t('contextMenu.part.properties'),
     icon: ic(Info, C_ACCENT),
     disabled: !single,
     onSelect: cb.onViewProperties,
@@ -391,7 +393,7 @@ export function buildParticipantMenuItems(
     if (!hasOnline) {
       items.push({
         id: 'part-hide',
-        label: 'Ẩn khỏi bố cục (Hide)',
+        label: i18n.t('contextMenu.part.hideLayout', { suffix: '' }),
         icon: ic(EyeOff, C_WARN),
         disabled: true,
         onSelect: () => cb.onToggleHidden?.(true),
@@ -400,7 +402,7 @@ export function buildParticipantMenuItems(
       if (visibleCount > 0) {
         items.push({
           id: 'part-hide',
-          label: `Ẩn khỏi bố cục (Hide)${count > 1 ? ` (${visibleCount})` : ''}`,
+          label: i18n.t('contextMenu.part.hideLayout', { suffix: suffix(visibleCount) }),
           icon: ic(EyeOff, C_WARN),
           onSelect: () => cb.onToggleHidden?.(true),
         });
@@ -408,7 +410,7 @@ export function buildParticipantMenuItems(
       if (hiddenCount > 0) {
         items.push({
           id: 'part-show',
-          label: `Hiện lại trên bố cục (Show)${count > 1 ? ` (${hiddenCount})` : ''}`,
+          label: i18n.t('contextMenu.part.showLayout', { suffix: suffix(hiddenCount) }),
           icon: ic(Eye, C_SUCCESS),
           onSelect: () => cb.onToggleHidden?.(false),
         });
@@ -418,7 +420,7 @@ export function buildParticipantMenuItems(
   if (cb.onShowTiter) {
     items.push({
       id: 'part-titer',
-      label: 'Hiện nhãn tên điểm cầu (Titer)',
+      label: i18n.t('contextMenu.part.showTiter'),
       icon: ic(Type, C_ACCENT),
       disabled: !single || !single.online,
       onSelect: cb.onShowTiter,
@@ -427,7 +429,7 @@ export function buildParticipantMenuItems(
   if (cb.onOpenAdvanced) {
     items.push({
       id: 'part-advanced',
-      label: 'Điều khiển nâng cao Vinteo (Layout / Kênh âm thanh)...',
+      label: i18n.t('contextMenu.part.advanced'),
       icon: ic(SlidersHorizontal, C_ACCENT),
       disabled: !single,
       onSelect: cb.onOpenAdvanced,
@@ -469,7 +471,7 @@ export function buildStageSlotMenuItems(
     const emptyItems: ContextMenuItem[] = [
       {
         id: `slot-pick-${num}`,
-        label: `Đặt / Ghim điểm cầu vào ô #${num}...`,
+        label: i18n.t('contextMenu.slot.pickEmpty', { num }),
         icon: ic(UserPlus, C_ACCENT),
         disabled: !cb.confActive,
         onSelect: cb.onPickParticipant,
@@ -478,7 +480,7 @@ export function buildStageSlotMenuItems(
     if (cb.onInviteRoom) {
       emptyItems.push({
         id: `slot-invite-${num}`,
-        label: 'Mời điểm cầu mới vào phòng...',
+        label: i18n.t('contextMenu.slot.inviteRoom'),
         icon: ic(PhoneOutgoing, C_SUCCESS),
         disabled: !cb.confActive,
         onSelect: cb.onInviteRoom,
@@ -487,7 +489,7 @@ export function buildStageSlotMenuItems(
     if (cb.onClearAllPins) {
       emptyItems.push({
         id: `slot-clear-all-${num}`,
-        label: 'Bỏ ghim tất cả các ô (Tự động)',
+        label: i18n.t('contextMenu.slot.clearAllPins'),
         icon: ic(PinOff, C_MUTED),
         dividerBefore: true,
         disabled: !cb.confActive || !cb.hasAnyPinned,
@@ -502,14 +504,14 @@ export function buildStageSlotMenuItems(
   if (slot.pinned) {
     items.push({
       id: `slot-unpin-${num}`,
-      label: `Bỏ ghim ô #${num} (Unpin)`,
+      label: i18n.t('contextMenu.slot.unpinSlot', { num }),
       icon: ic(PinOff, C_WARN),
       onSelect: cb.onUnpinHere,
     });
   } else {
     items.push({
       id: `slot-pin-${num}`,
-      label: `Ghim cố định vào ô #${num} (Pin)`,
+      label: i18n.t('contextMenu.slot.pinSlot', { num }),
       icon: ic(Pin, C_ACCENT),
       disabled: !cb.confActive,
       onSelect: cb.onPinHere,
@@ -517,7 +519,7 @@ export function buildStageSlotMenuItems(
   }
   items.push({
     id: `slot-replace-${num}`,
-    label: `Đổi điểm cầu ở ô #${num}...`,
+    label: i18n.t('contextMenu.slot.replaceSlot', { num }),
     icon: ic(ArrowLeftRight, C_ACCENT),
     disabled: !cb.confActive,
     onSelect: cb.onPickParticipant,
@@ -530,7 +532,7 @@ export function buildStageSlotMenuItems(
     if (cb.onMic) {
       items.push({
         id: `slot-mic-${num}`,
-        label: micOn ? 'Tắt Mic (Mute Audio)' : 'Mở Mic (Unmute Audio)',
+        label: micOn ? i18n.t('contextMenu.slot.mute') : i18n.t('contextMenu.slot.unmute'),
         icon: ic(micOn ? MicOff : Mic, micOn ? C_DANGER : C_SUCCESS),
         onSelect: () => cb.onMic?.(!micOn),
       });
@@ -538,7 +540,7 @@ export function buildStageSlotMenuItems(
     if (cb.onCamera) {
       items.push({
         id: `slot-cam-${num}`,
-        label: camOn ? 'Tắt Camera (Suspend Video)' : 'Mở Camera (Resume Video)',
+        label: camOn ? i18n.t('contextMenu.slot.camOff') : i18n.t('contextMenu.slot.camOn'),
         icon: ic(camOn ? VideoOff : Video, camOn ? C_DANGER : C_SUCCESS),
         onSelect: () => cb.onCamera?.(!camOn),
       });
@@ -546,7 +548,7 @@ export function buildStageSlotMenuItems(
     if (cb.onSetLecturer) {
       items.push({
         id: `slot-lecturer-${num}`,
-        label: participant.isLecturer ? 'Hủy Giảng viên (Cancel Lecturer)' : 'Gán Giảng viên (Set Lecturer)',
+        label: participant.isLecturer ? i18n.t('contextMenu.slot.cancelLecturer') : i18n.t('contextMenu.slot.setLecturer'),
         icon: ic(participant.isLecturer ? UserMinus : GraduationCap, participant.isLecturer ? C_MUTED : C_WARN),
         onSelect: () => cb.onSetLecturer?.(!participant.isLecturer),
       });
@@ -554,7 +556,7 @@ export function buildStageSlotMenuItems(
     if (cb.onShowTiter) {
       items.push({
         id: `slot-titer-${num}`,
-        label: 'Hiện nhãn tên điểm cầu (Titer)',
+        label: i18n.t('contextMenu.slot.showTiter'),
         icon: ic(Type, C_ACCENT),
         onSelect: cb.onShowTiter,
       });
@@ -562,7 +564,7 @@ export function buildStageSlotMenuItems(
     if (cb.onToggleHidden) {
       items.push({
         id: `slot-hide-${num}`,
-        label: participant.hidden ? 'Hiện lại trên bố cục (Show)' : 'Ẩn khỏi bố cục (Hide)',
+        label: participant.hidden ? i18n.t('contextMenu.slot.showLayout') : i18n.t('contextMenu.slot.hideLayout'),
         icon: ic(participant.hidden ? Eye : EyeOff, participant.hidden ? C_SUCCESS : C_WARN),
         onSelect: () => cb.onToggleHidden?.(!participant.hidden),
       });
@@ -574,7 +576,7 @@ export function buildStageSlotMenuItems(
   if (participant && cb.onOpenAdvanced) {
     items.push({
       id: `slot-advanced-${num}`,
-      label: 'Điều khiển nâng cao (Layout / Thông số)...',
+      label: i18n.t('contextMenu.slot.advanced'),
       icon: ic(SlidersHorizontal, C_ACCENT),
       onSelect: cb.onOpenAdvanced,
     });
@@ -582,7 +584,7 @@ export function buildStageSlotMenuItems(
   if (participant?.online && cb.onDisconnect) {
     items.push({
       id: `slot-disconnect-${num}`,
-      label: 'Ngắt kết nối điểm cầu (Disconnect)',
+      label: i18n.t('contextMenu.slot.disconnect'),
       icon: ic(PhoneOff, C_DANGER),
       danger: true,
       onSelect: cb.onDisconnect,
@@ -590,7 +592,7 @@ export function buildStageSlotMenuItems(
   } else if (participant && !participant.online && cb.onRedial) {
     items.push({
       id: `slot-redial-${num}`,
-      label: 'Gọi lại điểm cầu (Dial-out)',
+      label: i18n.t('contextMenu.slot.redial'),
       icon: ic(PhoneCall, C_SUCCESS),
       disabled: !cb.confActive,
       onSelect: cb.onRedial,
@@ -615,7 +617,7 @@ export function buildAddressBookEntryMenuItems(
   const items: ContextMenuItem[] = [
     {
       id: 'ab-dial',
-      label: `Gọi ngay "${entry.name}" vào phòng đang chọn`,
+      label: i18n.t('contextMenu.abEntry.dialNow', { name: entry.name }),
       icon: ic(PhoneOutgoing, C_SUCCESS),
       disabled: !hasActiveRoom,
       onSelect: cb.onDial,
@@ -623,15 +625,15 @@ export function buildAddressBookEntryMenuItems(
   ];
   if (cb.onAddEntry || cb.onAddGroup) {
     items.push(
-      ...(cb.onAddEntry ? [{ id: 'ab-add-entry', label: 'Thêm Điểm cầu mới', icon: ic(UserPlus, C_ACCENT), dividerBefore: true, onSelect: cb.onAddEntry }] : []),
-      ...(cb.onAddGroup ? [{ id: 'ab-add-group', label: 'Thêm Nhóm mới', icon: ic(FolderPlus, C_ACCENT), onSelect: cb.onAddGroup }] : [])
+      ...(cb.onAddEntry ? [{ id: 'ab-add-entry', label: i18n.t('contextMenu.abEntry.addEntry'), icon: ic(UserPlus, C_ACCENT), dividerBefore: true, onSelect: cb.onAddEntry }] : []),
+      ...(cb.onAddGroup ? [{ id: 'ab-add-group', label: i18n.t('contextMenu.abEntry.addGroup'), icon: ic(FolderPlus, C_ACCENT), onSelect: cb.onAddGroup }] : [])
     );
   }
   if (cb.onEdit) {
-    items.push({ id: 'ab-edit', label: 'Sửa điểm cầu', icon: ic(Pencil, C_WARN), dividerBefore: true, onSelect: cb.onEdit });
+    items.push({ id: 'ab-edit', label: i18n.t('contextMenu.abEntry.edit'), icon: ic(Pencil, C_WARN), dividerBefore: true, onSelect: cb.onEdit });
   }
   if (cb.onDelete) {
-    items.push({ id: 'ab-delete', label: 'Xóa điểm cầu', icon: ic(Trash2, C_DANGER), danger: true, onSelect: cb.onDelete });
+    items.push({ id: 'ab-delete', label: i18n.t('contextMenu.abEntry.delete'), icon: ic(Trash2, C_DANGER), danger: true, onSelect: cb.onDelete });
   }
   return items;
 }
@@ -651,23 +653,23 @@ export function buildAddressBookGroupMenuItems(
   const items: ContextMenuItem[] = [
     {
       id: 'abg-dial-all',
-      label: `Gọi toàn bộ "${group.name}" (${memberCount}) vào phòng đang chọn`,
+      label: i18n.t('contextMenu.abGroup.dialAll', { name: group.name, count: memberCount }),
       icon: ic(PhoneOutgoing, C_SUCCESS),
       disabled: !hasActiveRoom || memberCount === 0,
       onSelect: cb.onDialGroup,
     },
   ];
   if (cb.onNewSubgroup) {
-    items.push({ id: 'abg-sub', label: 'Thêm nhóm con (New Subgroup)', icon: ic(FolderPlus, C_ACCENT), dividerBefore: true, onSelect: cb.onNewSubgroup });
+    items.push({ id: 'abg-sub', label: i18n.t('contextMenu.abGroup.newSubgroup'), icon: ic(FolderPlus, C_ACCENT), dividerBefore: true, onSelect: cb.onNewSubgroup });
   }
   if (cb.onRename) {
-    items.push({ id: 'abg-rename', label: 'Đổi tên nhóm', icon: ic(Pencil, C_WARN), onSelect: cb.onRename });
+    items.push({ id: 'abg-rename', label: i18n.t('contextMenu.abGroup.rename'), icon: ic(Pencil, C_WARN), onSelect: cb.onRename });
   }
   if (cb.onMove) {
-    items.push({ id: 'abg-move', label: 'Di chuyển nhóm (Đổi cấp cha)', icon: ic(FolderInput, C_ACCENT), onSelect: cb.onMove });
+    items.push({ id: 'abg-move', label: i18n.t('contextMenu.abGroup.move'), icon: ic(FolderInput, C_ACCENT), onSelect: cb.onMove });
   }
   if (cb.onDelete) {
-    items.push({ id: 'abg-delete', label: 'Xóa nhóm', icon: ic(Trash2, C_DANGER), danger: true, dividerBefore: true, onSelect: cb.onDelete });
+    items.push({ id: 'abg-delete', label: i18n.t('contextMenu.abGroup.delete'), icon: ic(Trash2, C_DANGER), danger: true, dividerBefore: true, onSelect: cb.onDelete });
   }
   return items;
 }
@@ -687,28 +689,28 @@ export function buildTemplateMenuItems(
   const items: ContextMenuItem[] = [
     {
       id: 'tpl-apply',
-      label: `Tạo / Chạy cuộc họp từ mẫu "${tpl.name}"`,
+      label: i18n.t('contextMenu.template.apply', { name: tpl.name }),
       icon: ic(Play, C_SUCCESS),
       disabled: !hasActiveRoom,
       onSelect: cb.onApply,
     },
   ];
   if (cb.onSchedule) {
-    items.push({ id: 'tpl-schedule', label: 'Đặt lịch họp từ mẫu này', icon: ic(CalendarPlus, C_ACCENT), onSelect: cb.onSchedule });
+    items.push({ id: 'tpl-schedule', label: i18n.t('contextMenu.template.schedule'), icon: ic(CalendarPlus, C_ACCENT), onSelect: cb.onSchedule });
   }
   if (cb.onExportJson || cb.onImportJson) {
     if (cb.onExportJson) {
-      items.push({ id: 'tpl-export', label: 'Xuất JSON (Export)', icon: ic(Download, C_MUTED), dividerBefore: true, onSelect: cb.onExportJson });
+      items.push({ id: 'tpl-export', label: i18n.t('contextMenu.template.exportJson'), icon: ic(Download, C_MUTED), dividerBefore: true, onSelect: cb.onExportJson });
     }
     if (cb.onImportJson) {
-      items.push({ id: 'tpl-import', label: 'Nhập JSON (Import)', icon: ic(Upload, C_MUTED), onSelect: cb.onImportJson });
+      items.push({ id: 'tpl-import', label: i18n.t('contextMenu.template.importJson'), icon: ic(Upload, C_MUTED), onSelect: cb.onImportJson });
     }
   }
   if (cb.onEdit) {
-    items.push({ id: 'tpl-edit', label: 'Sửa mẫu', icon: ic(Pencil, C_WARN), dividerBefore: true, onSelect: cb.onEdit });
+    items.push({ id: 'tpl-edit', label: i18n.t('contextMenu.template.edit'), icon: ic(Pencil, C_WARN), dividerBefore: true, onSelect: cb.onEdit });
   }
   if (cb.onDelete) {
-    items.push({ id: 'tpl-delete', label: 'Xóa mẫu', icon: ic(Trash2, C_DANGER), danger: true, onSelect: cb.onDelete });
+    items.push({ id: 'tpl-delete', label: i18n.t('contextMenu.template.delete'), icon: ic(Trash2, C_DANGER), danger: true, onSelect: cb.onDelete });
   }
   return items;
 }
@@ -726,29 +728,29 @@ export function buildScheduleMenuItems(
   const items: ContextMenuItem[] = [
     {
       id: 'sch-run',
-      label: 'Chạy ngay (Run Now)',
+      label: i18n.t('contextMenu.schedule.runNow'),
       icon: ic(Play, C_SUCCESS),
       disabled: sch.status === 'running',
       onSelect: cb.onRunNow,
     },
   ];
   if (cb.onExportJson) {
-    items.push({ id: 'sch-export', label: 'Xuất JSON (Export)', icon: ic(Download, C_MUTED), dividerBefore: true, onSelect: cb.onExportJson });
+    items.push({ id: 'sch-export', label: i18n.t('contextMenu.schedule.exportJson'), icon: ic(Download, C_MUTED), dividerBefore: true, onSelect: cb.onExportJson });
   }
   if (cb.onImportJson) {
-    items.push({ id: 'sch-import', label: 'Nhập JSON (Import)', icon: ic(Upload, C_MUTED), onSelect: cb.onImportJson });
+    items.push({ id: 'sch-import', label: i18n.t('contextMenu.schedule.importJson'), icon: ic(Upload, C_MUTED), onSelect: cb.onImportJson });
   }
   items.push(
     {
       id: 'sch-edit',
-      label: 'Sửa lịch họp',
+      label: i18n.t('contextMenu.schedule.edit'),
       icon: ic(Pencil, C_WARN),
       dividerBefore: true,
       onSelect: cb.onEdit,
     },
     {
       id: 'sch-delete',
-      label: 'Xóa lịch họp',
+      label: i18n.t('contextMenu.schedule.delete'),
       icon: ic(Trash2, C_DANGER),
       danger: true,
       onSelect: cb.onDelete,

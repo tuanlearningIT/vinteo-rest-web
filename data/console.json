@@ -2,6 +2,21 @@
   "groups": [],
   "audit": [
     {
+      "id": "72fb93e3-9169-40b0-8852-09b10d3d5104",
+      "at": "2026-12-17T04:40:14.203Z",
+      "ts": 1797482414201,
+      "user": "admin",
+      "action": "auth.login",
+      "detail": {
+        "username": "admin",
+        "role": "admin"
+      },
+      "mcu": null,
+      "conf": null,
+      "ok": true,
+      "error": null
+    },
+    {
       "id": "af3dd402-f80b-479a-9cd2-f0eebd270467",
       "at": "2026-12-17T03:01:17.609Z",
       "ts": 1797476477608,

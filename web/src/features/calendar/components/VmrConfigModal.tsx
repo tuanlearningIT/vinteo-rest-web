@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type FC } from 'react';
 import { Save, Server, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { SmartLayoutPicker } from '@/components/SmartLayoutPicker';
 import { useModalA11y } from '@/hooks/useModalA11y';
 import type {
@@ -16,6 +17,7 @@ interface VmrConfigModalProps {
 }
 
 export const VmrConfigModal: FC<VmrConfigModalProps> = ({ vmr, systemLocations, onSave, onClose }) => {
+    const { t } = useTranslation();
     const locationOptions = useMemo(() => {
         const set = new Set<string>(systemLocations.length > 0 ? systemLocations : ['Default']);
         if (vmr.systemLocation) set.add(vmr.systemLocation);
@@ -37,7 +39,7 @@ export const VmrConfigModal: FC<VmrConfigModalProps> = ({ vmr, systemLocations, 
             className="fixed inset-0 z-[var(--z-modal)] bg-[var(--surface-overlay)] flex items-center justify-center p-4"
             role="dialog"
             aria-modal="true"
-            aria-label={`Cấu hình VMR ${vmr.alias}`}
+            aria-label={t('calendar.vmrConfig.ariaLabel', { alias: vmr.alias })}
         >
             <div
                 ref={dialogRef}
@@ -49,13 +51,13 @@ export const VmrConfigModal: FC<VmrConfigModalProps> = ({ vmr, systemLocations, 
                     <div className="flex items-center gap-2">
                         <Server size={14} className="text-[var(--cal-accent-bg)]" aria-hidden="true" />
                         <strong className="text-sm text-[var(--cal-text)]">
-                            Cấu hình VMR · {vmr.alias}
+                            {t('calendar.vmrConfig.title', { alias: vmr.alias })}
                         </strong>
                     </div>
                     <button
                         type="button"
                         onClick={onClose}
-                        aria-label="Đóng cấu hình VMR"
+                        aria-label={t('calendar.vmrConfig.closeAria')}
                         className="w-7 h-7 p-0 inline-flex items-center justify-center border border-[var(--cal-border)] bg-transparent text-[var(--cal-text-muted)] cursor-pointer"
                     >
                         <X size={13} aria-hidden="true" />
@@ -64,7 +66,9 @@ export const VmrConfigModal: FC<VmrConfigModalProps> = ({ vmr, systemLocations, 
 
                 <div className="flex-1 min-h-0 overflow-y-auto p-4 flex flex-col gap-3 text-xs">
                     <label className="flex flex-col gap-1">
-                        <span className="font-semibold text-[var(--cal-text-secondary)]">Tên phòng VMR</span>
+                        <span className="font-semibold text-[var(--cal-text-secondary)]">
+                            {t('calendar.vmrConfig.nameLabel')}
+                        </span>
                         <input
                             value={name}
                             onChange={(e) => setName(e.target.value)}
@@ -72,7 +76,9 @@ export const VmrConfigModal: FC<VmrConfigModalProps> = ({ vmr, systemLocations, 
                         />
                     </label>
                     <label className="flex flex-col gap-1">
-                        <span className="font-semibold text-[var(--cal-text-secondary)]">Alias VMR</span>
+                        <span className="font-semibold text-[var(--cal-text-secondary)]">
+                            {t('calendar.vmrConfig.aliasLabel')}
+                        </span>
                         <input
                             value={alias}
                             onChange={(e) => setAlias(e.target.value)}
@@ -81,7 +87,9 @@ export const VmrConfigModal: FC<VmrConfigModalProps> = ({ vmr, systemLocations, 
                     </label>
                     <div className="grid grid-cols-2 gap-2.5">
                         <div className="flex flex-col gap-1">
-                            <span className="font-semibold text-[var(--cal-text-secondary)]">Default Layout</span>
+                            <span className="font-semibold text-[var(--cal-text-secondary)]">
+                                {t('calendar.vmrConfig.defaultLayoutLabel')}
+                            </span>
                             <SmartLayoutPicker
                                 currentCode={defaultLayout}
                                 onSelect={setDefaultLayout}
@@ -90,7 +98,9 @@ export const VmrConfigModal: FC<VmrConfigModalProps> = ({ vmr, systemLocations, 
                             />
                         </div>
                         <label className="flex flex-col gap-1">
-                            <span className="font-semibold text-[var(--cal-text-secondary)]">System Location</span>
+                            <span className="font-semibold text-[var(--cal-text-secondary)]">
+                                {t('calendar.vmrConfig.systemLocationLabel')}
+                            </span>
                             <select
                                 value={systemLocation}
                                 onChange={(e) => setSystemLocation(e.target.value as PexipSystemLocation)}
@@ -103,7 +113,9 @@ export const VmrConfigModal: FC<VmrConfigModalProps> = ({ vmr, systemLocations, 
                         </label>
                     </div>
                     <label className="flex flex-col gap-1">
-                        <span className="font-semibold text-[var(--cal-text-secondary)]">Max Bandwidth (kbps)</span>
+                        <span className="font-semibold text-[var(--cal-text-secondary)]">
+                            {t('calendar.vmrConfig.maxBandwidthLabel')}
+                        </span>
                         <select
                             value={maxBandwidthKbps}
                             onChange={(e) => setMaxBandwidthKbps(Number(e.target.value))}
@@ -122,7 +134,7 @@ export const VmrConfigModal: FC<VmrConfigModalProps> = ({ vmr, systemLocations, 
                         onClick={onClose}
                         className="h-8 px-3 border border-[var(--cal-border)] bg-transparent text-xs text-[var(--cal-text-secondary)] cursor-pointer"
                     >
-                        Hủy
+                        {t('calendar.vmrConfig.cancelBtn')}
                     </button>
                     <button
                         type="button"
@@ -138,7 +150,7 @@ export const VmrConfigModal: FC<VmrConfigModalProps> = ({ vmr, systemLocations, 
                         }}
                         className="h-8 px-3 inline-flex items-center gap-1.5 bg-[var(--cal-accent-bg)] text-[var(--cal-accent-fg)] border-0 text-xs font-bold cursor-pointer"
                     >
-                        <Save size={12} /> Lưu VMR
+                        <Save size={12} /> {t('calendar.vmrConfig.saveBtn')}
                     </button>
                 </div>
             </div>

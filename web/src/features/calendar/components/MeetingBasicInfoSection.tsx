@@ -1,4 +1,5 @@
 import type { FC } from 'react';
+import { useTranslation } from 'react-i18next';
 
 interface MeetingBasicInfoSectionProps {
     title: string;
@@ -40,105 +41,121 @@ export const MeetingBasicInfoSection: FC<MeetingBasicInfoSectionProps> = ({
     onParticipantsTextChange,
     timezone,
     onTimezoneChange,
-}) => (
-    <div className="flex flex-col gap-2.5">
-        <input
-            type="text"
-            value={title}
-            onChange={(e) => onTitleChange(e.target.value)}
-            placeholder="Thêm tiêu đề cuộc họp Vinteo..."
-            aria-label="Tiêu đề cuộc họp"
-            autoFocus
-            className="h-10 px-3 text-sm font-bold bg-[var(--cal-cell)] border border-[var(--cal-border)] focus:border-[var(--cal-accent-bg)] text-[var(--cal-text)] outline-none"
-        />
+}) => {
+    const { t } = useTranslation();
 
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
-            <label className="flex flex-col gap-1">
-                <span className="font-semibold text-[var(--cal-text-muted)]">
-                    {allDay ? 'Từ ngày' : 'Ngày họp'}
-                </span>
-                <input
-                    type="date"
-                    value={dateKey}
-                    onChange={(e) => onDateKeyChange(e.target.value)}
-                    className="h-8 px-2 bg-[var(--cal-cell)] border border-[var(--cal-border)] text-[var(--cal-text)]"
-                />
-            </label>
-            {allDay && (
+    return (
+        <div className="flex flex-col gap-2.5">
+            <input
+                type="text"
+                value={title}
+                onChange={(e) => onTitleChange(e.target.value)}
+                placeholder={t('calendar.modal.basic.titlePlaceholder')}
+                aria-label={t('calendar.modal.basic.titleAria')}
+                autoFocus
+                className="h-10 px-3 text-sm font-bold bg-[var(--cal-cell)] border border-[var(--cal-border)] focus:border-[var(--cal-accent-bg)] text-[var(--cal-text)] outline-none"
+            />
+
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
                 <label className="flex flex-col gap-1">
-                    <span className="font-semibold text-[var(--cal-text-muted)]">Đến ngày</span>
+                    <span className="font-semibold text-[var(--cal-text-muted)]">
+                        {allDay ? t('calendar.modal.basic.fromDate') : t('calendar.modal.basic.meetingDate')}
+                    </span>
                     <input
                         type="date"
-                        value={endDateKey < dateKey ? dateKey : endDateKey}
-                        min={dateKey}
-                        onChange={(e) => onEndDateKeyChange(e.target.value)}
+                        value={dateKey}
+                        onChange={(e) => onDateKeyChange(e.target.value)}
                         className="h-8 px-2 bg-[var(--cal-cell)] border border-[var(--cal-border)] text-[var(--cal-text)]"
                     />
                 </label>
-            )}
-            {!allDay && (
-                <>
+                {allDay && (
                     <label className="flex flex-col gap-1">
-                        <span className="font-semibold text-[var(--cal-text-muted)]">Bắt đầu</span>
+                        <span className="font-semibold text-[var(--cal-text-muted)]">
+                            {t('calendar.modal.basic.toDate')}
+                        </span>
                         <input
-                            type="time"
-                            value={startTime}
-                            onChange={(e) => onStartTimeChange(e.target.value)}
-                            className="h-8 px-2 bg-[var(--cal-cell)] border border-[var(--cal-border)] text-[var(--cal-text)] tabular-nums"
+                            type="date"
+                            value={endDateKey < dateKey ? dateKey : endDateKey}
+                            min={dateKey}
+                            onChange={(e) => onEndDateKeyChange(e.target.value)}
+                            className="h-8 px-2 bg-[var(--cal-cell)] border border-[var(--cal-border)] text-[var(--cal-text)]"
                         />
                     </label>
-                    <label className="flex flex-col gap-1">
-                        <span className="font-semibold text-[var(--cal-text-muted)]">Kết thúc</span>
-                        <input
-                            type="time"
-                            value={endTime}
-                            onChange={(e) => onEndTimeChange(e.target.value)}
-                            className="h-8 px-2 bg-[var(--cal-cell)] border border-[var(--cal-border)] text-[var(--cal-text)] tabular-nums"
-                        />
-                    </label>
-                </>
-            )}
-            <label className="flex items-center gap-2 h-8 text-[var(--cal-text-secondary)] cursor-pointer">
-                <input
-                    type="checkbox"
-                    checked={allDay}
-                    onChange={(e) => onAllDayChange(e.target.checked)}
-                />
-                <span>Cả ngày (All day)</span>
-            </label>
-        </div>
+                )}
+                {!allDay && (
+                    <>
+                        <label className="flex flex-col gap-1">
+                            <span className="font-semibold text-[var(--cal-text-muted)]">
+                                {t('calendar.modal.basic.startLabel')}
+                            </span>
+                            <input
+                                type="time"
+                                value={startTime}
+                                onChange={(e) => onStartTimeChange(e.target.value)}
+                                className="h-8 px-2 bg-[var(--cal-cell)] border border-[var(--cal-border)] text-[var(--cal-text)] tabular-nums"
+                            />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                            <span className="font-semibold text-[var(--cal-text-muted)]">
+                                {t('calendar.modal.basic.endLabel')}
+                            </span>
+                            <input
+                                type="time"
+                                value={endTime}
+                                onChange={(e) => onEndTimeChange(e.target.value)}
+                                className="h-8 px-2 bg-[var(--cal-cell)] border border-[var(--cal-border)] text-[var(--cal-text)] tabular-nums"
+                            />
+                        </label>
+                    </>
+                )}
+                <label className="flex items-center gap-2 h-8 text-[var(--cal-text-secondary)] cursor-pointer">
+                    <input
+                        type="checkbox"
+                        checked={allDay}
+                        onChange={(e) => onAllDayChange(e.target.checked)}
+                    />
+                    <span>{t('calendar.modal.basic.allDayLabel')}</span>
+                </label>
+            </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <label className="flex flex-col gap-1">
-                <span className="font-semibold text-[var(--cal-text-muted)]">Chủ trì (Host)</span>
-                <input
-                    value={host}
-                    onChange={(e) => onHostChange(e.target.value)}
-                    className="h-8 px-2 bg-[var(--cal-cell)] border border-[var(--cal-border)] text-[var(--cal-text)]"
-                />
-            </label>
-            <label className="flex flex-col gap-1">
-                <span className="font-semibold text-[var(--cal-text-muted)]">Thành phần tham dự</span>
-                <input
-                    value={participantsText}
-                    onChange={(e) => onParticipantsTextChange(e.target.value)}
-                    placeholder="Ngăn cách bằng dấu phẩy..."
-                    className="h-8 px-2 bg-[var(--cal-cell)] border border-[var(--cal-border)] text-[var(--cal-text)]"
-                />
-            </label>
-            <label className="flex flex-col gap-1">
-                <span className="font-semibold text-[var(--cal-text-muted)]">Múi giờ</span>
-                <select
-                    value={timezone}
-                    onChange={(e) => onTimezoneChange(e.target.value)}
-                    className="h-8 px-2 bg-[var(--cal-cell)] border border-[var(--cal-border)] text-[var(--cal-text)]"
-                >
-                    <option value="Asia/Ho_Chi_Minh">Asia/Ho_Chi_Minh (GMT+7)</option>
-                    <option value="Asia/Singapore">Asia/Singapore (GMT+8)</option>
-                    <option value="UTC">UTC (GMT+0)</option>
-                    <option value="Europe/Oslo">Europe/Oslo</option>
-                </select>
-            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <label className="flex flex-col gap-1">
+                    <span className="font-semibold text-[var(--cal-text-muted)]">
+                        {t('calendar.modal.basic.hostLabel')}
+                    </span>
+                    <input
+                        value={host}
+                        onChange={(e) => onHostChange(e.target.value)}
+                        className="h-8 px-2 bg-[var(--cal-cell)] border border-[var(--cal-border)] text-[var(--cal-text)]"
+                    />
+                </label>
+                <label className="flex flex-col gap-1">
+                    <span className="font-semibold text-[var(--cal-text-muted)]">
+                        {t('calendar.modal.basic.participantsLabel')}
+                    </span>
+                    <input
+                        value={participantsText}
+                        onChange={(e) => onParticipantsTextChange(e.target.value)}
+                        placeholder={t('calendar.modal.basic.participantsPlaceholder')}
+                        className="h-8 px-2 bg-[var(--cal-cell)] border border-[var(--cal-border)] text-[var(--cal-text)]"
+                    />
+                </label>
+                <label className="flex flex-col gap-1">
+                    <span className="font-semibold text-[var(--cal-text-muted)]">
+                        {t('calendar.modal.basic.timezoneLabel')}
+                    </span>
+                    <select
+                        value={timezone}
+                        onChange={(e) => onTimezoneChange(e.target.value)}
+                        className="h-8 px-2 bg-[var(--cal-cell)] border border-[var(--cal-border)] text-[var(--cal-text)]"
+                    >
+                        <option value="Asia/Ho_Chi_Minh">{t('calendar.modal.basic.tzHoChiMinh')}</option>
+                        <option value="Asia/Singapore">{t('calendar.modal.basic.tzSingapore')}</option>
+                        <option value="UTC">{t('calendar.modal.basic.tzUtc')}</option>
+                        <option value="Europe/Oslo">{t('calendar.modal.basic.tzOslo')}</option>
+                    </select>
+                </label>
+            </div>
         </div>
-    </div>
-);
+    );
+};

@@ -1,5 +1,6 @@
 import { memo, useCallback, useDeferredValue, useMemo, useState, type CSSProperties, type FC, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { ChevronDown, ChevronRight, Folder, FolderOpen, FolderPlus, Loader2, Phone, Plus, Search, UserPlus, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { getCurrentUiZoom } from '@/constants/layout';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { PromptDialog } from '@/components/PromptDialog';
@@ -64,6 +65,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
   onInviteGroup,
   onDialAddress,
 }) => {
+  const { t } = useTranslation();
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
   const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
@@ -150,7 +152,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
     if (abTree.ungrouped.length) {
       out.push({
         id: 'ab_other',
-        name: 'Danh bạ dùng chung',
+        name: t('directory.sharedRootName'),
         items: abTree.ungrouped.map((e) => ({
           key: `ab:${e.id}`,
           entryId: e.id,
@@ -175,10 +177,10 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
         protocol: d.protocol || 'H323',
         online: !!d.online,
       }));
-    out.push({ id: 'mcu_dir', name: 'Thiết bị Vinteo MCU', items: mcuItems });
+    out.push({ id: 'mcu_dir', name: t('directory.mcuDirName'), items: mcuItems });
 
     return out;
-  }, [abTree.ungrouped, directory, deferredQuery]);
+  }, [abTree.ungrouped, directory, deferredQuery, t]);
 
   const toFolderItem = (e: AddressEntry): FolderItem => ({
     key: `ab:${e.id}`,
@@ -272,8 +274,8 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
 
   const selectedTitle = useMemo(() => {
     if (groupMemberItems.has(effectiveNodeId)) return groupMemberItems.get(effectiveNodeId)!.node.name;
-    if (effectiveNodeId === 'ab_other') return 'Danh bạ dùng chung';
-    if (effectiveNodeId === 'mcu_dir') return 'Thiết bị Vinteo MCU';
+    if (effectiveNodeId === 'ab_other') return t('directory.sharedRootName');
+    if (effectiveNodeId === 'mcu_dir') return t('directory.mcuDirName');
     const findNode = (nodes: AddressTreeNode[]): AddressTreeNode | null => {
       for (const n of nodes) {
         if (`abg_${n.group.id}` === effectiveNodeId) return n;
@@ -282,8 +284,8 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
       }
       return null;
     };
-    return findNode(abTree.roots)?.group.name || 'Danh bạ';
-  }, [abTree.roots, effectiveNodeId, groupMemberItems]);
+    return findNode(abTree.roots)?.group.name || t('directory.defaultTitle');
+  }, [abTree.roots, effectiveNodeId, groupMemberItems, t]);
 
   const {
     containerRef: dirTableRef,
@@ -306,7 +308,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
           <input
             className="ops-bare-input"
             style={{ fontSize: 11 }}
-            placeholder="Tìm danh bạ..."
+            placeholder={t('directory.searchPlaceholder')}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -323,7 +325,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
         {/* Left: Hierarchy */}
         <div style={{ width: hierarchyWidth, flexShrink: 0, display: 'flex', flexDirection: 'column', minHeight: 0, backgroundColor: 'var(--surface-panel-alt)' }}>
           <div style={{ padding: '4px 6px', fontSize: 10.5, fontWeight: 700, borderBottom: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
-            <span>Hierarchy</span>
+            <span>{t('directory.hierarchyTitle')}</span>
           </div>
           <div
             style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '2px 0' }}
@@ -332,9 +334,9 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
               openMenu(e, [
                 {
                   id: 'abg-root-create',
-                  label: 'Thêm Nhóm mới',
+                  label: t('directory.addGroupMenu'),
                   icon: <FolderPlus size={13} color="var(--text-accent)" />,
-                  onSelect: () => setGroupPrompt({ scope: 'ab', mode: 'create', parentId: null, title: 'Tạo nhóm danh bạ mới' }),
+                  onSelect: () => setGroupPrompt({ scope: 'ab', mode: 'create', parentId: null, title: t('directory.createAbGroupTitle') }),
                 },
               ]);
             }}
@@ -378,7 +380,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                                 scope: 'ab',
                                 mode: 'create',
                                 parentId: node.group.id,
-                                title: `Thêm nhóm con trong "${node.group.name}"`,
+                                title: t('directory.addSubgroupTitle', { name: node.group.name }),
                               }),
                             onRename: () =>
                               setGroupPrompt({
@@ -387,7 +389,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                                 id: node.group.id,
                                 parentId: node.group.parentId ?? null,
                                 initial: node.group.name,
-                                title: 'Đổi tên nhóm danh bạ',
+                                title: t('directory.renameGroupTitle'),
                               }),
                             onDelete: () => setConfirmDel({ kind: 'ab-group', id: node.group.id, name: node.group.name }),
                           })
@@ -422,7 +424,12 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                         {node.children.length > 0 ? (isCollapsed ? <ChevronRight size={10} /> : <ChevronDown size={10} />) : null}
                       </button>
                       {isCollapsed ? <Folder size={11} color="var(--text-muted)" /> : <FolderOpen size={11} color="var(--text-accent)" />}
-                      <span style={{ flex: 1, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{node.group.name}</span>
+                      <span
+                        style={{ flex: 1, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                        title={node.group.name}
+                      >
+                        {node.group.name}
+                      </span>
                       <span className="ops-mono" style={{ fontSize: 9.5, color: 'var(--text-dim)' }}>{node.allEntries.length}</span>
                     </div>
                     {!isCollapsed && node.children.map(renderTreeNode)}
@@ -458,7 +465,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                                 scope: 'conf',
                                 mode: 'create',
                                 parentId: gNode.id,
-                                title: `Thêm nhóm con trong "${gNode.name}"`,
+                                title: t('directory.addSubgroupTitle', { name: gNode.name }),
                               }),
                             onRename: () =>
                               setGroupPrompt({
@@ -466,7 +473,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                                 mode: 'rename',
                                 id: gNode.id,
                                 initial: gNode.name,
-                                title: 'Đổi tên nhóm',
+                                title: t('directory.renameGenericTitle'),
                               }),
                             ...(!gNode.auto
                               ? { onDelete: () => setConfirmDel({ kind: 'conf-group', id: gNode.id, name: gNode.name }) }
@@ -494,7 +501,12 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                         {gNode.children?.length ? (isCollapsed ? <ChevronRight size={10} /> : <ChevronDown size={10} />) : null}
                       </button>
                       {isCollapsed ? <Folder size={11} color="var(--text-muted)" /> : <FolderOpen size={11} color="var(--text-accent)" />}
-                      <span style={{ flex: 1, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{gNode.name}</span>
+                      <span
+                        style={{ flex: 1, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                        title={gNode.name}
+                      >
+                        {gNode.name}
+                      </span>
                       <span className="ops-mono" style={{ fontSize: 9.5, color: 'var(--text-dim)' }}>{count}</span>
                     </div>
                     {!isCollapsed && gNode.children?.map((ch) => renderGroupNode(ch, depth + 1))}
@@ -526,7 +538,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                         ...(folder.id !== 'mcu_dir'
                           ? {
                               onNewSubgroup: () =>
-                                setGroupPrompt({ scope: 'ab', mode: 'create', parentId: null, title: 'Tạo nhóm danh bạ mới' }),
+                                setGroupPrompt({ scope: 'ab', mode: 'create', parentId: null, title: t('directory.createAbGroupTitle') }),
                             }
                           : {}),
                       })
@@ -534,7 +546,12 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                   }}
                 >
                   <Folder size={11} color={isSel ? 'var(--text-accent)' : 'var(--text-muted)'} />
-                  <span style={{ flex: 1, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{folder.name}</span>
+                  <span
+                    style={{ flex: 1, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                    title={folder.name}
+                  >
+                    {folder.name}
+                  </span>
                   <span className="ops-mono" style={{ fontSize: 9.5, color: 'var(--text-dim)' }}>{folder.items.length}</span>
                 </div>
               );
@@ -547,7 +564,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
           role="separator"
           aria-orientation="vertical"
           className="rmx-v-resizer"
-          title="Kéo để thay đổi độ rộng Hierarchy (nháy đúp để khôi phục)"
+          title={t('directory.resizeHierarchyTitle')}
           onPointerDown={onHierarchyResizeDown}
           onDoubleClick={() => {
             setHierarchyWidth(148);
@@ -562,7 +579,10 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
         {/* Right: Endpoints Table */}
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0 }}>
           <div style={{ padding: '4px 6px', fontSize: 10.5, fontWeight: 700, borderBottom: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <span
+              style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+              title={`${selectedTitle} (${selectedItems.length})`}
+            >
               {selectedTitle} ({selectedItems.length})
             </span>
           </div>
@@ -577,15 +597,15 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
               openMenu(e, [
                 {
                   id: 'ab-empty-add-entry',
-                  label: 'Thêm Điểm cầu mới',
+                  label: t('directory.addEntryMenu'),
                   icon: <UserPlus size={13} color="var(--text-accent)" />,
                   onSelect: () => setEntryModal({ name: '', address: '', protocol: 'SIP', groupId: activeGroupId }),
                 },
                 {
                   id: 'ab-empty-add-group',
-                  label: 'Thêm Nhóm mới',
+                  label: t('directory.addGroupMenu'),
                   icon: <FolderPlus size={13} color="var(--text-accent)" />,
-                  onSelect: () => setGroupPrompt({ scope: 'ab', mode: 'create', parentId: activeGroupId, title: 'Tạo nhóm danh bạ mới' }),
+                  onSelect: () => setGroupPrompt({ scope: 'ab', mode: 'create', parentId: activeGroupId, title: t('directory.createAbGroupTitle') }),
                 },
               ]);
             }}
@@ -593,18 +613,18 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
             <table className="rmx-table rmx-grid">
               <thead>
                 <tr>
-                  <th style={{ width: 28 }}>Type</th>
-                  <th>Name</th>
-                  <th>Alias / IP</th>
-                  <th>Net</th>
-                  <th>Status</th>
+                  <th style={{ width: 28 }}>{t('directory.colType')}</th>
+                  <th>{t('directory.colName')}</th>
+                  <th>{t('directory.colAddress')}</th>
+                  <th>{t('directory.colProto')}</th>
+                  <th>{t('directory.colStatus')}</th>
                 </tr>
               </thead>
               <tbody>
                 {selectedItems.length === 0 ? (
                   <tr>
                     <td colSpan={5} style={{ padding: 12, textAlign: 'center', color: 'var(--text-muted)', fontSize: 11 }}>
-                      Trống
+                      {t('directory.emptyTable')}
                     </td>
                   </tr>
                 ) : (
@@ -637,7 +657,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                           cursor: canDrag ? 'grab' : conf?.active ? 'pointer' : 'default',
                           backgroundColor: isPicked ? 'var(--surface-tab-active)' : undefined,
                         }}
-                        title={conf?.active ? `Kéo thả, nhấp đúp hoặc chuột phải để gọi "${item.name}"` : item.name}
+                        title={conf?.active ? t('directory.rowTitleActive', { name: item.name }) : item.name}
                         onContextMenu={(e) => {
                           e.stopPropagation();
                           setSelectedEntryKey(item.key);
@@ -655,7 +675,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                                 onAddEntry: () =>
                                   setEntryModal({ name: '', address: '', protocol: 'SIP', groupId: activeGroupId }),
                                 onAddGroup: () =>
-                                  setGroupPrompt({ scope: 'ab', mode: 'create', parentId: activeGroupId, title: 'Tạo nhóm danh bạ mới' }),
+                                  setGroupPrompt({ scope: 'ab', mode: 'create', parentId: activeGroupId, title: t('directory.createAbGroupTitle') }),
                                 ...(item.entryId
                                   ? {
                                       onEdit: () =>
@@ -702,7 +722,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                           {isCalling ? (
                             <Loader2 size={10} className="ops-spin" color="var(--text-accent)" />
                           ) : isOnlineInRoom ? (
-                            <StatusDot state="online" size={6} title="Đang trong phòng" />
+                            <StatusDot state="online" size={6} title={t('directory.statusInRoomDot')} />
                           ) : (
                             <Phone size={10} color={item.online ? 'var(--text-success)' : 'var(--text-muted)'} />
                           )}
@@ -713,7 +733,15 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                         </td>
                         <td className="ops-mono" style={{ fontSize: 10, whiteSpace: 'nowrap' }}>{item.protocol}</td>
                         <td style={{ fontSize: 10, whiteSpace: 'nowrap', color: isCalling ? 'var(--text-accent)' : isOnlineInRoom ? 'var(--text-success)' : item.online ? 'var(--text-success)' : 'var(--text-dim)' }}>
-                          {isCalling ? 'Đang gọi' : isOnlineInRoom ? 'Trong phòng' : item.online === true ? 'Online' : item.online === false ? 'Offline' : 'Sẵn sàng'}
+                          {isCalling
+                            ? t('directory.statusCalling')
+                            : isOnlineInRoom
+                              ? t('directory.statusInRoom')
+                              : item.online === true
+                                ? t('directory.statusOnline')
+                                : item.online === false
+                                  ? t('directory.statusOffline')
+                                  : t('directory.statusReady')}
                         </td>
                       </tr>
                     );
@@ -739,10 +767,10 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
       {groupPrompt && (
         <PromptDialog
           title={groupPrompt.title}
-          label="Tên nhóm"
+          label={t('directory.promptGroupLabel')}
           initialValue={groupPrompt.initial || ''}
-          placeholder="Nhập tên nhóm danh bạ..."
-          submitLabel={groupPrompt.mode === 'rename' ? 'Lưu tên' : 'Tạo nhóm'}
+          placeholder={t('directory.promptGroupPlaceholder')}
+          submitLabel={groupPrompt.mode === 'rename' ? t('directory.promptRenameBtn') : t('directory.promptCreateBtn')}
           onCancel={() => setGroupPrompt(null)}
           onSubmit={async (name) => {
             const cur = groupPrompt;
@@ -767,10 +795,10 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
           title={
             <>
               <Plus size={13} color="var(--text-accent)" />
-              {entryModal.id ? 'Sửa điểm cầu danh bạ' : 'Thêm điểm cầu danh bạ'}
+              {entryModal.id ? t('directory.editEntryTitle') : t('directory.addEntryTitle')}
             </>
           }
-          ariaLabel={entryModal.id ? 'Sửa điểm cầu' : 'Thêm điểm cầu mới'}
+          ariaLabel={entryModal.id ? t('directory.editEntryAria') : t('directory.addEntryAria')}
           width={400}
           closeOnBackdrop
           onClose={() => setEntryModal(null)}
@@ -794,28 +822,28 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
           >
             <div className="rmx-modal-body" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 600 }}>
-                Tên điểm cầu
+                {t('directory.entryNameLabel')}
                 <input
                   className="ops-input"
                   value={entryModal.name}
                   onChange={(e) => setEntryModal({ ...entryModal, name: e.target.value })}
-                  placeholder="VD: Phòng họp Hà Nội"
+                  placeholder={t('directory.entryNamePlaceholder')}
                   autoFocus
                   required
                 />
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 600 }}>
-                Địa chỉ (IP / SIP URI / Số)
+                {t('directory.entryAddrLabel')}
                 <input
                   className="ops-input"
                   value={entryModal.address}
                   onChange={(e) => setEntryModal({ ...entryModal, address: e.target.value })}
-                  placeholder="VD: 192.168.100.10 hoặc 1001@vinteo.local"
+                  placeholder={t('directory.entryAddrPlaceholder')}
                   required
                 />
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 600 }}>
-                Giao thức
+                {t('directory.entryProtoLabel')}
                 <select
                   className="ops-select"
                   value={entryModal.protocol}
@@ -827,9 +855,9 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
               </label>
             </div>
             <div className="rmx-modal-footer" style={{ justifyContent: 'flex-end', gap: 8 }}>
-              <button type="button" className="ops-btn ops-btn--sm" disabled={savingEntry} onClick={() => setEntryModal(null)}>Hủy</button>
+              <button type="button" className="ops-btn ops-btn--sm" disabled={savingEntry} onClick={() => setEntryModal(null)}>{t('common.cancel')}</button>
               <button type="submit" className="ops-btn ops-btn--sm ops-btn--primary" disabled={savingEntry || !entryModal.name.trim() || !entryModal.address.trim()}>
-                {savingEntry ? 'Đang lưu...' : entryModal.id ? 'Lưu thay đổi' : 'Thêm điểm cầu'}
+                {savingEntry ? t('common.saving') : entryModal.id ? t('directory.entrySaveBtn') : t('directory.entryCreateBtn')}
               </button>
             </div>
           </form>
@@ -838,9 +866,9 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
 
       {confirmDel && (
         <ConfirmDialog
-          title={confirmDel.kind === 'entry' ? 'Xóa điểm cầu' : 'Xóa nhóm danh bạ'}
-          message={`Bạn có chắc muốn xóa "${confirmDel.name}" khỏi danh bạ?`}
-          confirmLabel="Xóa"
+          title={confirmDel.kind === 'entry' ? t('directory.delEntryTitle') : t('directory.delGroupTitle')}
+          message={t('directory.delConfirmMsg', { name: confirmDel.name })}
+          confirmLabel={t('common.delete')}
           danger
           onCancel={() => setConfirmDel(null)}
           onConfirm={async () => {

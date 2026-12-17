@@ -1,3 +1,4 @@
+import { i18n } from '@/i18n';
 import type { PexipMeetingEvent, RecurrenceRule } from '@/types/pexipCalendar';
 import { addDays, parseDateKey, startOfDay, toDateKey } from './dateGrid';
 
@@ -6,20 +7,32 @@ const MAX_OCCURRENCES_PER_SERIES = 366;
 export function describeRecurrence(rule: RecurrenceRule): string {
     switch (rule.frequency) {
         case 'none':
-            return 'Không lặp lại';
+            return i18n.t('calendar.recurrenceSummary.none');
         case 'daily':
-            return rule.interval > 1 ? `Mỗi ${rule.interval} ngày` : 'Hàng ngày';
+            return rule.interval > 1
+                ? i18n.t('calendar.recurrenceSummary.dailyEvery', { count: rule.interval })
+                : i18n.t('calendar.recurrenceSummary.daily');
         case 'weekdays':
-            return 'Các ngày trong tuần (T2 – T6)';
+            return i18n.t('calendar.recurrenceSummary.weekdays');
         case 'weekly':
-            return rule.interval > 1 ? `Mỗi ${rule.interval} tuần` : 'Hàng tuần';
+            return rule.interval > 1
+                ? i18n.t('calendar.recurrenceSummary.weeklyEvery', { count: rule.interval })
+                : i18n.t('calendar.recurrenceSummary.weekly');
         case 'monthly':
-            return rule.interval > 1 ? `Mỗi ${rule.interval} tháng` : 'Hàng tháng';
+            return rule.interval > 1
+                ? i18n.t('calendar.recurrenceSummary.monthlyEvery', { count: rule.interval })
+                : i18n.t('calendar.recurrenceSummary.monthly');
         case 'custom': {
+            const dayNames = i18n.t('calendar.recurrenceSummary.dayNames', {
+                returnObjects: true,
+            }) as string[];
             const days = rule.byWeekDays?.length
-                ? ` (${rule.byWeekDays.map((d) => ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][d]).join(', ')})`
+                ? ` (${rule.byWeekDays.map((d) => dayNames[d] ?? '').join(', ')})`
                 : '';
-            return `Tùy chỉnh · mỗi ${Math.max(1, rule.interval)} tuần${days}`;
+            return i18n.t('calendar.recurrenceSummary.custom', {
+                count: Math.max(1, rule.interval),
+                days,
+            });
         }
     }
 }

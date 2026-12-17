@@ -1,16 +1,17 @@
 import { useRef, useState, type FC } from 'react';
 import { Save, Settings, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { useModalA11y } from '@/hooks/useModalA11y';
 import type { CalendarSettings } from '@/types/pexipCalendar';
 
-const TIMEZONES = [
-    { value: 'Asia/Ho_Chi_Minh', label: 'Việt Nam (Asia/Ho_Chi_Minh · GMT+7)' },
-    { value: 'Asia/Singapore', label: 'Singapore (GMT+8)' },
-    { value: 'Asia/Tokyo', label: 'Tokyo (GMT+9)' },
-    { value: 'UTC', label: 'UTC (GMT+0)' },
-    { value: 'Europe/Oslo', label: 'Oslo (CET/CEST)' },
-    { value: 'Europe/London', label: 'London (GMT/BST)' },
-    { value: 'America/New_York', label: 'New York (EST/EDT)' },
+const TIMEZONE_OPTIONS = [
+    { value: 'Asia/Ho_Chi_Minh', labelKey: 'calendar.settingsModal.tzHoChiMinh' },
+    { value: 'Asia/Singapore', labelKey: 'calendar.settingsModal.tzSingapore' },
+    { value: 'Asia/Tokyo', labelKey: 'calendar.settingsModal.tzTokyo' },
+    { value: 'UTC', labelKey: 'calendar.settingsModal.tzUtc' },
+    { value: 'Europe/Oslo', labelKey: 'calendar.settingsModal.tzOslo' },
+    { value: 'Europe/London', labelKey: 'calendar.settingsModal.tzLondon' },
+    { value: 'America/New_York', labelKey: 'calendar.settingsModal.tzNewYork' },
 ] as const;
 
 interface CalendarSettingsModalProps {
@@ -24,6 +25,7 @@ export const CalendarSettingsModal: FC<CalendarSettingsModalProps> = ({
     onSave,
     onClose,
 }) => {
+    const { t } = useTranslation();
     const [draft, setDraft] = useState<CalendarSettings>(settings);
     const dialogRef = useRef<HTMLDivElement>(null);
     useModalA11y(dialogRef, onClose, true);
@@ -33,7 +35,7 @@ export const CalendarSettingsModal: FC<CalendarSettingsModalProps> = ({
             className="fixed inset-0 z-[var(--z-modal)] bg-[var(--surface-overlay)] flex items-center justify-center p-4"
             role="dialog"
             aria-modal="true"
-            aria-label="Cấu hình Vinteo Calendar"
+            aria-label={t('calendar.settingsModal.title')}
         >
             <div
                 ref={dialogRef}
@@ -45,13 +47,13 @@ export const CalendarSettingsModal: FC<CalendarSettingsModalProps> = ({
                     <div className="flex items-center gap-2">
                         <Settings size={15} className="text-[var(--cal-accent-bg)]" aria-hidden="true" />
                         <strong className="text-sm text-[var(--cal-text)]">
-                            Cấu hình Vinteo Calendar
+                            {t('calendar.settingsModal.title')}
                         </strong>
                     </div>
                     <button
                         type="button"
                         onClick={onClose}
-                        aria-label="Đóng cấu hình lịch"
+                        aria-label={t('calendar.settingsModal.closeAria')}
                         className="w-7 h-7 p-0 inline-flex items-center justify-center border border-[var(--cal-border)] bg-transparent text-[var(--cal-text-muted)] cursor-pointer"
                     >
                         <X size={14} aria-hidden="true" />
@@ -61,16 +63,16 @@ export const CalendarSettingsModal: FC<CalendarSettingsModalProps> = ({
                 <div className="flex-1 min-h-0 overflow-y-auto p-4 flex flex-col gap-3 text-xs">
                     <label className="flex flex-col gap-1">
                         <span className="font-semibold text-[var(--cal-text-secondary)]">
-                            Múi giờ chính (Primary Timezone)
+                            {t('calendar.settingsModal.primaryTzLabel')}
                         </span>
                         <select
                             value={draft.timezone}
                             onChange={(e) => setDraft({ ...draft, timezone: e.target.value })}
                             className="h-8 px-2 bg-[var(--cal-cell)] border border-[var(--cal-border)] text-[var(--cal-text)]"
                         >
-                            {TIMEZONES.map((tz) => (
+                            {TIMEZONE_OPTIONS.map((tz) => (
                                 <option key={tz.value} value={tz.value}>
-                                    {tz.label}
+                                    {t(tz.labelKey)}
                                 </option>
                             ))}
                         </select>
@@ -78,17 +80,17 @@ export const CalendarSettingsModal: FC<CalendarSettingsModalProps> = ({
 
                     <label className="flex flex-col gap-1">
                         <span className="font-semibold text-[var(--cal-text-secondary)]">
-                            Múi giờ phụ (hiển thị song song trên cột giờ)
+                            {t('calendar.settingsModal.secondaryTzLabel')}
                         </span>
                         <select
                             value={draft.secondaryTimezone}
                             onChange={(e) => setDraft({ ...draft, secondaryTimezone: e.target.value })}
                             className="h-8 px-2 bg-[var(--cal-cell)] border border-[var(--cal-border)] text-[var(--cal-text)]"
                         >
-                            <option value="">Không hiển thị múi giờ phụ</option>
-                            {TIMEZONES.map((tz) => (
+                            <option value="">{t('calendar.settingsModal.noSecondaryTz')}</option>
+                            {TIMEZONE_OPTIONS.map((tz) => (
                                 <option key={tz.value} value={tz.value}>
-                                    {tz.label}
+                                    {t(tz.labelKey)}
                                 </option>
                             ))}
                         </select>
@@ -97,7 +99,7 @@ export const CalendarSettingsModal: FC<CalendarSettingsModalProps> = ({
                     <div className="grid grid-cols-2 gap-3">
                         <label className="flex flex-col gap-1">
                             <span className="font-semibold text-[var(--cal-text-secondary)]">
-                                Ngày bắt đầu tuần
+                                {t('calendar.settingsModal.weekStartsOnLabel')}
                             </span>
                             <select
                                 value={draft.weekStartsOn}
@@ -106,22 +108,22 @@ export const CalendarSettingsModal: FC<CalendarSettingsModalProps> = ({
                                 }
                                 className="h-8 px-2 bg-[var(--cal-cell)] border border-[var(--cal-border)] text-[var(--cal-text)]"
                             >
-                                <option value={1}>Thứ 2 (Monday)</option>
-                                <option value={0}>Chủ nhật (Sunday)</option>
+                                <option value={1}>{t('calendar.settingsModal.monday')}</option>
+                                <option value={0}>{t('calendar.settingsModal.sunday')}</option>
                             </select>
                         </label>
 
                         <label className="flex flex-col gap-1">
                             <span className="font-semibold text-[var(--cal-text-secondary)]">
-                                Định dạng giờ
+                                {t('calendar.settingsModal.timeFormatLabel')}
                             </span>
                             <select
                                 value={draft.use24Hour ? '24' : '12'}
                                 onChange={(e) => setDraft({ ...draft, use24Hour: e.target.value === '24' })}
                                 className="h-8 px-2 bg-[var(--cal-cell)] border border-[var(--cal-border)] text-[var(--cal-text)]"
                             >
-                                <option value="24">24 giờ (14:00)</option>
-                                <option value="12">12 giờ (2:00 PM)</option>
+                                <option value="24">{t('calendar.settingsModal.format24h')}</option>
+                                <option value="12">{t('calendar.settingsModal.format12h')}</option>
                             </select>
                         </label>
                     </div>
@@ -129,7 +131,7 @@ export const CalendarSettingsModal: FC<CalendarSettingsModalProps> = ({
                     <div className="grid grid-cols-2 gap-3">
                         <label className="flex flex-col gap-1">
                             <span className="font-semibold text-[var(--cal-text-secondary)]">
-                                Mở phòng trước mặc định (Early Join)
+                                {t('calendar.settingsModal.earlyJoinLabel')}
                             </span>
                             <select
                                 value={draft.defaultEarlyJoinMinutes}
@@ -143,7 +145,9 @@ export const CalendarSettingsModal: FC<CalendarSettingsModalProps> = ({
                             >
                                 {[0, 5, 10, 15, 30].map((m) => (
                                     <option key={m} value={m}>
-                                        {m === 0 ? 'Đúng giờ (0p)' : `Trước ${m} phút`}
+                                        {m === 0
+                                            ? t('calendar.settingsModal.earlyJoinOnTime')
+                                            : t('calendar.settingsModal.earlyJoinBefore', { count: m })}
                                     </option>
                                 ))}
                             </select>
@@ -151,7 +155,7 @@ export const CalendarSettingsModal: FC<CalendarSettingsModalProps> = ({
 
                         <label className="flex flex-col gap-1">
                             <span className="font-semibold text-[var(--cal-text-secondary)]">
-                                Khoảng đệm giữa 2 cuộc họp (Buffer)
+                                {t('calendar.settingsModal.bufferLabel')}
                             </span>
                             <select
                                 value={draft.bufferMinutes}
@@ -165,7 +169,9 @@ export const CalendarSettingsModal: FC<CalendarSettingsModalProps> = ({
                             >
                                 {[0, 5, 10, 15, 30].map((m) => (
                                     <option key={m} value={m}>
-                                        {m === 0 ? 'Không đệm (0p)' : `${m} phút`}
+                                        {m === 0
+                                            ? t('calendar.settingsModal.bufferNone')
+                                            : t('calendar.settingsModal.bufferMinutes', { count: m })}
                                     </option>
                                 ))}
                             </select>
@@ -179,7 +185,7 @@ export const CalendarSettingsModal: FC<CalendarSettingsModalProps> = ({
                         onClick={onClose}
                         className="h-8 px-3 border border-[var(--cal-border)] bg-transparent text-xs text-[var(--cal-text-secondary)] cursor-pointer"
                     >
-                        Hủy
+                        {t('calendar.settingsModal.cancelBtn')}
                     </button>
                     <button
                         type="button"
@@ -189,7 +195,7 @@ export const CalendarSettingsModal: FC<CalendarSettingsModalProps> = ({
                         }}
                         className="h-8 px-3 inline-flex items-center gap-1.5 bg-[var(--cal-accent-bg)] text-[var(--cal-accent-fg)] border-0 text-xs font-bold cursor-pointer"
                     >
-                        <Save size={12} /> Lưu cấu hình
+                        <Save size={12} /> {t('calendar.settingsModal.saveBtn')}
                     </button>
                 </div>
             </div>

@@ -14,6 +14,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { Loader2, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { ContextMenu, useContextMenu } from '@/components/context-menu';
 import { buildParticipantMenuItems } from '@/components/context-menu/contextMenuActions';
 import type { ConferenceSummary, DragPayload, ParticipantInfo } from '@/types/vinteo';
@@ -88,6 +89,7 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
   onShowTiter,
   searchInputRef,
 }) => {
+  const { t } = useTranslation();
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
   const [filter, setFilter] = useState<ParticipantFilterMode>('all');
@@ -596,29 +598,29 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
           <thead>
             <tr>
               <th style={{ width: 28, textAlign: 'center' }}>
-                <input ref={headCheckRef} type="checkbox" checked={allChecked} onChange={toggleAll} />
+                <input ref={headCheckRef} type="checkbox" checked={allChecked} onChange={toggleAll} aria-label={t('participants.selectAllAria')} />
               </th>
-              <th>Tên điểm cầu</th>
-              <th>Vai trò</th>
-              <th>Trạng thái</th>
-              <th>Giao thức</th>
-              <th>Số</th>
-              <th>Codec</th>
-              <th>Độ phân giải</th>
-              <th>FPS</th>
-              <th>Bitrate</th>
-              <th>Loss</th>
-              <th>Jitter / CH</th>
-              <th style={{ width: 72, minWidth: 72 }}>Thời lượng</th>
-              <th style={{ textAlign: 'center' }}>Ô</th>
-              <th style={{ textAlign: 'right' }}>Thao tác</th>
+              <th>{t('participants.colName')}</th>
+              <th>{t('participants.colRole')}</th>
+              <th>{t('participants.colStatus')}</th>
+              <th>{t('participants.colProtocol')}</th>
+              <th>{t('participants.colNumber')}</th>
+              <th>{t('participants.colCodec')}</th>
+              <th>{t('participants.colResolution')}</th>
+              <th>{t('participants.colFps')}</th>
+              <th>{t('participants.colBitrate')}</th>
+              <th>{t('participants.colLoss')}</th>
+              <th>{t('participants.colJitter')}</th>
+              <th style={{ width: 72, minWidth: 72 }}>{t('participants.colDuration')}</th>
+              <th style={{ textAlign: 'center' }}>{t('participants.colSlot')}</th>
+              <th style={{ textAlign: 'right' }}>{t('participants.colActions')}</th>
             </tr>
           </thead>
           <tbody>
             {visible.length === 0 && optimisticCallingRows.length === 0 ? (
               <tr>
                 <td colSpan={15} style={{ padding: '18px 10px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                  {parts.length === 0 ? 'Chưa có điểm cầu nào trong hội nghị này.' : 'Không có điểm cầu nào khớp bộ lọc.'}
+                  {parts.length === 0 ? t('participants.emptyRoom') : t('participants.emptySearch')}
                 </td>
               </tr>
             ) : (
@@ -631,7 +633,7 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
                     <td style={{ whiteSpace: 'nowrap' }}>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 600, color: 'var(--text-accent)', whiteSpace: 'nowrap' }}>
                         <Loader2 size={11} className="ops-spin" />
-                        <span>Đang gọi...</span>
+                        <span>{t('participants.callingStatus')}</span>
                       </span>
                     </td>
                     <td className="ops-mono" style={{ color: 'var(--text-muted)', textTransform: 'uppercase', whiteSpace: 'nowrap' }}>
@@ -654,10 +656,10 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
                           type="button"
                           className="ops-btn ops-btn--xs ops-btn--red-soft"
                           style={{ height: 22, padding: '0 7px' }}
-                          title="Hủy cuộc gọi đang thực hiện"
+                          title={t('participants.cancelCallTitle')}
                           onClick={() => onCancelCalling(c.id)}
                         >
-                          <X size={10} /> Hủy
+                          <X size={10} /> {t('common.cancel')}
                         </button>
                       )}
                     </td>

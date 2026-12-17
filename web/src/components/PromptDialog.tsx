@@ -1,6 +1,7 @@
 import { useEffect, useState, type FC, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Loader2, Plus, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { Z_INDEX } from '@/styles/zIndex';
 
 export interface PromptDialogProps {
@@ -18,10 +19,11 @@ export const PromptDialog: FC<PromptDialogProps> = ({
   label,
   placeholder = '',
   initialValue = '',
-  submitLabel = 'Tạo mới',
+  submitLabel,
   onSubmit,
   onCancel,
 }) => {
+  const { t } = useTranslation();
   const [val, setVal] = useState(initialValue);
   const [busy, setBusy] = useState(false);
 
@@ -63,7 +65,7 @@ export const PromptDialog: FC<PromptDialogProps> = ({
             <Plus size={13} color="var(--text-accent)" />
             {title}
           </span>
-          <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" onClick={onCancel} aria-label="Đóng">
+          <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" onClick={onCancel} aria-label={t('common.close')}>
             <X size={13} />
           </button>
         </div>
@@ -83,11 +85,11 @@ export const PromptDialog: FC<PromptDialogProps> = ({
           </div>
           <div className="rmx-modal-footer" style={{ justifyContent: 'flex-end', gap: 8 }}>
             <button type="button" className="ops-btn ops-btn--sm" disabled={busy} onClick={onCancel}>
-              Hủy
+              {t('common.cancel')}
             </button>
             <button type="submit" className="ops-btn ops-btn--sm ops-btn--primary" disabled={busy || !val.trim()}>
               {busy && <Loader2 size={12} className="ops-spin" />}
-              {submitLabel}
+              {submitLabel ?? t('common.create')}
             </button>
           </div>
         </form>

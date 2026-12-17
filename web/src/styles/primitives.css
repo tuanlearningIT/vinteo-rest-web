@@ -418,6 +418,12 @@
   padding: var(--space-4);
 }
 
+@media (max-width: 767px) {
+  .ops-modal-overlay {
+    padding: var(--space-2);
+  }
+}
+
 .ops-error-box {
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-md);
@@ -499,6 +505,15 @@
   letter-spacing: 0.01em;
   user-select: none;
   flex-shrink: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.rmx-pane-header > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .rmx-pane-header--crimson {
@@ -774,6 +789,8 @@
   height: 34px;
   padding: 0 11px;
   font-size: 12.5px;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .ops-admin-body .ops-btn--sm {
@@ -785,6 +802,8 @@
 .ops-admin-body .ops-search-box {
   height: 34px;
   padding: 0 10px;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .ops-admin-body .ops-search-box .ops-bare-input {
@@ -801,6 +820,14 @@
 .ops-admin-body .rmx-table tbody td {
   padding: 11px 14px;
   font-size: 12.5px;
+}
+
+.ops-admin-body .rmx-table--vrow-44 tbody tr:not(.rmx-virtual-spacer-row) {
+  height: 44px;
+}
+
+.ops-admin-body .rmx-table--vrow-56 tbody tr:not(.rmx-virtual-spacer-row) {
+  height: 56px;
 }
 
 

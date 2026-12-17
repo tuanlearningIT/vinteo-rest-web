@@ -14,6 +14,7 @@ import {
   Unlock,
   UserPlus,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { SmartLayoutPicker } from '@/features/workspace';
 import { Z_INDEX } from '@/styles/zIndex';
 import type { ConferenceDetail, ConferenceSummary } from '@/types/vinteo';
@@ -40,9 +41,9 @@ export interface RoomCommandStripProps {
 }
 
 const MODE_OPTIONS = [
-  { id: 'list', label: 'Danh sách', desc: 'Thu gọn sân khấu thành 1 dòng', icon: List },
-  { id: 'balanced', label: 'Cân bằng', desc: 'Sân khấu + Bảng điểm cầu', icon: Rows2 },
-  { id: 'stage', label: 'Sân khấu', desc: 'Mở rộng toàn bộ sân khấu', icon: LayoutTemplate },
+  { id: 'list', labelKey: 'room.workspaceModes.listLabel', descKey: 'room.workspaceModes.listDesc', icon: List },
+  { id: 'balanced', labelKey: 'room.workspaceModes.balancedLabel', descKey: 'room.workspaceModes.balancedDesc', icon: Rows2 },
+  { id: 'stage', labelKey: 'room.workspaceModes.stageLabel', descKey: 'room.workspaceModes.stageDesc', icon: LayoutTemplate },
 ] as const;
 
 const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
@@ -62,6 +63,7 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
   onSelectMosaic,
   onClearAllSlots,
 }) => {
+  const { t } = useTranslation();
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const modeMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -84,7 +86,11 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
   }, [modeMenuOpen]);
 
   const modeLabel =
-    workspaceMode === 'list' ? 'Danh sách' : workspaceMode === 'stage' ? 'Sân khấu' : 'Cân bằng';
+    workspaceMode === 'list'
+      ? t('room.workspaceModes.listLabel')
+      : workspaceMode === 'stage'
+        ? t('room.workspaceModes.stageLabel')
+        : t('room.workspaceModes.balancedLabel');
 
   return (
     <div className="ops-cmd-strip" style={styles.cmdStrip}>
@@ -95,9 +101,9 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
               type="button"
               className="ops-btn ops-btn--sm ops-btn--primary"
               onClick={onOpenInvite}
-              title="Mời điểm cầu (Ctrl+I)"
+              title={t('room.inviteTitleShortcut')}
             >
-              <UserPlus size={12} /> <span className="ops-cmd-label">Mời</span>
+              <UserPlus size={12} /> <span className="ops-cmd-label">{t('room.inviteShort')}</span>
             </button>
             <button
               type="button"
@@ -106,8 +112,8 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
               onClick={onOpenLockModal}
               title={
                 isLocked
-                  ? 'Phòng đang khóa — Bấm để mở khóa hoặc đổi mã PIN'
-                  : 'Khóa phòng / Đặt mã PIN Vinteo'
+                  ? t('room.lockBtnTitleLocked')
+                  : t('room.lockBtnTitleOpen')
               }
             >
               {pendingCmd === 'lock' ? (
@@ -117,7 +123,7 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
               ) : (
                 <Unlock size={12} />
               )}
-              <span className="ops-cmd-label">{isLocked ? 'Đang khóa' : 'Khóa / PIN'}</span>
+              <span className="ops-cmd-label">{isLocked ? t('room.lockedBtn') : t('room.lockPinBtn')}</span>
               {effectiveConf.pin && (
                 <span
                   className="ops-mono ops-cmd-label"
@@ -134,10 +140,10 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
               onClick={onToggleMuteGuests}
               title={
                 onlineGuestCount === 0
-                  ? 'Không có khách đang kết nối'
+                  ? t('room.noGuestsOnlineTitle')
                   : allGuestsMuted
-                    ? 'Mở mic toàn bộ khách (trừ Chủ tọa / Giảng viên)'
-                    : 'Tắt mic toàn bộ khách (trừ Chủ tọa / Giảng viên)'
+                    ? t('room.unmuteGuestsTitle')
+                    : t('room.muteGuestsTitle')
               }
             >
               {pendingCmd === 'muteGuests' ? (
@@ -147,7 +153,7 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
               ) : (
                 <MicOff size={12} />
               )}
-              <span className="ops-cmd-label">{allGuestsMuted ? 'Mở khách' : 'Tắt khách'}</span>
+              <span className="ops-cmd-label">{allGuestsMuted ? t('room.unmuteGuestsShort') : t('room.muteGuestsShort')}</span>
             </button>
           </>
         )}
@@ -160,7 +166,7 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
             onClick={onStartRoom}
           >
             {pendingCmd === 'power' ? <Loader2 size={12} className="ops-spin" /> : <Play size={12} />}{' '}
-            <span className="ops-cmd-label">Bật phòng</span>
+            <span className="ops-cmd-label">{t('room.startRoomShort')}</span>
           </button>
         ) : (
           <button
@@ -170,7 +176,7 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
             onClick={onRequestEndRoom}
           >
             {pendingCmd === 'power' ? <Loader2 size={12} className="ops-spin" /> : <PhoneOff size={12} />}{' '}
-            <span className="ops-cmd-label">Kết thúc</span>
+            <span className="ops-cmd-label">{t('room.stopRoomShort')}</span>
           </button>
         )}
 
@@ -193,10 +199,10 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
             className="ops-btn ops-btn--sm"
             disabled={pendingCmd !== null}
             onClick={onClearAllSlots}
-            title="Bỏ ghim toàn bộ ô trên Sân khấu"
+            title={t('room.clearAllPinsTitle')}
           >
             {pendingCmd === 'clearAll' ? <Loader2 size={12} className="ops-spin" /> : <PinOff size={12} />}
-            <span className="ops-cmd-label">Bỏ ghim tất cả</span>
+            <span className="ops-cmd-label">{t('room.clearAllPinsBtn')}</span>
           </button>
         )}
 
@@ -209,9 +215,9 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
             style={{ width: 28, padding: 0, justifyContent: 'center' }}
             aria-haspopup="menu"
             aria-expanded={modeMenuOpen}
-            aria-label={`Chế độ hiển thị: ${modeLabel}`}
+            aria-label={t('room.workspaceModes.ariaPrefix', { mode: modeLabel })}
             onClick={() => setModeMenuOpen((v) => !v)}
-            title={`Chế độ hiển thị: ${modeLabel}`}
+            title={t('room.workspaceModes.ariaPrefix', { mode: modeLabel })}
           >
             {workspaceMode === 'list' ? (
               <List size={13} />
@@ -239,7 +245,7 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
                 gap: 2,
               }}
             >
-              {MODE_OPTIONS.map(({ id, label, desc, icon: Icon }) => {
+              {MODE_OPTIONS.map(({ id, labelKey, descKey, icon: Icon }) => {
                 const active = workspaceMode === id;
                 return (
                   <button
@@ -263,8 +269,8 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
                       <Icon size={13} style={{ flexShrink: 0 }} />
                       <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.25 }}>
-                        <span style={{ fontSize: 12, fontWeight: 600 }}>{label}</span>
-                        <span style={{ fontSize: 10.5, fontWeight: 400, color: 'var(--text-muted)' }}>{desc}</span>
+                        <span style={{ fontSize: 12, fontWeight: 600 }}>{t(labelKey)}</span>
+                        <span style={{ fontSize: 10.5, fontWeight: 400, color: 'var(--text-muted)' }}>{t(descKey)}</span>
                       </span>
                     </span>
                     {active && <Check size={12} style={{ flexShrink: 0 }} />}
@@ -291,7 +297,7 @@ const styles: Record<string, CSSProperties> = {
     alignItems: 'center',
     justifyContent: 'flex-end',
     gap: 6,
-    flexWrap: 'nowrap',
+    flexWrap: 'wrap',
     flexShrink: 0,
     overflow: 'visible',
   },
@@ -300,7 +306,8 @@ const styles: Record<string, CSSProperties> = {
     alignItems: 'center',
     justifyContent: 'flex-end',
     gap: 4,
-    flexWrap: 'nowrap',
+    flexWrap: 'wrap',
+    width: '100%',
     minWidth: 0,
   },
 };

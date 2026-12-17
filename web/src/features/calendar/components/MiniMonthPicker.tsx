@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState, type FC } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import {
     addDays,
     addMonths,
-    DAY_NAMES_MINI_MON,
-    DAY_NAMES_MINI_SUN,
+    getDayNamesMiniMon,
+    getDayNamesMiniSun,
     getMonthMatrix,
+    getMonthNamesShort,
     isSameDay,
-    MONTH_NAMES_SHORT,
     startOfDay,
     toDateKey,
 } from '@/utils/dateGrid';
@@ -27,6 +28,7 @@ export const MiniMonthPicker: FC<MiniMonthPickerProps> = ({
     onSelectDate,
     onSelectRange,
 }) => {
+    const { t } = useTranslation();
     const [displayMonth, setDisplayMonth] = useState<Date>(
         () => new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1)
     );
@@ -38,7 +40,8 @@ export const MiniMonthPicker: FC<MiniMonthPickerProps> = ({
         [displayMonth, weekStartsOn]
     );
 
-    const headers = weekStartsOn === 1 ? DAY_NAMES_MINI_MON : DAY_NAMES_MINI_SUN;
+    const headers = weekStartsOn === 1 ? getDayNamesMiniMon() : getDayNamesMiniSun();
+    const monthNamesShort = getMonthNamesShort();
 
     const dragRangeSet = useMemo(() => {
         if (!dragStart || !dragCurrent) return null;
@@ -86,14 +89,14 @@ export const MiniMonthPicker: FC<MiniMonthPickerProps> = ({
         <div className="px-2.5 py-2 border-b border-[var(--cal-border)] select-none">
             <div className="flex items-center justify-between mb-1.5">
                 <span className="text-xs font-bold text-[var(--cal-text)]">
-                    {MONTH_NAMES_SHORT[displayMonth.getMonth()]} {displayMonth.getFullYear()}
+                    {monthNamesShort[displayMonth.getMonth()]} {displayMonth.getFullYear()}
                 </span>
                 <div className="inline-flex items-center gap-0.5">
                     <button
                         type="button"
                         onClick={() => setDisplayMonth((d) => addMonths(d, -1))}
                         className="w-6 h-6 p-0 inline-flex items-center justify-center border-0 bg-transparent text-[var(--cal-text-muted)] hover:bg-[var(--cal-hover)] cursor-pointer"
-                        title="Tháng trước"
+                        title={t('calendar.sidebar.miniPicker.prevMonth')}
                     >
                         <ChevronLeft size={13} />
                     </button>
@@ -101,7 +104,7 @@ export const MiniMonthPicker: FC<MiniMonthPickerProps> = ({
                         type="button"
                         onClick={() => setDisplayMonth((d) => addMonths(d, 1))}
                         className="w-6 h-6 p-0 inline-flex items-center justify-center border-0 bg-transparent text-[var(--cal-text-muted)] hover:bg-[var(--cal-hover)] cursor-pointer"
-                        title="Tháng sau"
+                        title={t('calendar.sidebar.miniPicker.nextMonth')}
                     >
                         <ChevronRight size={13} />
                     </button>
@@ -141,7 +144,7 @@ export const MiniMonthPicker: FC<MiniMonthPickerProps> = ({
                                             ? 'bg-transparent text-[var(--cal-text-secondary)] hover:bg-[var(--cal-hover)]'
                                             : 'bg-transparent text-[var(--cal-text-dim)] opacity-60 hover:bg-[var(--cal-hover)]'
                             }`}
-                            title="Nhấp để chọn ngày · Kéo chọn nhiều ngày liên tiếp"
+                            title={t('calendar.sidebar.miniPicker.cellTitle')}
                         >
                             {cell.dayNumber}
                         </button>

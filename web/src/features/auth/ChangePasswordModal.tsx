@@ -1,5 +1,6 @@
 import { useEffect, useState, type FC, type FormEvent } from 'react';
 import { KeyRound } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { RmxModal } from '@/components/RmxModal';
 import { opsApi } from '@/services';
 import { getErrorMessage } from '@/utils/formatters';
@@ -10,6 +11,7 @@ export interface ChangePasswordModalProps {
 }
 
 export const ChangePasswordModal: FC<ChangePasswordModalProps> = ({ onClose, onSuccess }) => {
+  const { t } = useTranslation();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -26,17 +28,17 @@ export const ChangePasswordModal: FC<ChangePasswordModalProps> = ({ onClose, onS
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (newPassword.length < 6) return setError('Mật khẩu mới phải có ít nhất 6 ký tự');
-    if (newPassword === currentPassword) return setError('Mật khẩu mới phải khác mật khẩu hiện tại');
-    if (newPassword !== confirm) return setError('Xác nhận mật khẩu không khớp');
+    if (newPassword.length < 6) return setError(t('auth.passwordTooShort'));
+    if (newPassword === currentPassword) return setError(t('auth.passwordMustDiffer'));
+    if (newPassword !== confirm) return setError(t('auth.passwordMismatch'));
     setBusy(true);
     setError(null);
     try {
       await opsApi.changePassword(currentPassword, newPassword);
-      onSuccess?.('Đã đổi mật khẩu thành công');
+      onSuccess?.(t('auth.passwordChanged'));
       onClose();
     } catch (err) {
-      setError(getErrorMessage(err, 'Không đổi được mật khẩu'));
+      setError(getErrorMessage(err, t('auth.passwordChangeFailed')));
     } finally {
       setBusy(false);
     }
@@ -46,10 +48,10 @@ export const ChangePasswordModal: FC<ChangePasswordModalProps> = ({ onClose, onS
     <RmxModal
       title={
         <>
-          <KeyRound size={14} /> Đổi mật khẩu
+          <KeyRound size={14} /> {t('auth.changePasswordTitle')}
         </>
       }
-      ariaLabel="Đổi mật khẩu"
+      ariaLabel={t('auth.changePasswordTitle')}
       width={380}
       closeOnBackdrop
       onClose={onClose}
@@ -58,23 +60,23 @@ export const ChangePasswordModal: FC<ChangePasswordModalProps> = ({ onClose, onS
       <form onSubmit={(e) => void submit(e)} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
           <div className="rmx-modal-body" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 600 }}>
-            Mật khẩu hiện tại
+            {t('auth.currentPassword')}
             <input className="ops-input" type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required autoFocus />
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 600 }}>
-            Mật khẩu mới (≥ 6 ký tự)
+            {t('auth.newPassword')}
             <input className="ops-input" type="password" autoComplete="new-password" minLength={6} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 600 }}>
-            Xác nhận mật khẩu mới
+            {t('auth.confirmNewPassword')}
             <input className="ops-input" type="password" autoComplete="new-password" minLength={6} value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
           </label>
           {error && <div className="ops-error-box">{error}</div>}
           </div>
           <div className="rmx-modal-footer" style={{ justifyContent: 'flex-end', gap: 8 }}>
-            <button type="button" className="ops-btn ops-btn--sm" onClick={onClose}>Hủy</button>
+            <button type="button" className="ops-btn ops-btn--sm" onClick={onClose}>{t('common.cancel')}</button>
             <button type="submit" className="ops-btn ops-btn--sm ops-btn--primary" disabled={busy}>
-              {busy ? 'Đang lưu...' : 'Cập nhật mật khẩu'}
+              {busy ? t('common.saving') : t('auth.updatePassword')}
             </button>
           </div>
         </form>

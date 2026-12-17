@@ -18,7 +18,7 @@ const BASE_ACCOUNTS = [
   { number: '301', description: 'CN Đà Nẵng', type: 'H323', ldapInfo: 'CN=CN Da Nang,OU=Miền Trung,OU=Chi nhánh,OU=Tổng công ty,DC=corp,DC=local' },
   { number: '512', description: 'Đỗ Ngọc Anh', type: 'SIP', ldapInfo: 'CN=Do Ngoc Anh,OU=Nhóm BA,OU=Nhóm Lập trình,OU=Khối Công nghệ,OU=Tổng công ty,DC=corp,DC=local' },
   { number: '514', description: 'Bùi Thanh Tâm', type: 'SIP', ldapInfo: 'CN=Bui Thanh Tam,OU=Nhóm Thiết kế,OU=Nhóm Lập trình,OU=Khối Công nghệ,OU=Tổng công ty,DC=corp,DC=local' },
-  { number: '105', description: 'nam', type: 'H323', ldapInfo: '' },
+  { number: '105', description: 'Phòng họp Kỹ thuật', type: 'H323', ldapInfo: '' },
 ];
 
 const REGION_SITES = [
@@ -216,7 +216,7 @@ export function initialState({ extraEndpoints = 0 } = {}) {
         layout: { mosaic: '4', preset: null, positions: Object.assign(positions(), { 0: '102', 1: '101' }), positionsCanBecomeLecturer: Array(150).fill(1), nowOnScreen: [] },
       },
       1001: {
-        number: '1001', description: 'Test_Conf_2 (Temporary)', active: false, openConference: true, allowAnonymousCalls: true,
+        number: '1001', description: 'Phòng họp Dự phòng (Tạm)', active: false, openConference: true, allowAnonymousCalls: true,
         recording: false, webcast: false, presentation: false, lecturerMode: false,
         settings: {
           mosaic: '105', pin: null, openConference: true, allowAnonymousCalls: true,

@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
+import i18n from '@/i18n';
 
 interface Props {
   children: ReactNode;
@@ -14,7 +15,7 @@ export class ErrorBoundary extends Component<Props, State> {
   state: State = { hasError: false, message: '' };
 
   static getDerivedStateFromError(error: Error): State {
-    return { hasError: true, message: error?.message || 'Lỗi giao diện không xác định' };
+    return { hasError: true, message: error?.message || i18n.t('errorBoundary.unknownUiError') };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
@@ -53,14 +54,14 @@ export class ErrorBoundary extends Component<Props, State> {
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--status-danger)' }}>
             <AlertTriangle size={22} />
-            <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>Giao diện gặp sự cố đột xuất</h2>
+            <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>{i18n.t('errorBoundary.title')}</h2>
           </div>
           <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.5 }}>
             {this.state.message}
           </p>
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
             <button type="button" className="ops-btn ops-btn--sm" onClick={this.handleReset}>
-              Thử khôi phục
+              {i18n.t('errorBoundary.recover')}
             </button>
             <button
               type="button"
@@ -68,7 +69,7 @@ export class ErrorBoundary extends Component<Props, State> {
               onClick={() => window.location.reload()}
             >
               <RotateCcw size={13} />
-              Tải lại trang
+              {i18n.t('errorBoundary.reload')}
             </button>
           </div>
         </div>

@@ -9,6 +9,7 @@ import './styles/tokens.css';
 import './styles/base.css';
 import './styles/primitives.css';
 import './styles/calendar.css';
+import '@/i18n';
 import App from './App';
 
 initRmxModalWindows();

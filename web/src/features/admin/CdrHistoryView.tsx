@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FC } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Download, FileSpreadsheet, FileText, History, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { RmxModal } from '@/components/RmxModal';
+import { VirtualSpacerRow } from '@/components/VirtualSpacerRow';
 import { useListVirtualizer } from '@/hooks';
 import { opsApi } from '@/services';
 import type { CdrRecord, CdrReportItem } from '@/types/vinteo';
@@ -27,12 +30,14 @@ const defaultTo = () => new Date().toISOString().slice(0, 10);
 const defaultFrom = () => new Date(Date.now() - 7 * 86400e3).toISOString().slice(0, 10);
 
 export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say, refreshSignal = 0 }) => {
+  const { t } = useTranslation();
   const [tab, setTab] = useState<'records' | 'reports'>('records');
   const [cdrList, setCdrList] = useState<CdrRecord[]>([]);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [from, setFrom] = useState(defaultFrom);
   const [to, setTo] = useState(defaultTo);
+  const [limit, setLimit] = useState('200');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -44,6 +49,7 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say, refreshSig
   const [reports, setReports] = useState<CdrReportItem[]>([]);
   const [reportsLoading, setReportsLoading] = useState(false);
   const [reportFormat, setReportFormat] = useState('csv');
+  const [deleteReportTarget, setDeleteReportTarget] = useState<CdrReportItem | null>(null);
   const reqSeqRef = useRef(0);
 
   const {
@@ -53,10 +59,25 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say, refreshSig
     visibleItems,
     topSpacerHeight,
     bottomSpacerHeight,
+    rowHeight,
   } = useListVirtualizer(cdrList, {
-    rowHeight: 38,
-    threshold: 80,
-    resetKey: `${mcuId}:${from}:${to}:${debouncedSearch}`,
+    rowHeight: 56,
+    threshold: 30,
+    resetKey: `${mcuId}:${from}:${to}:${limit}:${debouncedSearch}`,
+  });
+
+  const {
+    containerRef: repTableRef,
+    isVirtualized: repIsVirtualized,
+    handleScroll: repHandleScroll,
+    visibleItems: repVisibleItems,
+    topSpacerHeight: repTopSpacerHeight,
+    bottomSpacerHeight: repBottomSpacerHeight,
+    rowHeight: repRowHeight,
+  } = useListVirtualizer(reports, {
+    rowHeight: 44,
+    threshold: 30,
+    resetKey: `rep:${mcuId}`,
   });
 
   useEffect(() => {
@@ -68,24 +89,24 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say, refreshSig
     async (q = debouncedSearch) => {
       if (!mcuId) return;
       if (from && to && from > to) {
-        setError('Ngày bắt đầu không được lớn hơn ngày kết thúc');
+        setError(t('admin.cdr.invalidDatesErr'));
         return;
       }
       const seq = ++reqSeqRef.current;
       setLoading(true);
       setError(null);
       try {
-        const res = await opsApi.cdr(mcuId, { from, to, search: q.trim(), limit: '200' });
+        const res = await opsApi.cdr(mcuId, { from, to, search: q.trim(), limit });
         if (seq !== reqSeqRef.current) return;
         setCdrList(extractCdr(res));
       } catch (err) {
         if (seq !== reqSeqRef.current) return;
-        setError(getErrorMessage(err, 'Không tải được lịch sử cuộc gọi (CDR)'));
+        setError(getErrorMessage(err, t('admin.cdr.loadLogsErr')));
       } finally {
         if (seq === reqSeqRef.current) setLoading(false);
       }
     },
-    [mcuId, from, to, debouncedSearch]
+    [mcuId, from, to, limit, debouncedSearch, t]
   );
 
   const loadReports = useCallback(async () => {
@@ -96,38 +117,42 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say, refreshSig
       const list = await opsApi.listCdrReports(mcuId);
       setReports(Array.isArray(list) ? list : []);
     } catch (err) {
-      setError(getErrorMessage(err, 'Không tải được báo cáo CDR server'));
+      setError(getErrorMessage(err, t('admin.cdr.loadReportsErr')));
     } finally {
       setReportsLoading(false);
     }
-  }, [mcuId]);
+  }, [mcuId, t]);
 
   useEffect(() => {
-    const t = window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
       if (tab === 'records') void loadRecords();
       else void loadReports();
     }, 0);
-    return () => window.clearTimeout(t);
+    return () => window.clearTimeout(timer);
   }, [tab, loadRecords, loadReports, refreshSignal]);
 
   const openByePacket = async (id: string) => {
     setByeLoading(true);
-    setByeModal({ id, packet: 'Đang tải gói tin SIP BYE...' });
+    setByeModal({ id, packet: t('admin.cdr.byeLoadingText') });
     try {
       const res = await opsApi.getCdrByePacket(mcuId, id);
-      setByeModal({ id, packet: res?.packet || 'Không có dữ liệu SIP BYE.' });
+      setByeModal({ id, packet: res?.packet || t('admin.cdr.byeEmptyText') });
     } catch (err) {
-      setByeModal({ id, packet: `Lỗi tải SIP BYE: ${getErrorMessage(err)}` });
+      setByeModal({ id, packet: t('admin.cdr.byeErrorText', { err: getErrorMessage(err) }) });
     } finally {
       setByeLoading(false);
     }
   };
 
   const createServerReport = async () => {
+    if (from && to && from > to) {
+      setError(t('admin.cdr.invalidDatesErr'));
+      return;
+    }
     setError(null);
     try {
       await opsApi.createCdrReport(mcuId, { from, to, format: reportFormat });
-      say?.(`Đã tạo báo cáo CDR (${reportFormat.toUpperCase()}) trên MCU Vinteo`);
+      say?.(t('admin.cdr.reportCreatedToast', { format: reportFormat.toUpperCase() }));
       await loadReports();
     } catch (err) {
       setError(getErrorMessage(err));
@@ -136,16 +161,16 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say, refreshSig
 
   const exportCsv = () => {
     const header = [
-      'Thời gian',
-      'Hội nghị',
-      'Điểm cầu',
-      'Giao thức',
-      'Thời lượng (s)',
-      'Nguyên nhân ngắt',
-      'Hangup Code',
-      'TX/RX Res',
-      'TX/RX Bitrate',
-      'Mất gói Video TX/RX',
+      t('admin.cdr.csvHeaderTime'),
+      t('admin.cdr.csvHeaderConf'),
+      t('admin.cdr.csvHeaderEndpoint'),
+      t('admin.cdr.csvHeaderProto'),
+      t('admin.cdr.csvHeaderDurSec'),
+      t('admin.cdr.csvHeaderCause'),
+      t('admin.cdr.csvHeaderHangupCode'),
+      t('admin.cdr.csvHeaderRes'),
+      t('admin.cdr.csvHeaderBitrate'),
+      t('admin.cdr.csvHeaderLoss'),
     ];
     const lines = [
       header.join(','),
@@ -181,37 +206,37 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say, refreshSig
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: 1, minHeight: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1, minHeight: 0, overflow: 'hidden' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', flexShrink: 0 }}>
         <div className="ops-workbench-tabs">
           <button
             type="button"
             className={`ops-workbench-tab${tab === 'records' ? ' ops-workbench-tab--active' : ''}`}
             onClick={() => setTab('records')}
           >
-            <History size={12} /> Lịch sử cuộc gọi Chẩn đoán ({cdrList.length})
+            <History size={12} /> {t('admin.cdr.tabDiag', { count: cdrList.length })}
           </button>
           <button
             type="button"
             className={`ops-workbench-tab${tab === 'reports' ? ' ops-workbench-tab--active' : ''}`}
             onClick={() => setTab('reports')}
           >
-            <FileSpreadsheet size={12} /> Báo cáo CDR Server ({reports.length})
+            <FileSpreadsheet size={12} /> {t('admin.cdr.tabReports', { count: reports.length })}
           </button>
         </div>
       </div>
 
-      {error && <div className="ops-error-box">{error}</div>}
+      {error && <div className="ops-error-box" style={{ flexShrink: 0 }}>{error}</div>}
 
       {/* TAB 1: DIAGNOSTIC CDR RECORDS */}
       {tab === 'records' && (
         <>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', flexShrink: 0 }}>
             <div className="ops-search-box" style={{ flex: 1, minWidth: 220 }}>
               <Search size={13} color="var(--text-dim)" />
               <input
                 className="ops-bare-input"
-                placeholder="Tìm tên phòng họp, điểm cầu trong lịch sử CDR..."
+                placeholder={t('admin.cdr.searchPlaceholder')}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={(e) => {
@@ -219,13 +244,23 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say, refreshSig
                 }}
               />
             </div>
-            <input className="ops-input ops-input--sm" type="date" aria-label="Từ ngày" value={from} onChange={(e) => setFrom(e.target.value)} />
-            <input className="ops-input ops-input--sm" type="date" aria-label="Đến ngày" value={to} onChange={(e) => setTo(e.target.value)} />
+            <input className="ops-input ops-input--sm" type="date" aria-label={t('admin.cdr.fromLabel')} value={from} onChange={(e) => setFrom(e.target.value)} />
+            <input className="ops-input ops-input--sm" type="date" aria-label={t('admin.cdr.toLabel')} value={to} onChange={(e) => setTo(e.target.value)} />
+            <select
+              className="ops-select ops-select--sm"
+              aria-label={t('admin.cdr.limitAria')}
+              value={limit}
+              onChange={(e) => setLimit(e.target.value)}
+            >
+              <option value="200">{t('admin.cdr.limitRowsOption', { count: 200 })}</option>
+              <option value="500">{t('admin.cdr.limitRowsOption', { count: 500 })}</option>
+              <option value="1000">{t('admin.cdr.limitRowsOption', { count: 1000 })}</option>
+            </select>
             <button type="button" className="ops-btn ops-btn--sm ops-btn--primary" onClick={() => void loadRecords()} disabled={loading}>
-              <RefreshCw size={12} className={loading ? 'ops-spin' : ''} /> Tra cứu
+              <RefreshCw size={12} className={loading ? 'ops-spin' : ''} /> {t('admin.cdr.lookupBtn')}
             </button>
             <button type="button" className="ops-btn ops-btn--sm" onClick={exportCsv} disabled={cdrList.length === 0}>
-              <Download size={12} /> Xuất CSV
+              <Download size={12} /> {t('admin.cdr.exportCsvBtn')}
             </button>
           </div>
 
@@ -235,34 +270,30 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say, refreshSig
             style={{ flex: 1, minHeight: 180, overflow: 'auto' }}
             onScroll={isVirtualized ? handleScroll : undefined}
           >
-            <table className="rmx-table rmx-grid">
+            <table className="rmx-table rmx-grid rmx-table--vrow-56">
               <thead>
                 <tr>
-                  <th>Thời điểm</th>
-                  <th>Phòng</th>
-                  <th>Điểm cầu</th>
-                  <th>Giao thức</th>
-                  <th>Thời lượng</th>
-                  <th>Nguyên nhân / Mã ngắt</th>
-                  <th>TX / RX Video</th>
-                  <th>Mất gói</th>
-                  <th style={{ textAlign: 'right' }}>SIP BYE</th>
+                  <th>{t('admin.cdr.colTime')}</th>
+                  <th>{t('admin.cdr.colRoom')}</th>
+                  <th>{t('admin.cdr.colEndpoint')}</th>
+                  <th>{t('admin.cdr.colProtocol')}</th>
+                  <th>{t('admin.cdr.colDuration')}</th>
+                  <th>{t('admin.cdr.colCauseCode')}</th>
+                  <th>{t('admin.cdr.colTxRxVideo')}</th>
+                  <th>{t('admin.cdr.colPacketLoss')}</th>
+                  <th style={{ textAlign: 'right' }}>{t('admin.cdr.colSipBye')}</th>
                 </tr>
               </thead>
               <tbody>
                 {cdrList.length === 0 ? (
                   <tr>
                     <td colSpan={9} style={{ padding: '24px 14px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                      {loading ? 'Đang tải dữ liệu CDR...' : 'Không có dữ liệu CDR trong khoảng thời gian đã chọn.'}
+                      {loading ? t('admin.cdr.loadingLogs') : t('admin.cdr.emptyLogs')}
                     </td>
                   </tr>
                 ) : (
                   <>
-                    {topSpacerHeight > 0 && (
-                      <tr aria-hidden="true">
-                        <td colSpan={9} style={{ height: topSpacerHeight, padding: 0, border: 0 }} />
-                      </tr>
-                    )}
+                    <VirtualSpacerRow height={topSpacerHeight} colSpan={9} rowHeight={rowHeight} />
                     {visibleItems.map((r, idx) => {
                       const row = r as Record<string, unknown>;
                       const rawTs = row.callDate ?? row.eventDate;
@@ -282,7 +313,7 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say, refreshSig
                           <td className="ops-mono">{String(r.protocol || '—')}</td>
                           <td className="ops-mono ops-tabular">{r.duration != null ? formatDuration(Number(r.duration)) : '—'}</td>
                           <td style={{ fontSize: 11 }}>
-                            <span>{r.disconnectCause || 'NORMAL_CLEARING'}</span>
+                            <span>{r.disconnectCause || t('admin.cdr.defaultCause')}</span>
                             {r.hangupCode != null && (
                               <span className="ops-badge" style={{ marginLeft: 5 }}>
                                 #{r.hangupCode}
@@ -305,10 +336,10 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say, refreshSig
                               <button
                                 type="button"
                                 className="ops-btn ops-btn--xs"
-                                title="Xem gói tin SIP BYE chẩn đoán"
+                                title={t('admin.cdr.inspectTitle')}
                                 onClick={() => void openByePacket(id)}
                               >
-                                <FileText size={11} /> BYE
+                                <FileText size={11} /> {t('admin.cdr.byeBtnLabel')}
                               </button>
                             ) : (
                               '—'
@@ -317,11 +348,7 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say, refreshSig
                         </tr>
                       );
                     })}
-                    {bottomSpacerHeight > 0 && (
-                      <tr aria-hidden="true">
-                        <td colSpan={9} style={{ height: bottomSpacerHeight, padding: 0, border: 0 }} />
-                      </tr>
-                    )}
+                    <VirtualSpacerRow height={bottomSpacerHeight} colSpan={9} rowHeight={rowHeight} />
                   </>
                 )}
               </tbody>
@@ -333,80 +360,82 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say, refreshSig
       {/* TAB 2: SERVER CDR REPORTS */}
       {tab === 'reports' && (
         <>
-          <div className="ops-subpanel" style={{ padding: 10, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            <input className="ops-input ops-input--sm" type="date" aria-label="Từ ngày báo cáo" value={from} onChange={(e) => setFrom(e.target.value)} />
-            <input className="ops-input ops-input--sm" type="date" aria-label="Đến ngày báo cáo" value={to} onChange={(e) => setTo(e.target.value)} />
-            <select className="ops-select ops-select--sm" value={reportFormat} onChange={(e) => setReportFormat(e.target.value)}>
+          <div className="ops-subpanel" style={{ padding: 10, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', flexShrink: 0 }}>
+            <input className="ops-input ops-input--sm" type="date" aria-label={t('admin.cdr.repFromAria')} value={from} onChange={(e) => setFrom(e.target.value)} />
+            <input className="ops-input ops-input--sm" type="date" aria-label={t('admin.cdr.repToAria')} value={to} onChange={(e) => setTo(e.target.value)} />
+            <select className="ops-select ops-select--sm" aria-label={t('admin.cdr.repFormatAria')} value={reportFormat} onChange={(e) => setReportFormat(e.target.value)}>
               <option value="csv">CSV</option>
-              <option value="xlsx">Excel (XLSX)</option>
+              <option value="xlsx">{t('admin.cdr.repExcelOption')}</option>
               <option value="pdf">PDF</option>
             </select>
             <button type="button" className="ops-btn ops-btn--sm ops-btn--primary" onClick={() => void createServerReport()}>
-              <Plus size={12} /> Tạo báo cáo CDR trên MCU
+              <Plus size={12} /> {t('admin.cdr.repCreateBtn')}
             </button>
             <button type="button" className="ops-btn ops-btn--sm" disabled={reportsLoading} onClick={() => void loadReports()}>
-              <RefreshCw size={12} className={reportsLoading ? 'ops-spin' : ''} /> Làm mới
+              <RefreshCw size={12} className={reportsLoading ? 'ops-spin' : ''} /> {t('common.refresh')}
             </button>
           </div>
 
-          <div className="rmx-table-wrap" style={{ flex: 1, minHeight: 180, overflow: 'auto' }}>
-            <table className="rmx-table rmx-grid">
+          <div
+            ref={repTableRef}
+            className="rmx-table-wrap"
+            style={{ flex: 1, minHeight: 180, overflow: 'auto' }}
+            onScroll={repIsVirtualized ? repHandleScroll : undefined}
+          >
+            <table className="rmx-table rmx-grid rmx-table--vrow-44">
               <thead>
                 <tr>
-                  <th>Tên báo cáo</th>
-                  <th>Định dạng</th>
-                  <th>Khoảng thời gian</th>
-                  <th>Trạng thái</th>
-                  <th style={{ width: 120, textAlign: 'right' }}>Thao tác</th>
+                  <th>{t('admin.cdr.repColName')}</th>
+                  <th>{t('admin.cdr.repColFormat')}</th>
+                  <th>{t('admin.cdr.repColRange')}</th>
+                  <th>{t('admin.cdr.repColStatus')}</th>
+                  <th style={{ width: 120, textAlign: 'right' }}>{t('admin.cdr.repColActions')}</th>
                 </tr>
               </thead>
               <tbody>
                 {reports.length === 0 ? (
                   <tr>
                     <td colSpan={5} style={{ padding: 20, textAlign: 'center', color: 'var(--text-muted)' }}>
-                      {reportsLoading ? 'Đang tải...' : 'Chưa có báo cáo CDR server nào.'}
+                      {reportsLoading ? t('common.loading') : t('admin.cdr.repEmpty')}
                     </td>
                   </tr>
                 ) : (
-                  reports.map((rep) => (
-                    <tr key={rep.id}>
-                      <td style={{ fontWeight: 600 }}>{rep.name || `Báo cáo #${rep.id}`}</td>
-                      <td className="ops-mono">{(rep.format || 'csv').toUpperCase()}</td>
-                      <td className="ops-mono" style={{ fontSize: 11 }}>
-                        {rep.from || '—'} → {rep.to || '—'}
-                      </td>
-                      <td>
-                        <span className="ops-badge ops-badge--emerald">{rep.status || 'ready'}</span>
-                      </td>
-                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                        <div style={{ display: 'inline-flex', gap: 4 }}>
-                          <a
-                            className="ops-btn ops-btn--xs ops-btn--sky-soft"
-                            style={{ textDecoration: 'none' }}
-                            href={opsApi.cdrReportDownloadUrl(mcuId, rep.id)}
-                            download
-                          >
-                            <Download size={11} /> Tải
-                          </a>
-                          <button
-                            type="button"
-                            className="ops-btn ops-btn--xs ops-btn--red-soft"
-                            onClick={async () => {
-                              try {
-                                await opsApi.deleteCdrReport(mcuId, rep.id);
-                                say?.(`Đã xóa báo cáo "${rep.name || rep.id}"`);
-                                await loadReports();
-                              } catch (err) {
-                                setError(getErrorMessage(err));
-                              }
-                            }}
-                          >
-                            <Trash2 size={11} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
+                  <>
+                    <VirtualSpacerRow height={repTopSpacerHeight} colSpan={5} rowHeight={repRowHeight} />
+                    {repVisibleItems.map((rep) => (
+                      <tr key={rep.id}>
+                        <td style={{ fontWeight: 600 }}>{rep.name || t('admin.cdr.repDefaultName', { id: rep.id })}</td>
+                        <td className="ops-mono">{(rep.format || 'csv').toUpperCase()}</td>
+                        <td className="ops-mono" style={{ fontSize: 11 }}>
+                          {rep.from || '—'} → {rep.to || '—'}
+                        </td>
+                        <td>
+                          <span className="ops-badge ops-badge--emerald">{rep.status || t('admin.cdr.repDefaultStatus')}</span>
+                        </td>
+                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          <div style={{ display: 'inline-flex', gap: 4 }}>
+                            <a
+                              className="ops-btn ops-btn--xs ops-btn--sky-soft"
+                              style={{ textDecoration: 'none' }}
+                              href={opsApi.cdrReportDownloadUrl(mcuId, rep.id)}
+                              download
+                            >
+                              <Download size={11} /> {t('admin.cdr.repDownloadBtn')}
+                            </a>
+                            <button
+                              type="button"
+                              className="ops-btn ops-btn--xs ops-btn--red-soft"
+                              aria-label={t('admin.cdr.repDeleteAria', { name: rep.name || rep.id })}
+                              onClick={() => setDeleteReportTarget(rep)}
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                    <VirtualSpacerRow height={repBottomSpacerHeight} colSpan={5} rowHeight={repRowHeight} />
+                  </>
                 )}
               </tbody>
             </table>
@@ -417,8 +446,8 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say, refreshSig
       {/* SIP BYE Packet Viewer Modal */}
       {byeModal && (
         <RmxModal
-          title={`Chẩn đoán SIP BYE Packet · CDR #${byeModal.id}`}
-          ariaLabel="SIP BYE Packet"
+          title={t('admin.cdr.byeModalTitle', { id: byeModal.id })}
+          ariaLabel={t('admin.cdr.byeModalAria')}
           width={620}
           closeOnBackdrop
           onClose={() => setByeModal(null)}
@@ -438,9 +467,30 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say, refreshSig
               overflow: 'auto',
             }}
           >
-            {byeLoading ? 'Đang tải...' : byeModal.packet}
+            {byeLoading ? t('common.loading') : byeModal.packet}
           </pre>
         </RmxModal>
+      )}
+
+      {deleteReportTarget && (
+        <ConfirmDialog
+          title={t('admin.cdr.repDeleteTitle')}
+          message={t('admin.cdr.repDeleteMsg', { name: deleteReportTarget.name || deleteReportTarget.id })}
+          confirmLabel={t('admin.cdr.repDeleteConfirmBtn')}
+          danger
+          onCancel={() => setDeleteReportTarget(null)}
+          onConfirm={async () => {
+            const target = deleteReportTarget;
+            setDeleteReportTarget(null);
+            try {
+              await opsApi.deleteCdrReport(mcuId, target.id);
+              say?.(t('admin.cdr.repDeletedToast', { name: target.name || target.id }));
+              await loadReports();
+            } catch (err) {
+              setError(getErrorMessage(err));
+            }
+          }}
+        />
       )}
     </div>
   );

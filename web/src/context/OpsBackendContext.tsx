@@ -18,6 +18,7 @@ import {
   type VinteoLicenseSummary,
 } from '@/types/vinteo';
 import { getErrorMessage } from '@/utils/formatters';
+import { i18n, translateLicenseBucket } from '@/i18n';
 import { mergeParticipantsWithStructuralSharing } from '@/utils/participantList';
 import {
   OpsAlertsContext,
@@ -34,7 +35,7 @@ const LICENSE_BUCKET_META: Array<{ key: VinteoLicenseBucket['key']; label: strin
   { key: 'hd', label: 'HD' },
   { key: 'sd', label: 'SD' },
   { key: 'webRtc720', label: 'WebRTC' },
-  { key: 'spectator', label: 'Khán giả' },
+  { key: 'spectator', label: 'Spectator' },
 ];
 
 function parseVinteoLicenses(
@@ -50,7 +51,7 @@ function parseVinteoLicenses(
       const used = Number(rec.used ?? 0);
       const total = Number(rec.total ?? 0);
       if (Number.isFinite(used) && Number.isFinite(total)) {
-        buckets.push({ key: meta.key, label: meta.label, used, total });
+        buckets.push({ key: meta.key, label: translateLicenseBucket(meta.key, meta.label), used, total });
       }
     }
   }
@@ -244,7 +245,7 @@ export function OpsBackendProvider({ children }: { children: ReactNode }) {
       clearSessionState();
       setAlerts([]);
       setUnreadAlerts(0);
-      say('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại', 'warn');
+      say(i18n.t('backend.sessionExpired'), 'warn');
     };
     window.addEventListener('ops:unauthorized', onUnauthorized);
     return () => window.removeEventListener('ops:unauthorized', onUnauthorized);

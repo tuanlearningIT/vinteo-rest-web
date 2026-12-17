@@ -1,3 +1,4 @@
+import { i18n } from '@/i18n';
 import { opsApi } from '@/services/opsApi';
 import type {
   CalendarSettings,
@@ -63,7 +64,7 @@ export const DEFAULT_CALENDAR_SETTINGS: CalendarSettings = {
 
 export const DYNAMIC_POOL_VMR: VmrResource = {
   id: DYNAMIC_POOL_VMR_ID,
-  name: 'Phòng họp Tạo động (Auto Conference)',
+  name: 'Dynamic Conference Pool',
   alias: 'dyn-*',
   type: 'dynamic_pool',
   color: '#d97706',
@@ -72,8 +73,16 @@ export const DYNAMIC_POOL_VMR: VmrResource = {
   systemLocation: 'Default',
   defaultLayout: '105',
   maxBandwidthKbps: 2048,
-  description: 'Tự động tạo & kết thúc phòng họp trên MCU Vinteo theo lịch',
+  description: '',
 };
+
+export function getDynamicPoolVmr(): VmrResource {
+  return {
+    ...DYNAMIC_POOL_VMR,
+    name: i18n.t('calendar.schedulerApi.dynamicPoolName'),
+    description: i18n.t('calendar.schedulerApi.dynamicPoolDesc'),
+  };
+}
 
 export const INITIAL_VMR_RESOURCES: VmrResource[] = [DYNAMIC_POOL_VMR];
 export const INITIAL_ENDPOINT_RESOURCES: EndpointResource[] = [];
@@ -196,7 +205,7 @@ function buildRealEndpoints(addressEntries: AddressEntry[], directory: Directory
       name: e.name || addr,
       address: addr,
       protocol: e.protocol === 'H323' ? 'h323' : 'sip',
-      roomLocation: 'Danh bạ chung',
+      roomLocation: i18n.t('calendar.schedulerApi.sharedDirectory'),
       color: VMR_COLOR_PALETTE[out.length % VMR_COLOR_PALETTE.length],
       online: false,
     });
@@ -232,7 +241,7 @@ function buildRealVmrs(
     const layout = c.layout && MOSAICS[c.layout] ? c.layout : '105';
     return {
       id,
-      name: c.name || `Phòng ${alias}`,
+      name: c.name || i18n.t('calendar.schedulerApi.roomFallbackName', { alias }),
       alias,
       type: 'static',
       color: pref.color || VMR_COLOR_PALETTE[idx % VMR_COLOR_PALETTE.length],
@@ -241,10 +250,10 @@ function buildRealVmrs(
       systemLocation: 'Default',
       defaultLayout: pref.defaultLayout || layout,
       maxBandwidthKbps: pref.maxBandwidthKbps || c.anonymousBandwidth || c.maxBandwidthTx || 2048,
-      description: `Phòng hội nghị Vinteo #${alias}`,
+      description: i18n.t('calendar.schedulerApi.roomFallbackDesc', { alias }),
     };
   });
-  return [DYNAMIC_POOL_VMR, ...statics];
+  return [getDynamicPoolVmr(), ...statics];
 }
 
 function mapScheduleStatus(st?: string): RoomLifecycleStatus {
@@ -266,7 +275,7 @@ function mapScheduledToEvent(
   const matchedVmr = vmrs.find((v) => v.id === s.conf || v.alias === s.conf);
   const vmrId = meta?.vmrId || matchedVmr?.id || DYNAMIC_POOL_VMR_ID;
   const vmrAlias = s.conf || matchedVmr?.alias || '';
-  const vmrName = meta?.vmrName || matchedVmr?.name || `Phòng ${vmrAlias || s.id}`;
+  const vmrName = meta?.vmrName || matchedVmr?.name || i18n.t('calendar.schedulerApi.roomFallbackName', { alias: vmrAlias || s.id });
 
   const endpointIds: string[] = meta?.endpointIds?.length
     ? meta.endpointIds
@@ -288,7 +297,7 @@ function mapScheduledToEvent(
   return {
     id: s.id,
     seriesId: meta?.seriesId,
-    title: s.title || 'Cuộc họp Vinteo',
+    title: s.title || i18n.t('calendar.schedulerApi.meetingFallbackTitle'),
     description: '',
     startAt,
     endAt,

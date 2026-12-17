@@ -12,6 +12,7 @@ import {
   SlidersHorizontal,
   Type,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { RmxModal } from '@/components/RmxModal';
 import { SmartLayoutPicker } from '@/components/SmartLayoutPicker';
 import { opsApi } from '@/services';
@@ -37,8 +38,6 @@ export interface ParticipantAdvancedModalProps {
 
 type ModalTab = 'settings' | 'layout' | 'audio';
 
-const PERSONAL_AUTO_OPTION = { code: 'auto', label: 'Theo phòng (Auto)' } as const;
-
 export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
   mcuId,
   confId,
@@ -48,9 +47,14 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
   onClose,
   say,
 }) => {
+  const { t } = useTranslation();
   const [tab, setTab] = useState<ModalTab>('settings');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const personalAutoOption = useMemo(
+    () => ({ code: 'auto', label: t('participants.advPersonalAutoLabel') }),
+    [t]
+  );
 
   // Settings tab (Vinteo 2.42.4 ParticipantSettings)
   const [settings, setSettings] = useState<ParticipantSettings>({
@@ -97,11 +101,11 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
         if (typeof s.watermark === 'string') setWatermarkText(s.watermark);
       }
     } catch (err) {
-      say(`Không tải được cấu hình điểm cầu: ${getErrorMessage(err)}`, 'warn');
+      say(t('participants.advLoadSettingsErr', { err: getErrorMessage(err) }), 'warn');
     } finally {
       setLoading(false);
     }
-  }, [mcuId, confId, pid, say]);
+  }, [mcuId, confId, pid, say, t]);
 
   const loadLayoutTab = useCallback(async () => {
     setLoading(true);
@@ -117,11 +121,11 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
         });
       }
     } catch (err) {
-      say(`Không tải được bố cục riêng: ${getErrorMessage(err)}`, 'warn');
+      say(t('participants.advLoadLayoutErr', { err: getErrorMessage(err) }), 'warn');
     } finally {
       setLoading(false);
     }
-  }, [mcuId, confId, pid, say]);
+  }, [mcuId, confId, pid, say, t]);
 
   const loadAudioTab = useCallback(async () => {
     setLoading(true);
@@ -135,11 +139,11 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
         setPartAudio((prev) => ({ ...prev, ...partCh }));
       }
     } catch (err) {
-      say(`Không tải được kênh âm thanh phiên dịch: ${getErrorMessage(err)}`, 'warn');
+      say(t('participants.advLoadAudioErr', { err: getErrorMessage(err) }), 'warn');
     } finally {
       setLoading(false);
     }
-  }, [mcuId, confId, pid, say]);
+  }, [mcuId, confId, pid, say, t]);
 
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -164,9 +168,9 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
     try {
       const updated = await opsApi.updateParticipantSettings(mcuId, confId, pid, settings);
       if (updated) setSettings((prev) => ({ ...prev, ...updated }));
-      say(`Đã cập nhật cấu hình cho ${participant.name || pid}`, 'info');
+      say(t('participants.advSettingsSaved', { name: participant.name || pid }), 'info');
     } catch (err) {
-      say(`Lỗi lưu cấu hình: ${getErrorMessage(err)}`, 'error');
+      say(t('participants.advSettingsErr', { err: getErrorMessage(err) }), 'error');
     } finally {
       setSaving(false);
     }
@@ -176,9 +180,9 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
     setSaving(true);
     try {
       await opsApi.updateParticipantWatermark(mcuId, confId, pid, watermarkText.trim());
-      say(`Đã cập nhật Watermark cho ${participant.name || pid}`, 'info');
+      say(t('participants.advWatermarkSaved', { name: participant.name || pid }), 'info');
     } catch (err) {
-      say(`Lỗi Watermark: ${getErrorMessage(err)}`, 'error');
+      say(t('participants.advWatermarkErr', { err: getErrorMessage(err) }), 'error');
     } finally {
       setSaving(false);
     }
@@ -191,9 +195,9 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
         text: titerText.trim() || participant.name || pid,
         duration: Math.max(1, Math.min(120, Number(titerDuration) || 5)),
       });
-      say(`Đã hiển thị nhãn tên (Titer) cho ${participant.name || pid}`, 'info');
+      say(t('participants.advTiterSaved', { name: participant.name || pid }), 'info');
     } catch (err) {
-      say(`Lỗi Titer: ${getErrorMessage(err)}`, 'error');
+      say(t('participants.advTiterErr', { err: getErrorMessage(err) }), 'error');
     } finally {
       setSaving(false);
     }
@@ -206,9 +210,9 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
         text: statusBarText.trim() || undefined,
         show: true,
       });
-      say(`Đã gửi thanh trạng thái (Status Bar) tới ${participant.name || pid}`, 'info');
+      say(t('participants.advStatusBarSaved', { name: participant.name || pid }), 'info');
     } catch (err) {
-      say(`Lỗi Status Bar: ${getErrorMessage(err)}`, 'error');
+      say(t('participants.advStatusBarErr', { err: getErrorMessage(err) }), 'error');
     } finally {
       setSaving(false);
     }
@@ -235,9 +239,9 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
           hideSelf: !!saved.hideSelf,
         });
       }
-      say(`Đã lưu bố cục cá nhân cho ${participant.name || pid}`, 'info');
+      say(t('participants.advLayoutSaved', { name: participant.name || pid }), 'info');
     } catch (err) {
-      say(`Lỗi lưu bố cục cá nhân: ${getErrorMessage(err)}`, 'error');
+      say(t('participants.advLayoutErr', { err: getErrorMessage(err) }), 'error');
     } finally {
       setSaving(false);
     }
@@ -251,9 +255,9 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
         speakChannel: partAudio.speakChannel || null,
       });
       if (saved) setPartAudio((prev) => ({ ...prev, ...saved }));
-      say(`Đã cập nhật kênh âm thanh cho ${participant.name || pid}`, 'info');
+      say(t('participants.advAudioSaved', { name: participant.name || pid }), 'info');
     } catch (err) {
-      say(`Lỗi lưu kênh âm thanh: ${getErrorMessage(err)}`, 'error');
+      say(t('participants.advAudioErr', { err: getErrorMessage(err) }), 'error');
     } finally {
       setSaving(false);
     }
@@ -267,10 +271,10 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
       title={
         <>
           <SlidersHorizontal size={14} color="var(--text-accent)" />
-          Điều khiển nâng cao: {participant.name || pid}
+          {t('participants.advancedModalTitle', { name: participant.name || pid })}
         </>
       }
-      ariaLabel={`Điều khiển nâng cao ${participant.name || pid}`}
+      ariaLabel={t('participants.advancedModalAria', { name: participant.name || pid })}
       width={680}
       closeOnBackdrop
       onClose={onClose}
@@ -278,10 +282,10 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
       footer={
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
           <span className="ops-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-            {pid} · {participant.protocol || 'SIP'} · {participant.online ? 'Đang kết nối' : 'Ngoại tuyến'}
+            {pid} · {participant.protocol || 'SIP'} · {participant.online ? t('participants.quickSelectConnected') : t('participants.statusDisconnected')}
           </span>
           <button type="button" className="ops-btn ops-btn--sm" onClick={onClose}>
-            Đóng
+            {t('common.close')}
           </button>
         </div>
       }
@@ -293,27 +297,27 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
           className={`ops-workbench-tab${tab === 'settings' ? ' ops-workbench-tab--active' : ''}`}
           onClick={() => setTab('settings')}
         >
-          <SlidersHorizontal size={12} /> Thông số, Titer & Ảnh chụp
+          <SlidersHorizontal size={12} /> {t('participants.advTabSettings')}
         </button>
         <button
           type="button"
           className={`ops-workbench-tab${tab === 'layout' ? ' ops-workbench-tab--active' : ''}`}
           onClick={() => setTab('layout')}
         >
-          <LayoutGrid size={12} /> Bố cục riêng (Personal Layout)
+          <LayoutGrid size={12} /> {t('participants.advTabLayout')}
         </button>
         <button
           type="button"
           className={`ops-workbench-tab${tab === 'audio' ? ' ops-workbench-tab--active' : ''}`}
           onClick={() => setTab('audio')}
         >
-          <Headphones size={12} /> Kênh phiên dịch (Audio)
+          <Headphones size={12} /> {t('participants.advTabAudio')}
         </button>
       </div>
 
       {loading && (
         <div style={{ fontSize: 11.5, color: 'var(--text-muted)', padding: '4px 0' }}>
-          Đang đồng bộ dữ liệu từ MCU Vinteo...
+          {t('participants.advLoading')}
         </div>
       )}
 
@@ -323,10 +327,10 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             {/* Left: Video / Audio Settings */}
             <div className="ops-panel" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div style={{ fontSize: 12, fontWeight: 700 }}>Cấu hình truyền dẫn (v1 Settings)</div>
+              <div style={{ fontSize: 12, fontWeight: 700 }}>{t('participants.advTxSettingsHeading')}</div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
                 <label style={{ fontSize: 11, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                  Độ phân giải TX
+                  {t('participants.advTxRes')}
                   <select
                     className="ops-select"
                     value={settings.txResolution || '1280x720'}
@@ -339,7 +343,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
                   </select>
                 </label>
                 <label style={{ fontSize: 11, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                  Độ phân giải RX
+                  {t('participants.advRxRes')}
                   <select
                     className="ops-select"
                     value={settings.rxResolution || '1280x720'}
@@ -352,7 +356,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
                   </select>
                 </label>
                 <label style={{ fontSize: 11, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                  Băng thông TX (kbps)
+                  {t('participants.advTxBw')}
                   <input
                     className="ops-input"
                     type="number"
@@ -364,7 +368,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
                   />
                 </label>
                 <label style={{ fontSize: 11, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                  Băng thông RX (kbps)
+                  {t('participants.advRxBw')}
                   <input
                     className="ops-input"
                     type="number"
@@ -376,7 +380,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
                   />
                 </label>
                 <label style={{ fontSize: 11, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                  TX FPS
+                  {t('participants.advTxFps')}
                   <input
                     className="ops-input"
                     type="number"
@@ -387,7 +391,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
                   />
                 </label>
                 <label style={{ fontSize: 11, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                  Âm lượng Mic / Loa (%)
+                  {t('participants.advVolumes')}
                   <div style={{ display: 'flex', gap: 4 }}>
                     <input
                       className="ops-input"
@@ -397,7 +401,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
                       max={200}
                       value={settings.inVolume ?? 100}
                       onChange={(e) => setSettings((s) => ({ ...s, inVolume: Number(e.target.value) }))}
-                      title="Âm lượng đầu vào (inVolume)"
+                      title={t('participants.advInVolTitle')}
                     />
                     <input
                       className="ops-input"
@@ -407,14 +411,14 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
                       max={200}
                       value={settings.outVolume ?? 100}
                       onChange={(e) => setSettings((s) => ({ ...s, outVolume: Number(e.target.value) }))}
-                      title="Âm lượng đầu ra (outVolume)"
+                      title={t('participants.advOutVolTitle')}
                     />
                   </div>
                 </label>
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
                 <button type="button" className="ops-btn ops-btn--sm ops-btn--primary" disabled={saving} onClick={saveSettings}>
-                  <Save size={12} /> Lưu cấu hình
+                  <Save size={12} /> {t('participants.advSaveConfig')}
                 </button>
                 <button
                   type="button"
@@ -423,7 +427,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
                   onClick={() => void onAction(participant.hidden ? 'show' : 'hide', [pid], !participant.hidden)}
                 >
                   {participant.hidden ? <Eye size={12} /> : <EyeOff size={12} />}
-                  {participant.hidden ? 'Hiện lại trên bố cục' : 'Ẩn khỏi bố cục'}
+                  {participant.hidden ? t('participants.advShowInLayout') : t('participants.advHideFromLayout')}
                 </button>
               </div>
             </div>
@@ -432,7 +436,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
             <div className="ops-panel" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                 <span style={{ fontSize: 12, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  <Camera size={12} color="var(--text-accent)" /> Ảnh chụp luồng (Snapshot)
+                  <Camera size={12} color="var(--text-accent)" /> {t('participants.advSnapshotHeading')}
                 </span>
                 <div style={{ display: 'inline-flex', gap: 4 }}>
                   <button
@@ -458,7 +462,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
                   <button
                     type="button"
                     className="ops-btn ops-btn--xs"
-                    title="Làm mới ảnh chụp"
+                    title={t('participants.advSnapshotRefresh')}
                     onClick={() => setSnapNonce(Date.now())}
                   >
                     <RefreshCw size={11} />
@@ -479,7 +483,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
               >
                 <img
                   src={snapUrl}
-                  alt={`Snapshot ${participant.name || pid}`}
+                  alt={participant.name || pid}
                   style={{ width: '100%', height: '100%', objectFit: 'contain' }}
                 />
               </div>
@@ -489,10 +493,10 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
                   style={{ flex: 1 }}
                   value={watermarkText}
                   onChange={(e) => setWatermarkText(e.target.value)}
-                  placeholder="Chữ đóng dấu (Watermark)..."
+                  placeholder={t('participants.advWatermarkPlaceholder')}
                 />
                 <button type="button" className="ops-btn ops-btn--xs ops-btn--primary" disabled={saving} onClick={saveWatermark}>
-                  Đặt Watermark
+                  {t('participants.advWatermarkBtn')}
                 </button>
               </div>
             </div>
@@ -502,7 +506,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div className="ops-panel" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div style={{ fontSize: 12, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <Type size={12} color="var(--text-accent)" /> Hiện nhãn tên (Show Titer)
+                <Type size={12} color="var(--text-accent)" /> {t('participants.advTiterHeading')}
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
                 <input
@@ -510,7 +514,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
                   style={{ flex: 1 }}
                   value={titerText}
                   onChange={(e) => setTiterText(e.target.value)}
-                  placeholder="Nội dung nhãn tên..."
+                  placeholder={t('participants.advTiterPlaceholder')}
                 />
                 <input
                   className="ops-input"
@@ -520,17 +524,17 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
                   max={120}
                   value={titerDuration}
                   onChange={(e) => setTiterDuration(Number(e.target.value) || 5)}
-                  title="Thời lượng (giây)"
+                  title={t('participants.advTiterDurationTitle')}
                 />
                 <button type="button" className="ops-btn ops-btn--sm ops-btn--primary" disabled={saving} onClick={triggerTiter}>
-                  Hiện
+                  {t('participants.advTiterBtn')}
                 </button>
               </div>
             </div>
 
             <div className="ops-panel" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div style={{ fontSize: 12, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <MessageSquare size={12} color="var(--text-accent)" /> Thanh trạng thái (Status Bar v2)
+                <MessageSquare size={12} color="var(--text-accent)" /> {t('participants.advStatusBarHeading')}
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
                 <input
@@ -538,10 +542,10 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
                   style={{ flex: 1 }}
                   value={statusBarText}
                   onChange={(e) => setStatusBarText(e.target.value)}
-                  placeholder="Thông báo trên thanh trạng thái..."
+                  placeholder={t('participants.advStatusBarPlaceholder')}
                 />
                 <button type="button" className="ops-btn ops-btn--sm ops-btn--primary" disabled={saving} onClick={triggerStatusBar}>
-                  Gửi
+                  {t('participants.advStatusBarBtn')}
                 </button>
               </div>
             </div>
@@ -554,7 +558,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
         <div className="ops-panel" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
-              <span style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Mẫu bố cục riêng:</span>
+              <span style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{t('participants.advPersonalLayoutLabel')}</span>
               <div style={{ width: 210 }}>
                 <SmartLayoutPicker
                   currentCode={activeLayoutCode}
@@ -563,8 +567,8 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
                   }
                   fullWidth
                   size="sm"
-                  headerTitle="Bố cục riêng (Personal Layout)"
-                  autoOption={PERSONAL_AUTO_OPTION}
+                  headerTitle={t('participants.advPersonalLayoutHeader')}
+                  autoOption={personalAutoOption}
                   excludeAutoMosaics
                 />
               </div>
@@ -575,7 +579,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
                 checked={!!personalLayout.hideSelf}
                 onChange={(e) => setPersonalLayout((prev) => ({ ...prev, hideSelf: e.target.checked }))}
               />
-              Ẩn hình chính mình (Hide Self)
+              {t('participants.advHideSelfLabel')}
             </label>
           </div>
 
@@ -583,7 +587,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 8 }}>
               {Array.from({ length: slotCount }, (_, idx) => (
                 <label key={idx} style={{ fontSize: 11, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                  Ô #{idx + 1}
+                  {t('participants.advSlotLabel', { num: idx + 1 })}
                   <select
                     className="ops-select"
                     value={personalLayout.cells?.[idx] || ''}
@@ -596,10 +600,10 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
                       });
                     }}
                   >
-                    <option value="">-- Tự động --</option>
+                    <option value="">{t('participants.advSlotAuto')}</option>
                     {participants.slice(0, 120).map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.name || p.id} {p.online ? '' : '(Offline)'}
+                        {p.name || p.id} {p.online ? '' : `(${t('common.offline')})`}
                       </option>
                     ))}
                   </select>
@@ -610,7 +614,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
             <button type="button" className="ops-btn ops-btn--sm ops-btn--primary" disabled={saving} onClick={savePersonalLayout}>
-              <Save size={12} /> Lưu bố cục riêng
+              <Save size={12} /> {t('participants.advSaveLayoutBtn')}
             </button>
           </div>
         </div>
@@ -620,22 +624,22 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
       {tab === 'audio' && (
         <div className="ops-panel" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ fontSize: 12, fontWeight: 700 }}>
-            Kênh âm thanh phiên dịch (Vinteo v2 Audio Channels)
+            {t('participants.advAudioHeading')}
           </div>
           {!roomChannels.enabled && channelOptions.length === 0 && (
             <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-              Phòng họp chưa kích hoạt kênh phiên dịch nào. Bạn có thể cấu hình danh sách kênh tại tab <b>Media & Kênh âm thanh</b> trong Cấu hình phòng.
+              {t('participants.advAudioEmptyHint')}
             </div>
           )}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
             <label style={{ fontSize: 11.5, display: 'flex', flexDirection: 'column', gap: 4 }}>
-              Kênh nghe (Listen Channel)
+              {t('participants.advListenChannel')}
               <select
                 className="ops-select"
                 value={partAudio.listenChannel ?? ''}
                 onChange={(e) => setPartAudio((prev) => ({ ...prev, listenChannel: e.target.value || null }))}
               >
-                <option value="">Kênh gốc (Floor / Mặc định)</option>
+                <option value="">{t('participants.advFloorChannel')}</option>
                 {channelOptions.map((ch) => (
                   <option key={ch.id} value={ch.id}>
                     {ch.name} ({ch.code || ch.id})
@@ -644,13 +648,13 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
               </select>
             </label>
             <label style={{ fontSize: 11.5, display: 'flex', flexDirection: 'column', gap: 4 }}>
-              Kênh nói / dịch (Speak Channel)
+              {t('participants.advSpeakChannel')}
               <select
                 className="ops-select"
                 value={partAudio.speakChannel ?? ''}
                 onChange={(e) => setPartAudio((prev) => ({ ...prev, speakChannel: e.target.value || null }))}
               >
-                <option value="">Kênh gốc (Floor / Mặc định)</option>
+                <option value="">{t('participants.advFloorChannel')}</option>
                 {channelOptions.map((ch) => (
                   <option key={ch.id} value={ch.id}>
                     {ch.name} ({ch.code || ch.id})
@@ -661,7 +665,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
           </div>
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
             <button type="button" className="ops-btn ops-btn--sm ops-btn--primary" disabled={saving} onClick={savePartAudio}>
-              <Save size={12} /> Lưu kênh âm thanh
+              <Save size={12} /> {t('participants.advSaveAudioBtn')}
             </button>
           </div>
         </div>

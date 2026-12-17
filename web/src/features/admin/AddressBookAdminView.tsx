@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, type FC, type FormEvent } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type FC, type FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   BookOpen,
   BookUser,
@@ -18,10 +19,14 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { VirtualSpacerRow } from '@/components/VirtualSpacerRow';
 import { ContextMenu, useContextMenu } from '@/components/context-menu';
 import { buildAddressBookEntryMenuItems, buildAddressBookGroupMenuItems } from '@/components/context-menu/contextMenuActions';
+import { useListVirtualizer } from '@/hooks';
 import { opsApi } from '@/services';
 import type {
+  AddressEntry,
   AddressGroup,
   SharedAddressbook,
   VinteoAccountGroupItem,
@@ -40,35 +45,67 @@ export interface AddressBookAdminViewProps {
 
 type SubTab = 'mcu-accounts' | 'mcu-groups' | 'mcu-addressbook' | 'console-shared';
 
+function formatProtocolLabel(raw?: string | null): string {
+  const v = String(raw || 'SIP').trim().toUpperCase();
+  if (v === 'WS' || v === 'WEBRTC') return 'WebRTC';
+  if (v === 'H323' || v === 'H.323') return 'H.323';
+  return v || 'SIP';
+}
+
+function normalizeFormProtocol(raw?: string | null): 'sip' | 'h323' | 'ws' {
+  const v = String(raw || 'sip').trim().toLowerCase();
+  if (v === 'ws' || v === 'webrtc') return 'ws';
+  if (v === 'h323' || v === 'h.323') return 'h323';
+  return 'sip';
+}
+
 export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
   mcuId = '',
   say,
   onRefreshData,
   refreshSignal = 0,
 }) => {
+  const { t } = useTranslation();
   const [subTab, setSubTab] = useState<SubTab>(mcuId ? 'mcu-accounts' : 'console-shared');
   const [error, setError] = useState<string | null>(null);
 
   // --- MCU Native Accounts ---
   const [accounts, setAccounts] = useState<VinteoAccountItem[]>([]);
   const [accQuery, setAccQuery] = useState('');
+  const deferredAccQuery = useDeferredValue(accQuery);
   const [accSelected, setAccSelected] = useState<Set<string>>(new Set());
   const [accEditNum, setAccEditNum] = useState<string | null>(null);
   const [accForm, setAccForm] = useState({ number: '', description: '', type: 'sip', email: '', bandwidth: 2048 });
   const [accLoading, setAccLoading] = useState(false);
+  const [accSaving, setAccSaving] = useState(false);
+  const [deleteAccTargets, setDeleteAccTargets] = useState<string[] | null>(null);
+  const headCheckRef = useRef<HTMLInputElement | null>(null);
 
   // --- MCU Account Groups ---
   const [accGroups, setAccGroups] = useState<VinteoAccountGroupItem[]>([]);
+  const [grpQuery, setGrpQuery] = useState('');
+  const deferredGrpQuery = useDeferredValue(grpQuery);
+  const [grpLoading, setGrpLoading] = useState(false);
+  const [grpSaving, setGrpSaving] = useState(false);
   const [grpEditId, setGrpEditId] = useState<string | null>(null);
   const [grpForm, setGrpForm] = useState({ name: '', description: '', accounts: '' });
+  const [deleteGrpTarget, setDeleteGrpTarget] = useState<VinteoAccountGroupItem | null>(null);
 
   // --- MCU Address Book ---
   const [mcuAb, setMcuAb] = useState<VinteoAddressBookItem[]>([]);
+  const [mcuAbQuery, setMcuAbQuery] = useState('');
+  const deferredMcuAbQuery = useDeferredValue(mcuAbQuery);
+  const [mcuAbLoading, setMcuAbLoading] = useState(false);
+  const [mcuAbSaving, setMcuAbSaving] = useState(false);
   const [mcuAbEditId, setMcuAbEditId] = useState<string | null>(null);
   const [mcuAbForm, setMcuAbForm] = useState({ name: '', number: '', protocol: 'SIP', description: '', group: '' });
+  const [deleteMcuAbTarget, setDeleteMcuAbTarget] = useState<VinteoAddressBookItem | null>(null);
 
   // --- Console Shared Addressbook ---
   const [ab, setAb] = useState<SharedAddressbook>({ groups: [], entries: [] });
+  const [sharedQuery, setSharedQuery] = useState('');
+  const deferredSharedQuery = useDeferredValue(sharedQuery);
+  const [sharedLoading, setSharedLoading] = useState(false);
   const [groupName, setGroupName] = useState('');
   const [groupParentId, setGroupParentId] = useState('');
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
@@ -79,16 +116,21 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
   const [savingGroup, setSavingGroup] = useState(false);
   const [savingEntry, setSavingEntry] = useState(false);
   const [deletingEntryId, setDeletingEntryId] = useState<string | null>(null);
+  const [deleteSharedGroupTarget, setDeleteSharedGroupTarget] = useState<AddressGroup | null>(null);
+  const [deleteSharedEntryTarget, setDeleteSharedEntryTarget] = useState<AddressEntry | null>(null);
   const { menuState, openMenu, closeMenu } = useContextMenu();
 
   const loadConsoleAb = useCallback(async () => {
+    setSharedLoading(true);
     setError(null);
     try {
       setAb(await opsApi.addressbook());
     } catch (err) {
-      setError(getErrorMessage(err, 'Không tải được danh bạ dùng chung'));
+      setError(getErrorMessage(err, t('admin.addressbook.loadSharedError')));
+    } finally {
+      setSharedLoading(false);
     }
-  }, []);
+  }, [t]);
 
   const loadMcuAccounts = useCallback(async () => {
     if (!mcuId) return;
@@ -96,58 +138,117 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
     setError(null);
     try {
       const list = await opsApi.mcuAccounts(mcuId);
-      setAccounts(Array.isArray(list) ? list : []);
+      const next = Array.isArray(list) ? list : [];
+      setAccounts(next);
+      const validNums = new Set(next.map((a) => a.number));
+      setAccSelected((prev) => {
+        if (prev.size === 0) return prev;
+        const pruned = new Set(Array.from(prev).filter((n) => validNums.has(n)));
+        return pruned.size === prev.size ? prev : pruned;
+      });
     } catch (err) {
-      setError(`Không tải được tài khoản MCU: ${getErrorMessage(err)}`);
+      setError(`${t('admin.addressbook.loadAccountsError')}: ${getErrorMessage(err)}`);
     } finally {
       setAccLoading(false);
     }
-  }, [mcuId]);
+  }, [mcuId, t]);
 
   const loadMcuGroups = useCallback(async () => {
     if (!mcuId) return;
+    setGrpLoading(true);
     setError(null);
     try {
       const list = await opsApi.mcuAccountGroups(mcuId);
       setAccGroups(Array.isArray(list) ? list : []);
     } catch (err) {
-      setError(`Không tải được nhóm tài khoản MCU: ${getErrorMessage(err)}`);
+      setError(`${t('admin.addressbook.loadGroupsError')}: ${getErrorMessage(err)}`);
+    } finally {
+      setGrpLoading(false);
     }
-  }, [mcuId]);
+  }, [mcuId, t]);
 
   const loadMcuAb = useCallback(async () => {
     if (!mcuId) return;
+    setMcuAbLoading(true);
     setError(null);
     try {
       const list = await opsApi.mcuAddressBook(mcuId);
       setMcuAb(Array.isArray(list) ? list : []);
     } catch (err) {
-      setError(`Không tải được sổ địa chỉ MCU: ${getErrorMessage(err)}`);
+      setError(`${t('admin.addressbook.loadContactsError')}: ${getErrorMessage(err)}`);
+    } finally {
+      setMcuAbLoading(false);
     }
-  }, [mcuId]);
+  }, [mcuId, t]);
 
   useEffect(() => {
-    const t = window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
       if (subTab === 'console-shared') void loadConsoleAb();
       else if (subTab === 'mcu-accounts') void loadMcuAccounts();
       else if (subTab === 'mcu-groups') void loadMcuGroups();
       else if (subTab === 'mcu-addressbook') void loadMcuAb();
     }, 0);
-    return () => window.clearTimeout(t);
+    return () => window.clearTimeout(timer);
   }, [subTab, refreshSignal, loadConsoleAb, loadMcuAccounts, loadMcuGroups, loadMcuAb]);
 
   const filteredAccounts = useMemo(() => {
-    const q = accQuery.trim().toLowerCase();
+    const q = deferredAccQuery.trim().toLowerCase();
     if (!q) return accounts;
     return accounts.filter((a) =>
-      `${a.number} ${a.description || ''} ${a.name || ''} ${a.type || ''} ${a.email || ''}`.toLowerCase().includes(q)
+      `${a.number} ${a.description || ''} ${a.name || ''} ${formatProtocolLabel(a.type)} ${a.email || ''}`
+        .toLowerCase()
+        .includes(q)
     );
-  }, [accounts, accQuery]);
+  }, [accounts, deferredAccQuery]);
+
+  const filteredGroups = useMemo(() => {
+    const q = deferredGrpQuery.trim().toLowerCase();
+    if (!q) return accGroups;
+    return accGroups.filter((g) =>
+      `${g.name} ${g.description || ''} ${(g.accounts || []).join(' ')}`.toLowerCase().includes(q)
+    );
+  }, [accGroups, deferredGrpQuery]);
+
+  const filteredMcuAb = useMemo(() => {
+    const q = deferredMcuAbQuery.trim().toLowerCase();
+    if (!q) return mcuAb;
+    return mcuAb.filter((c) =>
+      `${c.name} ${c.number} ${c.protocol || ''} ${c.group || ''} ${c.description || ''}`.toLowerCase().includes(q)
+    );
+  }, [mcuAb, deferredMcuAbQuery]);
+
+  // --- Select-All state for MCU Accounts ---
+  const filteredAccountNums = useMemo(() => filteredAccounts.map((a) => a.number), [filteredAccounts]);
+  const selectedFilteredCount = useMemo(
+    () => filteredAccountNums.reduce((cnt, num) => cnt + (accSelected.has(num) ? 1 : 0), 0),
+    [filteredAccountNums, accSelected]
+  );
+  const allAccChecked = filteredAccountNums.length > 0 && selectedFilteredCount === filteredAccountNums.length;
+  const someAccChecked = selectedFilteredCount > 0 && selectedFilteredCount < filteredAccountNums.length;
+
+  useEffect(() => {
+    if (headCheckRef.current) {
+      headCheckRef.current.indeterminate = someAccChecked;
+    }
+  }, [someAccChecked]);
+
+  const toggleAllAccounts = () => {
+    setAccSelected((prev) => {
+      const next = new Set(prev);
+      if (allAccChecked) {
+        for (const num of filteredAccountNums) next.delete(num);
+      } else {
+        for (const num of filteredAccountNums) next.add(num);
+      }
+      return next;
+    });
+  };
 
   // --- MCU Accounts Handlers ---
   const saveMcuAccount = async (e: FormEvent) => {
     e.preventDefault();
-    if (!mcuId || !accForm.number.trim()) return;
+    if (!mcuId || accSaving || !accForm.number.trim()) return;
+    setAccSaving(true);
     setError(null);
     try {
       const body: Partial<VinteoAccountItem> = {
@@ -160,10 +261,10 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
       };
       if (accEditNum) {
         await opsApi.updateMcuAccount(mcuId, accEditNum, body);
-        say?.(`Đã cập nhật tài khoản MCU ${accEditNum}`);
+        say?.(t('admin.addressbook.accUpdated', { number: accEditNum }));
       } else {
         await opsApi.createMcuAccount(mcuId, body);
-        say?.(`Đã tạo tài khoản MCU ${body.number}`);
+        say?.(t('admin.addressbook.accCreated', { number: body.number }));
       }
       setAccEditNum(null);
       setAccForm({ number: '', description: '', type: 'sip', email: '', bandwidth: 2048 });
@@ -171,6 +272,8 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
       onRefreshData();
     } catch (err) {
       setError(getErrorMessage(err));
+    } finally {
+      setAccSaving(false);
     }
   };
 
@@ -179,8 +282,16 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
     setError(null);
     try {
       await opsApi.deleteMcuAccounts(mcuId, numbers);
-      setAccSelected(new Set());
-      say?.(`Đã xóa ${numbers.length} tài khoản MCU`);
+      setAccSelected((prev) => {
+        const next = new Set(prev);
+        for (const n of numbers) next.delete(n);
+        return next;
+      });
+      if (accEditNum && numbers.includes(accEditNum)) {
+        setAccEditNum(null);
+        setAccForm({ number: '', description: '', type: 'sip', email: '', bandwidth: 2048 });
+      }
+      say?.(t('admin.addressbook.accBulkDeleted', { count: numbers.length }));
       await loadMcuAccounts();
       onRefreshData();
     } catch (err) {
@@ -191,36 +302,45 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
   // --- MCU Account Groups Handlers ---
   const saveMcuGroup = async (e: FormEvent) => {
     e.preventDefault();
-    if (!mcuId || !grpForm.name.trim()) return;
+    if (!mcuId || grpSaving || !grpForm.name.trim()) return;
+    setGrpSaving(true);
     setError(null);
     try {
+      const uniqueAccounts = Array.from(
+        new Set(
+          grpForm.accounts
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        )
+      );
       const payload: Partial<VinteoAccountGroupItem> = {
         name: grpForm.name.trim(),
         description: grpForm.description.trim() || undefined,
-        accounts: grpForm.accounts
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean),
+        accounts: uniqueAccounts,
       };
       if (grpEditId) {
         await opsApi.updateMcuAccountGroup(mcuId, grpEditId, payload);
-        say?.(`Đã cập nhật nhóm "${payload.name}"`);
+        say?.(t('admin.addressbook.grpUpdated', { name: payload.name }));
       } else {
         await opsApi.createMcuAccountGroup(mcuId, payload);
-        say?.(`Đã tạo nhóm tài khoản MCU "${payload.name}"`);
+        say?.(t('admin.addressbook.grpCreated', { name: payload.name }));
       }
       setGrpEditId(null);
       setGrpForm({ name: '', description: '', accounts: '' });
       await loadMcuGroups();
     } catch (err) {
       setError(getErrorMessage(err));
+    } finally {
+      setGrpSaving(false);
     }
   };
 
   // --- MCU Address Book Handlers ---
   const saveMcuContact = async (e: FormEvent) => {
     e.preventDefault();
-    if (!mcuId || !mcuAbForm.name.trim() || !mcuAbForm.number.trim()) return;
+    if (!mcuId || mcuAbSaving || !mcuAbForm.name.trim() || !mcuAbForm.number.trim()) return;
+    setMcuAbSaving(true);
     setError(null);
     try {
       const payload: Partial<VinteoAddressBookItem> = {
@@ -232,32 +352,99 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
       };
       if (mcuAbEditId) {
         await opsApi.updateMcuAddressBookContact(mcuId, mcuAbEditId, payload);
-        say?.(`Đã cập nhật danh bạ MCU "${payload.name}"`);
+        say?.(t('admin.addressbook.ctUpdated', { name: payload.name }));
       } else {
         await opsApi.createMcuAddressBookContact(mcuId, payload);
-        say?.(`Đã thêm "${payload.name}" vào Sổ địa chỉ MCU`);
+        say?.(t('admin.addressbook.ctCreated', { name: payload.name }));
       }
       setMcuAbEditId(null);
       setMcuAbForm({ name: '', number: '', protocol: 'SIP', description: '', group: '' });
       await loadMcuAb();
     } catch (err) {
       setError(getErrorMessage(err));
+    } finally {
+      setMcuAbSaving(false);
     }
   };
 
   // --- Console Shared Addressbook Memos & Handlers ---
   const tree = useMemo(() => buildAddressBookTree(ab.groups, ab.entries), [ab]);
   const flatNodes = useMemo(() => flattenAddressTree(tree.roots), [tree.roots]);
+  const groupNameMap = useMemo(() => new Map(ab.groups.map((g) => [g.id, g.name])), [ab.groups]);
   const invalidParentSet = useMemo(
     () => (editingGroupId ? getInvalidParentIds(ab.groups, editingGroupId) : new Set<string>()),
     [ab.groups, editingGroupId]
   );
 
   const visibleEntries = useMemo(() => {
-    if (!selectedGroupId) return ab.entries;
-    const node = flatNodes.find((n) => n.group.id === selectedGroupId);
-    return node ? node.allEntries : ab.entries.filter((e) => e.groupId === selectedGroupId);
-  }, [ab.entries, flatNodes, selectedGroupId]);
+    const base = !selectedGroupId
+      ? ab.entries
+      : flatNodes.find((n) => n.group.id === selectedGroupId)?.allEntries ||
+        ab.entries.filter((e) => e.groupId === selectedGroupId);
+    const q = deferredSharedQuery.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter((item) => {
+      const grp = item.groupId ? groupNameMap.get(item.groupId) || '' : '';
+      return `${item.name} ${item.address} ${item.protocol} ${grp}`.toLowerCase().includes(q);
+    });
+  }, [ab.entries, flatNodes, selectedGroupId, deferredSharedQuery, groupNameMap]);
+
+  // --- Window Virtualizers (matching ParticipantGroupPanel pattern) ---
+  const {
+    containerRef: accTableRef,
+    isVirtualized: accIsVirtualized,
+    handleScroll: accHandleScroll,
+    visibleItems: accVisibleItems,
+    topSpacerHeight: accTopSpacerHeight,
+    bottomSpacerHeight: accBottomSpacerHeight,
+    rowHeight: accRowHeight,
+  } = useListVirtualizer(filteredAccounts, {
+    rowHeight: 44,
+    threshold: 30,
+    resetKey: `acc:${mcuId}:${deferredAccQuery}`,
+  });
+
+  const {
+    containerRef: grpTableRef,
+    isVirtualized: grpIsVirtualized,
+    handleScroll: grpHandleScroll,
+    visibleItems: grpVisibleItems,
+    topSpacerHeight: grpTopSpacerHeight,
+    bottomSpacerHeight: grpBottomSpacerHeight,
+    rowHeight: grpRowHeight,
+  } = useListVirtualizer(filteredGroups, {
+    rowHeight: 44,
+    threshold: 30,
+    resetKey: `grp:${mcuId}:${deferredGrpQuery}`,
+  });
+
+  const {
+    containerRef: mcuAbTableRef,
+    isVirtualized: mcuAbIsVirtualized,
+    handleScroll: mcuAbHandleScroll,
+    visibleItems: mcuAbVisibleItems,
+    topSpacerHeight: mcuAbTopSpacerHeight,
+    bottomSpacerHeight: mcuAbBottomSpacerHeight,
+    rowHeight: mcuAbRowHeight,
+  } = useListVirtualizer(filteredMcuAb, {
+    rowHeight: 44,
+    threshold: 30,
+    resetKey: `mcuab:${mcuId}:${deferredMcuAbQuery}`,
+  });
+
+  const {
+    containerRef: sharedTableRef,
+    isVirtualized: sharedIsVirtualized,
+    handleScroll: sharedHandleScroll,
+    visibleItems: sharedVisibleItems,
+    topSpacerHeight: sharedTopSpacerHeight,
+    bottomSpacerHeight: sharedBottomSpacerHeight,
+    rowHeight: sharedRowHeight,
+  } = useListVirtualizer(visibleEntries, {
+    rowHeight: 44,
+    threshold: 30,
+    resetKey: `shared:${selectedGroupId || 'all'}:${deferredSharedQuery}`,
+  });
 
   const handleSaveGroup = async (e: FormEvent) => {
     e.preventDefault();
@@ -317,6 +504,25 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
     }
   };
 
+  const handleDeleteEntry = async (item: AddressEntry) => {
+    if (deletingEntryId) return;
+    setDeletingEntryId(item.id);
+    setError(null);
+    try {
+      await opsApi.deleteAddressEntry(item.id);
+      if (editingEntryId === item.id) {
+        setEditingEntryId(null);
+        setEntry({ name: '', address: '', protocol: 'SIP', groupId: selectedGroupId || '' });
+      }
+      onRefreshData();
+      await loadConsoleAb();
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setDeletingEntryId(null);
+    }
+  };
+
   const renderHierarchyNode = (node: AddressTreeNode) => {
     const isCollapsed = !!collapsed[node.group.id];
     const isSel = selectedGroupId === node.group.id;
@@ -349,7 +555,7 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
                   setGroupName(node.group.name);
                   setGroupParentId(node.group.parentId || '');
                 },
-                onDelete: () => void handleDeleteGroup(node.group),
+                onDelete: () => setDeleteSharedGroupTarget(node.group),
               })
             )
           }
@@ -358,6 +564,7 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
             type="button"
             className="ops-btn ops-btn--xs ops-btn--ghost"
             style={{ width: 16, height: 16, padding: 0 }}
+            aria-label={isCollapsed ? t('admin.addressbook.sharedExpandAria', { name: node.group.name }) : t('admin.addressbook.sharedCollapseAria', { name: node.group.name })}
             onClick={(e) => {
               e.stopPropagation();
               setCollapsed((c) => ({ ...c, [node.group.id]: !c[node.group.id] }));
@@ -366,7 +573,10 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
             {node.children.length > 0 ? (isCollapsed ? <ChevronRight size={11} /> : <ChevronDown size={11} />) : <span style={{ width: 11 }} />}
           </button>
           {isCollapsed ? <Folder size={12} color="var(--text-muted)" /> : <FolderOpen size={12} color="var(--text-accent)" />}
-          <span style={{ flex: 1, fontSize: 11.5, fontWeight: isSel ? 700 : 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <span
+            style={{ flex: 1, fontSize: 11.5, fontWeight: isSel ? 700 : 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+            title={node.group.name}
+          >
             {node.group.name}
           </span>
           <span className="ops-mono" style={{ fontSize: 10, color: 'var(--text-dim)' }}>{node.allEntries.length}</span>
@@ -377,8 +587,8 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1, minHeight: 0 }}>
-      <div className="ops-workbench-tabs">
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1, minHeight: 0, overflow: 'hidden' }}>
+      <div className="ops-workbench-tabs" style={{ flexShrink: 0 }}>
         {mcuId && (
           <>
             <button
@@ -386,21 +596,21 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
               className={`ops-workbench-tab${subTab === 'mcu-accounts' ? ' ops-workbench-tab--active' : ''}`}
               onClick={() => setSubTab('mcu-accounts')}
             >
-              <Server size={12} /> Tài khoản MCU ({accounts.length})
+              <Server size={12} /> {t('admin.addressbook.subMcuAccounts', { count: accounts.length })}
             </button>
             <button
               type="button"
               className={`ops-workbench-tab${subTab === 'mcu-groups' ? ' ops-workbench-tab--active' : ''}`}
               onClick={() => setSubTab('mcu-groups')}
             >
-              <Users size={12} /> Nhóm tài khoản MCU ({accGroups.length})
+              <Users size={12} /> {t('admin.addressbook.subMcuGroups', { count: accGroups.length })}
             </button>
             <button
               type="button"
               className={`ops-workbench-tab${subTab === 'mcu-addressbook' ? ' ops-workbench-tab--active' : ''}`}
               onClick={() => setSubTab('mcu-addressbook')}
             >
-              <BookOpen size={12} /> Sổ địa chỉ MCU ({mcuAb.length})
+              <BookOpen size={12} /> {t('admin.addressbook.subMcuContacts', { count: mcuAb.length })}
             </button>
           </>
         )}
@@ -409,24 +619,24 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
           className={`ops-workbench-tab${subTab === 'console-shared' ? ' ops-workbench-tab--active' : ''}`}
           onClick={() => setSubTab('console-shared')}
         >
-          <BookUser size={12} /> Danh bạ dùng chung Console ({ab.entries.length})
+          <BookUser size={12} /> {t('admin.addressbook.subConsoleShared', { count: ab.entries.length })}
         </button>
       </div>
 
-      {error && <div className="ops-error-box">{error}</div>}
+      {error && <div className="ops-error-box" style={{ flexShrink: 0 }}>{error}</div>}
 
       {/* SUB-TAB 1: MCU NATIVE ACCOUNTS */}
       {subTab === 'mcu-accounts' && mcuId && (
         <>
           <form
             className="ops-subpanel"
-            style={{ padding: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}
+            style={{ padding: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', flexShrink: 0 }}
             onSubmit={(e) => void saveMcuAccount(e)}
           >
             <input
               className="ops-input ops-input--sm"
-              style={{ width: 110 }}
-              placeholder="Số (VD: 3001)"
+              style={{ width: 120 }}
+              placeholder={t('admin.addressbook.accNumberPlaceholder')}
               value={accForm.number}
               disabled={!!accEditNum}
               onChange={(e) => setAccForm((f) => ({ ...f, number: e.target.value }))}
@@ -435,12 +645,13 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
             <input
               className="ops-input ops-input--sm"
               style={{ flex: 1, minWidth: 160 }}
-              placeholder="Tên / Mô tả thiết bị"
+              placeholder={t('admin.addressbook.accNamePlaceholder')}
               value={accForm.description}
               onChange={(e) => setAccForm((f) => ({ ...f, description: e.target.value }))}
             />
             <select
               className="ops-select ops-select--sm"
+              aria-label={t('admin.addressbook.accProtoAria')}
               value={accForm.type}
               onChange={(e) => setAccForm((f) => ({ ...f, type: e.target.value }))}
             >
@@ -450,13 +661,14 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
             </select>
             <input
               className="ops-input ops-input--sm"
-              style={{ width: 160 }}
-              placeholder="Email (tùy chọn)"
+              style={{ width: 170 }}
+              placeholder={t('admin.addressbook.accEmailPlaceholder')}
               value={accForm.email}
               onChange={(e) => setAccForm((f) => ({ ...f, email: e.target.value }))}
             />
-            <button type="submit" className="ops-btn ops-btn--sm ops-btn--primary">
-              {accEditNum ? <Save size={12} /> : <Plus size={12} />} {accEditNum ? 'Lưu' : 'Tạo tài khoản'}
+            <button type="submit" className="ops-btn ops-btn--sm ops-btn--primary" disabled={accSaving}>
+              {accSaving ? <Loader2 size={12} className="ops-spin" /> : accEditNum ? <Save size={12} /> : <Plus size={12} />}{' '}
+              {accEditNum ? t('admin.addressbook.accSaveShortBtn') : t('admin.addressbook.accAddBtn')}
             </button>
             {accEditNum && (
               <button
@@ -467,111 +679,147 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
                   setAccForm({ number: '', description: '', type: 'sip', email: '', bandwidth: 2048 });
                 }}
               >
-                <X size={12} /> Hủy
+                <X size={12} /> {t('common.cancel')}
               </button>
             )}
           </form>
 
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-            <div className="ops-search-box" style={{ width: 260, height: 26 }}>
-              <Search size={12} color="var(--text-dim)" />
-              <input
-                className="ops-bare-input"
-                placeholder={`Tìm trong ${accounts.length} tài khoản MCU...`}
-                value={accQuery}
-                onChange={(e) => setAccQuery(e.target.value)}
-              />
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', flexShrink: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <div className="ops-search-box" style={{ width: 270 }}>
+                <Search size={12} color="var(--text-dim)" />
+                <input
+                  className="ops-bare-input"
+                  placeholder={t('admin.addressbook.accSearchPlaceholder', { count: accounts.length })}
+                  value={accQuery}
+                  onChange={(e) => setAccQuery(e.target.value)}
+                />
+              </div>
+              {accQuery.trim() && (
+                <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                  {t('admin.addressbook.accShowingCount', { shown: filteredAccounts.length, total: accounts.length })}
+                </span>
+              )}
             </div>
-            <div style={{ display: 'flex', gap: 6 }}>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
               {accSelected.size > 0 && (
                 <button
                   type="button"
-                  className="ops-btn ops-btn--xs ops-btn--danger"
-                  onClick={() => void bulkDeleteAccounts(Array.from(accSelected))}
+                  className="ops-btn ops-btn--sm ops-btn--danger"
+                  onClick={() => setDeleteAccTargets(Array.from(accSelected))}
                 >
-                  <Trash2 size={11} /> Xóa {accSelected.size} đã chọn
+                  <Trash2 size={12} /> {t('admin.addressbook.accBulkDelete', { count: accSelected.size })}
                 </button>
               )}
-              <button type="button" className="ops-btn ops-btn--xs" disabled={accLoading} onClick={() => void loadMcuAccounts()}>
-                <RefreshCw size={11} className={accLoading ? 'ops-spin' : ''} /> Làm mới
+              <button type="button" className="ops-btn ops-btn--sm" disabled={accLoading} onClick={() => void loadMcuAccounts()}>
+                <RefreshCw size={12} className={accLoading ? 'ops-spin' : ''} /> {t('common.refresh')}
               </button>
             </div>
           </div>
 
-          <div className="rmx-table-wrap" style={{ flex: 1, minHeight: 220, overflow: 'auto' }}>
-            <table className="rmx-table rmx-grid">
+          <div
+            ref={accTableRef}
+            className="rmx-table-wrap"
+            style={{ flex: 1, minHeight: 180, overflow: 'auto' }}
+            onScroll={accIsVirtualized ? accHandleScroll : undefined}
+          >
+            <table className="rmx-table rmx-grid rmx-table--vrow-44">
               <thead>
                 <tr>
-                  <th style={{ width: 28 }}></th>
-                  <th>Số máy</th>
-                  <th>Tên / Mô tả</th>
-                  <th>Loại</th>
-                  <th>Trạng thái</th>
-                  <th style={{ width: 90, textAlign: 'right' }}>Thao tác</th>
+                  <th style={{ width: 36, textAlign: 'center' }}>
+                    <input
+                      ref={headCheckRef}
+                      type="checkbox"
+                      aria-label={t('admin.addressbook.accSelectAllAria')}
+                      checked={allAccChecked}
+                      disabled={filteredAccounts.length === 0}
+                      onChange={toggleAllAccounts}
+                    />
+                  </th>
+                  <th>{t('admin.addressbook.accColNumber')}</th>
+                  <th>{t('admin.addressbook.accColName')}</th>
+                  <th>{t('admin.addressbook.accColProtocol')}</th>
+                  <th>{t('admin.addressbook.accColStatus')}</th>
+                  <th style={{ width: 96, textAlign: 'right' }}>{t('admin.addressbook.accColActions')}</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredAccounts.slice(0, 200).map((a) => {
-                  const checked = accSelected.has(a.number);
-                  return (
-                    <tr key={a.number}>
-                      <td>
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() =>
-                            setAccSelected((prev) => {
-                              const next = new Set(prev);
-                              if (next.has(a.number)) next.delete(a.number);
-                              else next.add(a.number);
-                              return next;
-                            })
-                          }
-                        />
-                      </td>
-                      <td className="ops-mono" style={{ fontWeight: 700 }}>{a.number}</td>
-                      <td>{a.description || a.name || '—'}</td>
-                      <td className="ops-mono">{(a.type || 'SIP').toUpperCase()}</td>
-                      <td>
-                        <span className={`ops-badge ${a.online ? 'ops-badge--emerald' : ''}`}>
-                          {a.online ? 'Online' : 'Offline'}
-                        </span>
-                      </td>
-                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                        <button
-                          type="button"
-                          className="ops-btn ops-btn--xs"
-                          style={{ marginRight: 4 }}
-                          onClick={() => {
-                            setAccEditNum(a.number);
-                            setAccForm({
-                              number: a.number,
-                              description: a.description || a.name || '',
-                              type: (a.type || 'sip').toLowerCase(),
-                              email: a.email || '',
-                              bandwidth: a.bandwidth || 2048,
-                            });
-                          }}
-                        >
-                          <Pencil size={11} />
-                        </button>
-                        <button
-                          type="button"
-                          className="ops-btn ops-btn--xs ops-btn--red-soft"
-                          onClick={() => void bulkDeleteAccounts([a.number])}
-                        >
-                          <Trash2 size={11} />
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-                {filteredAccounts.length > 200 && (
+                {filteredAccounts.length === 0 ? (
                   <tr>
-                    <td colSpan={6} style={{ textAlign: 'center', fontSize: 11, color: 'var(--text-muted)', padding: 8 }}>
-                      Đang hiển thị 200/{filteredAccounts.length} tài khoản — hãy nhập từ khóa để lọc nhanh hơn.
+                    <td colSpan={6} style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>
+                      {accLoading
+                        ? t('admin.addressbook.accLoading')
+                        : accounts.length === 0
+                          ? t('admin.addressbook.accEmpty')
+                          : t('admin.addressbook.accEmptyFiltered')}
                     </td>
                   </tr>
+                ) : (
+                  <>
+                    <VirtualSpacerRow height={accTopSpacerHeight} colSpan={6} rowHeight={accRowHeight} />
+                    {accVisibleItems.map((a) => {
+                      const checked = accSelected.has(a.number);
+                      return (
+                        <tr key={a.number} className={checked ? 'rmx-row--selected' : undefined}>
+                          <td style={{ textAlign: 'center' }}>
+                            <input
+                              type="checkbox"
+                              aria-label={t('admin.addressbook.accSelectOneAria', { number: a.number })}
+                              checked={checked}
+                              onChange={() =>
+                                setAccSelected((prev) => {
+                                  const next = new Set(prev);
+                                  if (next.has(a.number)) next.delete(a.number);
+                                  else next.add(a.number);
+                                  return next;
+                                })
+                              }
+                            />
+                          </td>
+                          <td className="ops-mono" style={{ fontWeight: 700 }}>{a.number}</td>
+                          <td>{a.description || a.name || '—'}</td>
+                          <td className="ops-mono">{formatProtocolLabel(a.type)}</td>
+                          <td>
+                            <span className={`ops-badge ${a.online ? 'ops-badge--emerald' : ''}`}>
+                              {a.online ? t('common.online') : t('common.offline')}
+                            </span>
+                          </td>
+                          <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                            <div style={{ display: 'inline-flex', gap: 4 }}>
+                              <button
+                                type="button"
+                                className="ops-btn ops-btn--xs"
+                                title={t('admin.addressbook.accEditAria', { number: a.number })}
+                                aria-label={t('admin.addressbook.accEditAria', { number: a.number })}
+                                onClick={() => {
+                                  setAccEditNum(a.number);
+                                  setAccForm({
+                                    number: a.number,
+                                    description: a.description || a.name || '',
+                                    type: normalizeFormProtocol(a.type),
+                                    email: a.email || '',
+                                    bandwidth: a.bandwidth || 2048,
+                                  });
+                                }}
+                              >
+                                <Pencil size={11} />
+                              </button>
+                              <button
+                                type="button"
+                                className="ops-btn ops-btn--xs ops-btn--red-soft"
+                                title={t('admin.addressbook.accDeleteAria', { number: a.number })}
+                                aria-label={t('admin.addressbook.accDeleteAria', { number: a.number })}
+                                onClick={() => setDeleteAccTargets([a.number])}
+                              >
+                                <Trash2 size={11} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    <VirtualSpacerRow height={accBottomSpacerHeight} colSpan={6} rowHeight={accRowHeight} />
+                  </>
                 )}
               </tbody>
             </table>
@@ -584,13 +832,13 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
         <>
           <form
             className="ops-subpanel"
-            style={{ padding: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}
+            style={{ padding: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', flexShrink: 0 }}
             onSubmit={(e) => void saveMcuGroup(e)}
           >
             <input
               className="ops-input ops-input--sm"
-              style={{ width: 180 }}
-              placeholder="Tên nhóm tài khoản MCU"
+              style={{ width: 190 }}
+              placeholder={t('admin.addressbook.grpNamePlaceholder')}
               value={grpForm.name}
               onChange={(e) => setGrpForm((f) => ({ ...f, name: e.target.value }))}
               required
@@ -598,19 +846,20 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
             <input
               className="ops-input ops-input--sm"
               style={{ flex: 1, minWidth: 160 }}
-              placeholder="Mô tả"
+              placeholder={t('admin.addressbook.grpDescPlaceholder')}
               value={grpForm.description}
               onChange={(e) => setGrpForm((f) => ({ ...f, description: e.target.value }))}
             />
             <input
               className="ops-input ops-input--sm"
-              style={{ flex: 1, minWidth: 160 }}
-              placeholder="Số thành viên (cách nhau dấu phẩy)"
+              style={{ flex: 1, minWidth: 180 }}
+              placeholder={t('admin.addressbook.grpAccountsPlaceholder')}
               value={grpForm.accounts}
               onChange={(e) => setGrpForm((f) => ({ ...f, accounts: e.target.value }))}
             />
-            <button type="submit" className="ops-btn ops-btn--sm ops-btn--primary">
-              {grpEditId ? <Save size={12} /> : <Plus size={12} />} {grpEditId ? 'Lưu nhóm' : 'Thêm nhóm'}
+            <button type="submit" className="ops-btn ops-btn--sm ops-btn--primary" disabled={grpSaving}>
+              {grpSaving ? <Loader2 size={12} className="ops-spin" /> : grpEditId ? <Save size={12} /> : <Plus size={12} />}{' '}
+              {grpEditId ? t('admin.addressbook.grpSaveBtn') : t('admin.addressbook.grpAddBtn')}
             </button>
             {grpEditId && (
               <button
@@ -621,70 +870,95 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
                   setGrpForm({ name: '', description: '', accounts: '' });
                 }}
               >
-                <X size={12} /> Hủy
+                <X size={12} /> {t('common.cancel')}
               </button>
             )}
           </form>
 
-          <div className="rmx-table-wrap" style={{ flex: 1, minHeight: 200, overflow: 'auto' }}>
-            <table className="rmx-table rmx-grid">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', flexShrink: 0 }}>
+            <div className="ops-search-box" style={{ width: 270 }}>
+              <Search size={12} color="var(--text-dim)" />
+              <input
+                className="ops-bare-input"
+                placeholder={t('admin.addressbook.grpSearchPlaceholder', { count: accGroups.length })}
+                value={grpQuery}
+                onChange={(e) => setGrpQuery(e.target.value)}
+              />
+            </div>
+            <button type="button" className="ops-btn ops-btn--sm" disabled={grpLoading} onClick={() => void loadMcuGroups()}>
+              <RefreshCw size={12} className={grpLoading ? 'ops-spin' : ''} /> {t('common.refresh')}
+            </button>
+          </div>
+
+          <div
+            ref={grpTableRef}
+            className="rmx-table-wrap"
+            style={{ flex: 1, minHeight: 180, overflow: 'auto' }}
+            onScroll={grpIsVirtualized ? grpHandleScroll : undefined}
+          >
+            <table className="rmx-table rmx-grid rmx-table--vrow-44">
               <thead>
                 <tr>
-                  <th>Tên nhóm</th>
-                  <th>Mô tả</th>
-                  <th>Thành viên</th>
-                  <th style={{ width: 90, textAlign: 'right' }}>Thao tác</th>
+                  <th>{t('admin.addressbook.grpColName')}</th>
+                  <th>{t('admin.addressbook.grpColDesc')}</th>
+                  <th>{t('admin.addressbook.grpMembersCol')}</th>
+                  <th style={{ width: 96, textAlign: 'right' }}>{t('admin.addressbook.grpColActions')}</th>
                 </tr>
               </thead>
               <tbody>
-                {accGroups.length === 0 ? (
+                {filteredGroups.length === 0 ? (
                   <tr>
                     <td colSpan={4} style={{ padding: 20, textAlign: 'center', color: 'var(--text-muted)' }}>
-                      Chưa có nhóm tài khoản MCU nào.
+                      {grpLoading
+                        ? t('admin.addressbook.grpLoading')
+                        : accGroups.length === 0
+                          ? t('admin.addressbook.grpEmpty')
+                          : t('admin.addressbook.grpEmptyFiltered')}
                     </td>
                   </tr>
                 ) : (
-                  accGroups.map((g) => (
-                    <tr key={g.id}>
-                      <td style={{ fontWeight: 700 }}>{g.name}</td>
-                      <td>{g.description || '—'}</td>
-                      <td className="ops-mono" style={{ fontSize: 11 }}>
-                        {g.accounts?.length ? g.accounts.join(', ') : `${g.count ?? 0} tài khoản`}
-                      </td>
-                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                        <button
-                          type="button"
-                          className="ops-btn ops-btn--xs"
-                          style={{ marginRight: 4 }}
-                          onClick={() => {
-                            setGrpEditId(g.id);
-                            setGrpForm({
-                              name: g.name,
-                              description: g.description || '',
-                              accounts: (g.accounts || []).join(', '),
-                            });
-                          }}
-                        >
-                          <Pencil size={11} />
-                        </button>
-                        <button
-                          type="button"
-                          className="ops-btn ops-btn--xs ops-btn--red-soft"
-                          onClick={async () => {
-                            try {
-                              await opsApi.deleteMcuAccountGroup(mcuId, g.id);
-                              say?.(`Đã xóa nhóm "${g.name}"`);
-                              await loadMcuGroups();
-                            } catch (err) {
-                              setError(getErrorMessage(err));
-                            }
-                          }}
-                        >
-                          <Trash2 size={11} />
-                        </button>
-                      </td>
-                    </tr>
-                  ))
+                  <>
+                    <VirtualSpacerRow height={grpTopSpacerHeight} colSpan={4} rowHeight={grpRowHeight} />
+                    {grpVisibleItems.map((g) => (
+                      <tr key={g.id}>
+                        <td style={{ fontWeight: 700 }}>{g.name}</td>
+                        <td>{g.description || '—'}</td>
+                        <td className="ops-mono" style={{ fontSize: 11 }}>
+                          {g.accounts?.length ? g.accounts.join(', ') : t('admin.addressbook.grpAccountsCount', { count: g.count ?? 0 })}
+                        </td>
+                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          <div style={{ display: 'inline-flex', gap: 4 }}>
+                            <button
+                              type="button"
+                              className="ops-btn ops-btn--xs"
+                              title={t('admin.addressbook.grpEditAria', { name: g.name })}
+                              aria-label={t('admin.addressbook.grpEditAria', { name: g.name })}
+                              onClick={() => {
+                                setGrpEditId(g.id);
+                                setGrpForm({
+                                  name: g.name,
+                                  description: g.description || '',
+                                  accounts: (g.accounts || []).join(', '),
+                                });
+                              }}
+                            >
+                              <Pencil size={11} />
+                            </button>
+                            <button
+                              type="button"
+                              className="ops-btn ops-btn--xs ops-btn--red-soft"
+                              title={t('admin.addressbook.grpDeleteAria', { name: g.name })}
+                              aria-label={t('admin.addressbook.grpDeleteAria', { name: g.name })}
+                              onClick={() => setDeleteGrpTarget(g)}
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                    <VirtualSpacerRow height={grpBottomSpacerHeight} colSpan={4} rowHeight={grpRowHeight} />
+                  </>
                 )}
               </tbody>
             </table>
@@ -697,13 +971,13 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
         <>
           <form
             className="ops-subpanel"
-            style={{ padding: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}
+            style={{ padding: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', flexShrink: 0 }}
             onSubmit={(e) => void saveMcuContact(e)}
           >
             <input
               className="ops-input ops-input--sm"
               style={{ flex: 1, minWidth: 150 }}
-              placeholder="Tên liên hệ MCU"
+              placeholder={t('admin.addressbook.ctNamePlaceholder')}
               value={mcuAbForm.name}
               onChange={(e) => setMcuAbForm((f) => ({ ...f, name: e.target.value }))}
               required
@@ -711,13 +985,14 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
             <input
               className="ops-input ops-input--sm"
               style={{ flex: 1, minWidth: 150 }}
-              placeholder="Số / SIP URI / IP"
+              placeholder={t('admin.addressbook.ctNumberPlaceholder')}
               value={mcuAbForm.number}
               onChange={(e) => setMcuAbForm((f) => ({ ...f, number: e.target.value }))}
               required
             />
             <select
               className="ops-select ops-select--sm"
+              aria-label={t('admin.addressbook.ctProtoAria')}
               value={mcuAbForm.protocol}
               onChange={(e) => setMcuAbForm((f) => ({ ...f, protocol: e.target.value }))}
             >
@@ -726,13 +1001,14 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
             </select>
             <input
               className="ops-input ops-input--sm"
-              style={{ width: 130 }}
-              placeholder="Nhóm"
+              style={{ width: 140 }}
+              placeholder={t('admin.addressbook.ctGroupPlaceholder')}
               value={mcuAbForm.group}
               onChange={(e) => setMcuAbForm((f) => ({ ...f, group: e.target.value }))}
             />
-            <button type="submit" className="ops-btn ops-btn--sm ops-btn--primary">
-              {mcuAbEditId ? <Save size={12} /> : <Plus size={12} />} {mcuAbEditId ? 'Lưu' : 'Thêm liên hệ'}
+            <button type="submit" className="ops-btn ops-btn--sm ops-btn--primary" disabled={mcuAbSaving}>
+              {mcuAbSaving ? <Loader2 size={12} className="ops-spin" /> : mcuAbEditId ? <Save size={12} /> : <Plus size={12} />}{' '}
+              {mcuAbEditId ? t('admin.addressbook.ctSaveBtn') : t('admin.addressbook.ctAddBtn')}
             </button>
             {mcuAbEditId && (
               <button
@@ -743,72 +1019,97 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
                   setMcuAbForm({ name: '', number: '', protocol: 'SIP', description: '', group: '' });
                 }}
               >
-                <X size={12} /> Hủy
+                <X size={12} /> {t('common.cancel')}
               </button>
             )}
           </form>
 
-          <div className="rmx-table-wrap" style={{ flex: 1, minHeight: 200, overflow: 'auto' }}>
-            <table className="rmx-table rmx-grid">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', flexShrink: 0 }}>
+            <div className="ops-search-box" style={{ width: 270 }}>
+              <Search size={12} color="var(--text-dim)" />
+              <input
+                className="ops-bare-input"
+                placeholder={t('admin.addressbook.ctSearchPlaceholder', { count: mcuAb.length })}
+                value={mcuAbQuery}
+                onChange={(e) => setMcuAbQuery(e.target.value)}
+              />
+            </div>
+            <button type="button" className="ops-btn ops-btn--sm" disabled={mcuAbLoading} onClick={() => void loadMcuAb()}>
+              <RefreshCw size={12} className={mcuAbLoading ? 'ops-spin' : ''} /> {t('common.refresh')}
+            </button>
+          </div>
+
+          <div
+            ref={mcuAbTableRef}
+            className="rmx-table-wrap"
+            style={{ flex: 1, minHeight: 180, overflow: 'auto' }}
+            onScroll={mcuAbIsVirtualized ? mcuAbHandleScroll : undefined}
+          >
+            <table className="rmx-table rmx-grid rmx-table--vrow-44">
               <thead>
                 <tr>
-                  <th>Tên liên hệ</th>
-                  <th>Số / Địa chỉ</th>
-                  <th>Giao thức</th>
-                  <th>Nhóm</th>
-                  <th style={{ width: 90, textAlign: 'right' }}>Thao tác</th>
+                  <th>{t('admin.addressbook.ctColName')}</th>
+                  <th>{t('admin.addressbook.ctColAddress')}</th>
+                  <th>{t('admin.addressbook.ctColProto')}</th>
+                  <th>{t('admin.addressbook.ctColGroup')}</th>
+                  <th style={{ width: 96, textAlign: 'right' }}>{t('admin.addressbook.ctColActions')}</th>
                 </tr>
               </thead>
               <tbody>
-                {mcuAb.length === 0 ? (
+                {filteredMcuAb.length === 0 ? (
                   <tr>
                     <td colSpan={5} style={{ padding: 20, textAlign: 'center', color: 'var(--text-muted)' }}>
-                      Sổ địa chỉ MCU Vinteo đang trống.
+                      {mcuAbLoading
+                        ? t('admin.addressbook.ctLoading')
+                        : mcuAb.length === 0
+                          ? t('admin.addressbook.ctEmpty')
+                          : t('admin.addressbook.ctEmptyFiltered')}
                     </td>
                   </tr>
                 ) : (
-                  mcuAb.map((c) => (
-                    <tr key={c.id}>
-                      <td style={{ fontWeight: 700 }}>{c.name}</td>
-                      <td className="ops-mono">{c.number}</td>
-                      <td className="ops-mono">{c.protocol || 'SIP'}</td>
-                      <td>{c.group || '—'}</td>
-                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                        <button
-                          type="button"
-                          className="ops-btn ops-btn--xs"
-                          style={{ marginRight: 4 }}
-                          onClick={() => {
-                            setMcuAbEditId(c.id);
-                            setMcuAbForm({
-                              name: c.name,
-                              number: c.number,
-                              protocol: c.protocol || 'SIP',
-                              description: c.description || '',
-                              group: c.group || '',
-                            });
-                          }}
-                        >
-                          <Pencil size={11} />
-                        </button>
-                        <button
-                          type="button"
-                          className="ops-btn ops-btn--xs ops-btn--red-soft"
-                          onClick={async () => {
-                            try {
-                              await opsApi.deleteMcuAddressBookContact(mcuId, c.id);
-                              say?.(`Đã xóa "${c.name}" khỏi sổ địa chỉ MCU`);
-                              await loadMcuAb();
-                            } catch (err) {
-                              setError(getErrorMessage(err));
-                            }
-                          }}
-                        >
-                          <Trash2 size={11} />
-                        </button>
-                      </td>
-                    </tr>
-                  ))
+                  <>
+                    <VirtualSpacerRow height={mcuAbTopSpacerHeight} colSpan={5} rowHeight={mcuAbRowHeight} />
+                    {mcuAbVisibleItems.map((c) => (
+                      <tr key={c.id}>
+                        <td style={{ fontWeight: 700 }}>{c.name}</td>
+                        <td className="ops-mono">{c.number}</td>
+                        <td className="ops-mono">{formatProtocolLabel(c.protocol)}</td>
+                        <td>{c.group || '—'}</td>
+                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          <div style={{ display: 'inline-flex', gap: 4 }}>
+                            <button
+                              type="button"
+                              className="ops-btn ops-btn--xs"
+                              title={t('admin.addressbook.ctEditAria', { name: c.name })}
+                              aria-label={t('admin.addressbook.ctEditAria', { name: c.name })}
+                              onClick={() => {
+                                setMcuAbEditId(c.id);
+                                setMcuAbForm({
+                                  name: c.name,
+                                  number: c.number,
+                                  protocol: c.protocol || 'SIP',
+                                  description: c.description || '',
+                                  group: c.group || '',
+                                });
+                              }}
+                            >
+                              <Pencil size={11} />
+                            </button>
+                            <button
+                              type="button"
+                              className="ops-btn ops-btn--xs ops-btn--red-soft"
+                              title={t('admin.addressbook.ctDeleteAria', { name: c.name })}
+                              aria-label={t('admin.addressbook.ctDeleteAria', { name: c.name })}
+                              onClick={() => setDeleteMcuAbTarget(c)}
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                    <VirtualSpacerRow height={mcuAbBottomSpacerHeight} colSpan={5} rowHeight={mcuAbRowHeight} />
+                  </>
                 )}
               </tbody>
             </table>
@@ -821,12 +1122,12 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
         <>
           <form
             className="ops-subpanel"
-            style={{ padding: 10, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}
+            style={{ padding: 10, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', flexShrink: 0 }}
             onSubmit={(e) => void handleSaveGroup(e)}
           >
             <input
               className="ops-input ops-input--sm"
-              placeholder="Tên thư mục / đơn vị..."
+              placeholder={t('admin.addressbook.sharedNewGroupPlaceholder')}
               value={groupName}
               onChange={(e) => setGroupName(e.target.value)}
             />
@@ -834,9 +1135,9 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
               className="ops-select ops-select--sm"
               value={groupParentId}
               onChange={(e) => setGroupParentId(e.target.value)}
-              aria-label="Nhóm cha"
+              aria-label={t('admin.addressbook.sharedGroupParentAria')}
             >
-              <option value="">(Nhóm gốc)</option>
+              <option value="">{t('admin.addressbook.sharedRootOption')}</option>
               {flatNodes
                 .filter((n) => !invalidParentSet.has(n.group.id))
                 .map((n) => (
@@ -846,7 +1147,8 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
                 ))}
             </select>
             <button type="submit" className="ops-btn ops-btn--sm" disabled={savingGroup || !groupName.trim()}>
-              {savingGroup ? <Loader2 size={12} className="ops-spin" /> : <FolderPlus size={12} />} {savingGroup ? 'Đang lưu...' : editingGroupId ? 'Lưu nhóm' : 'Tạo nhóm'}
+              {savingGroup ? <Loader2 size={12} className="ops-spin" /> : <FolderPlus size={12} />}{' '}
+              {savingGroup ? t('common.saving') : editingGroupId ? t('admin.addressbook.sharedSaveGroupBtn') : t('admin.addressbook.sharedAddGroupBtn')}
             </button>
             {editingGroupId && (
               <button
@@ -858,50 +1160,51 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
                   setGroupParentId('');
                 }}
               >
-                <X size={12} /> Hủy
+                <X size={12} /> {t('common.cancel')}
               </button>
             )}
           </form>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '250px minmax(0, 1fr)', gap: 10, minHeight: 320 }}>
-            <div className="ops-subpanel" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-              <div className="rmx-pane-header" style={{ height: 28 }}>
-                <span>Hierarchy ({ab.groups.length})</span>
+          <div style={{ display: 'grid', gridTemplateColumns: '250px minmax(0, 1fr)', gap: 10, flex: 1, minHeight: 200, overflow: 'hidden' }}>
+            <div className="ops-subpanel" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0 }}>
+              <div className="rmx-pane-header" style={{ height: 28, flexShrink: 0 }}>
+                <span>{t('admin.addressbook.sharedTreeHeading', { count: ab.groups.length })}</span>
                 {selectedGroupId && (
                   <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" onClick={() => setSelectedGroupId(null)}>
-                    Tất cả
+                    {t('common.all')}
                   </button>
                 )}
               </div>
               <div style={{ flex: 1, overflowY: 'auto', padding: 4 }}>
                 {tree.roots.length === 0 ? (
-                  <div style={{ padding: 12, fontSize: 11.5, color: 'var(--text-muted)' }}>Chưa có nhóm phân cấp nào.</div>
+                  <div style={{ padding: 12, fontSize: 11.5, color: 'var(--text-muted)' }}>{t('admin.addressbook.sharedEmptyTree')}</div>
                 ) : (
                   tree.roots.map(renderHierarchyNode)
                 )}
               </div>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0, minHeight: 0, overflow: 'hidden' }}>
               <form
                 className="ops-subpanel"
-                style={{ padding: 10, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}
+                style={{ padding: 10, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', flexShrink: 0 }}
                 onSubmit={(e) => void handleSaveEntry(e)}
               >
-                <input className="ops-input ops-input--sm" placeholder="Tên điểm cầu" value={entry.name} onChange={(e) => setEntry({ ...entry, name: e.target.value })} required />
-                <input className="ops-input ops-input--sm" placeholder="Địa chỉ IP / SIP URI" value={entry.address} onChange={(e) => setEntry({ ...entry, address: e.target.value })} required />
-                <select className="ops-select ops-select--sm" value={entry.protocol} onChange={(e) => setEntry({ ...entry, protocol: e.target.value as 'SIP' | 'H323' })}>
+                <input className="ops-input ops-input--sm" placeholder={t('admin.addressbook.sharedEntryNamePlaceholder')} value={entry.name} onChange={(e) => setEntry({ ...entry, name: e.target.value })} required />
+                <input className="ops-input ops-input--sm" placeholder={t('admin.addressbook.sharedEntryAddrPlaceholder')} value={entry.address} onChange={(e) => setEntry({ ...entry, address: e.target.value })} required />
+                <select className="ops-select ops-select--sm" aria-label={t('admin.addressbook.sharedEntryProtoAria')} value={entry.protocol} onChange={(e) => setEntry({ ...entry, protocol: e.target.value as 'SIP' | 'H323' })}>
                   <option value="SIP">SIP</option>
-                  <option value="H323">H323</option>
+                  <option value="H323">H.323</option>
                 </select>
-                <select className="ops-select ops-select--sm" value={entry.groupId} onChange={(e) => setEntry({ ...entry, groupId: e.target.value })}>
-                  <option value="">(Không thuộc nhóm)</option>
+                <select className="ops-select ops-select--sm" aria-label={t('admin.addressbook.sharedEntryGroupAria')} value={entry.groupId} onChange={(e) => setEntry({ ...entry, groupId: e.target.value })}>
+                  <option value="">{t('admin.addressbook.sharedNoGroupOption')}</option>
                   {flatNodes.map((n) => (
                     <option key={n.group.id} value={n.group.id}>{'— '.repeat(n.depth)}{n.group.name}</option>
                   ))}
                 </select>
                 <button type="submit" className="ops-btn ops-btn--sm ops-btn--primary" disabled={savingEntry || !entry.name.trim() || !entry.address.trim()}>
-                  {savingEntry ? <Loader2 size={12} className="ops-spin" /> : <Plus size={12} />} {savingEntry ? 'Đang lưu...' : editingEntryId ? 'Lưu điểm cầu' : 'Thêm điểm cầu'}
+                  {savingEntry ? <Loader2 size={12} className="ops-spin" /> : editingEntryId ? <Save size={12} /> : <Plus size={12} />}{' '}
+                  {savingEntry ? t('common.saving') : editingEntryId ? t('admin.addressbook.sharedSaveEntryBtn') : t('admin.addressbook.sharedAddEntryBtn')}
                 </button>
                 {editingEntryId && (
                   <button
@@ -912,101 +1215,117 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
                       setEntry({ name: '', address: '', protocol: 'SIP', groupId: '' });
                     }}
                   >
-                    <X size={12} /> Hủy
+                    <X size={12} /> {t('common.cancel')}
                   </button>
                 )}
               </form>
 
-              <div className="rmx-table-wrap" style={{ flex: 1 }}>
-                <table className="rmx-table rmx-grid">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexShrink: 0 }}>
+                <div className="ops-search-box" style={{ width: 260 }}>
+                  <Search size={12} color="var(--text-dim)" />
+                  <input
+                    className="ops-bare-input"
+                    placeholder={t('admin.addressbook.sharedSearchPlaceholder')}
+                    value={sharedQuery}
+                    onChange={(e) => setSharedQuery(e.target.value)}
+                  />
+                </div>
+                <button type="button" className="ops-btn ops-btn--sm" disabled={sharedLoading} onClick={() => void loadConsoleAb()}>
+                  <RefreshCw size={12} className={sharedLoading ? 'ops-spin' : ''} /> {t('common.refresh')}
+                </button>
+              </div>
+
+              <div
+                ref={sharedTableRef}
+                className="rmx-table-wrap"
+                style={{ flex: 1, minHeight: 160, overflow: 'auto' }}
+                onScroll={sharedIsVirtualized ? sharedHandleScroll : undefined}
+              >
+                <table className="rmx-table rmx-grid rmx-table--vrow-44">
                   <thead>
                     <tr>
-                      <th>Tên điểm cầu</th>
-                      <th>Địa chỉ</th>
-                      <th>Giao thức</th>
-                      <th>Nhóm</th>
-                      <th style={{ textAlign: 'right' }}>Thao tác</th>
+                      <th>{t('admin.addressbook.sharedColName')}</th>
+                      <th>{t('admin.addressbook.sharedColAddr')}</th>
+                      <th>{t('admin.addressbook.sharedColProto')}</th>
+                      <th>{t('admin.addressbook.sharedColGroup')}</th>
+                      <th style={{ width: 96, textAlign: 'right' }}>{t('admin.addressbook.sharedColActions')}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {visibleEntries.length === 0 ? (
                       <tr>
                         <td colSpan={5} style={{ padding: '20px 12px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                          Chưa có điểm cầu nào trong nhánh này.
+                          {sharedLoading
+                            ? t('admin.addressbook.sharedLoading')
+                            : ab.entries.length === 0
+                              ? t('admin.addressbook.sharedEmpty')
+                              : t('admin.addressbook.sharedEmptyFiltered')}
                         </td>
                       </tr>
                     ) : (
-                      visibleEntries.map((item) => (
-                        <tr
-                          key={item.id}
-                          onContextMenu={(e) =>
-                            openMenu(
-                              e,
-                              buildAddressBookEntryMenuItems(item, false, {
-                                onDial: () => {},
-                                onEdit: () => {
-                                  setEditingEntryId(item.id);
-                                  setEntry({
-                                    name: item.name,
-                                    address: item.address,
-                                    protocol: item.protocol === 'H323' ? 'H323' : 'SIP',
-                                    groupId: item.groupId || '',
-                                  });
-                                },
-                                onDelete: () =>
-                                  void opsApi.deleteAddressEntry(item.id).then(() => {
-                                    onRefreshData();
-                                    return loadConsoleAb();
-                                  }),
-                              })
-                            )
-                          }
-                        >
-                          <td style={{ fontWeight: 600 }}>{item.name}</td>
-                          <td className="ops-mono">{item.address}</td>
-                          <td className="ops-mono">{item.protocol}</td>
-                          <td>{ab.groups.find((g) => g.id === item.groupId)?.name || '—'}</td>
-                          <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                            <button
-                              type="button"
-                              className="ops-btn ops-btn--xs"
-                              style={{ marginRight: 4 }}
-                              title={`Sửa "${item.name}"`}
-                              onClick={() => {
-                                setEditingEntryId(item.id);
-                                setEntry({
-                                  name: item.name,
-                                  address: item.address,
-                                  protocol: item.protocol === 'H323' ? 'H323' : 'SIP',
-                                  groupId: item.groupId || '',
-                                });
-                              }}
-                            >
-                              <Pencil size={11} />
-                            </button>
-                            <button
-                              type="button"
-                              className="ops-btn ops-btn--xs ops-btn--red-soft"
-                              disabled={deletingEntryId === item.id}
-                              onClick={async () => {
-                                if (deletingEntryId) return;
-                                setDeletingEntryId(item.id);
-                                try {
-                                  await opsApi.deleteAddressEntry(item.id);
-                                  onRefreshData();
-                                  await loadConsoleAb();
-                                } catch (err) {
-                                  setError(getErrorMessage(err));
-                                } finally {
-                                  setDeletingEntryId(null);
-                                }
-                              }}
-                            >
-                              {deletingEntryId === item.id ? <Loader2 size={11} className="ops-spin" /> : <Trash2 size={11} />}
-                            </button>
-                          </td>
-                        </tr>
-                      ))
+                      <>
+                        <VirtualSpacerRow height={sharedTopSpacerHeight} colSpan={5} rowHeight={sharedRowHeight} />
+                        {sharedVisibleItems.map((item) => (
+                          <tr
+                            key={item.id}
+                            onContextMenu={(e) =>
+                              openMenu(
+                                e,
+                                buildAddressBookEntryMenuItems(item, false, {
+                                  onDial: () => {},
+                                  onEdit: () => {
+                                    setEditingEntryId(item.id);
+                                    setEntry({
+                                      name: item.name,
+                                      address: item.address,
+                                      protocol: item.protocol === 'H323' ? 'H323' : 'SIP',
+                                      groupId: item.groupId || '',
+                                    });
+                                  },
+                                  onDelete: () => setDeleteSharedEntryTarget(item),
+                                })
+                              )
+                            }
+                          >
+                            <td style={{ fontWeight: 600 }}>{item.name}</td>
+                            <td className="ops-mono">{item.address}</td>
+                            <td className="ops-mono">{formatProtocolLabel(item.protocol)}</td>
+                            <td>{(item.groupId && groupNameMap.get(item.groupId)) || '—'}</td>
+                            <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                              <div style={{ display: 'inline-flex', gap: 4 }}>
+                                <button
+                                  type="button"
+                                  className="ops-btn ops-btn--xs"
+                                  title={t('admin.addressbook.sharedEditAria', { name: item.name })}
+                                  aria-label={t('admin.addressbook.sharedEditAria', { name: item.name })}
+                                  onClick={() => {
+                                    setEditingEntryId(item.id);
+                                    setEntry({
+                                      name: item.name,
+                                      address: item.address,
+                                      protocol: item.protocol === 'H323' ? 'H323' : 'SIP',
+                                      groupId: item.groupId || '',
+                                    });
+                                  }}
+                                >
+                                  <Pencil size={11} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ops-btn ops-btn--xs ops-btn--red-soft"
+                                  title={t('admin.addressbook.sharedDeleteAria', { name: item.name })}
+                                  aria-label={t('admin.addressbook.sharedDeleteAria', { name: item.name })}
+                                  disabled={deletingEntryId === item.id}
+                                  onClick={() => setDeleteSharedEntryTarget(item)}
+                                >
+                                  {deletingEntryId === item.id ? <Loader2 size={11} className="ops-spin" /> : <Trash2 size={11} />}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                        <VirtualSpacerRow height={sharedBottomSpacerHeight} colSpan={5} rowHeight={sharedRowHeight} />
+                      </>
                     )}
                   </tbody>
                 </table>
@@ -1015,6 +1334,105 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
           </div>
           <ContextMenu open={menuState.open} x={menuState.x} y={menuState.y} items={menuState.items} onClose={closeMenu} />
         </>
+      )}
+
+      {deleteAccTargets && (
+        <ConfirmDialog
+          title={deleteAccTargets.length > 1 ? t('admin.addressbook.accDeleteManyTitle') : t('admin.addressbook.accDeleteOneTitle')}
+          message={
+            deleteAccTargets.length > 1
+              ? t('admin.addressbook.accDeleteManyMsg', { count: deleteAccTargets.length })
+              : t('admin.addressbook.accDeleteOneMsg', { number: deleteAccTargets[0] })
+          }
+          confirmLabel={deleteAccTargets.length > 1 ? t('admin.addressbook.accDeleteManyBtn', { count: deleteAccTargets.length }) : t('admin.addressbook.accDeleteOneBtn')}
+          danger
+          onCancel={() => setDeleteAccTargets(null)}
+          onConfirm={async () => {
+            const targets = deleteAccTargets;
+            setDeleteAccTargets(null);
+            await bulkDeleteAccounts(targets);
+          }}
+        />
+      )}
+
+      {deleteGrpTarget && (
+        <ConfirmDialog
+          title={t('admin.addressbook.grpDeleteTitle')}
+          message={t('admin.addressbook.grpDeleteMsg', { name: deleteGrpTarget.name })}
+          confirmLabel={t('admin.addressbook.grpDeleteConfirmBtn')}
+          danger
+          onCancel={() => setDeleteGrpTarget(null)}
+          onConfirm={async () => {
+            const target = deleteGrpTarget;
+            setDeleteGrpTarget(null);
+            try {
+              await opsApi.deleteMcuAccountGroup(mcuId, target.id);
+              if (grpEditId === target.id) {
+                setGrpEditId(null);
+                setGrpForm({ name: '', description: '', accounts: '' });
+              }
+              say?.(t('admin.addressbook.grpDeleted', { name: target.name }));
+              await loadMcuGroups();
+            } catch (err) {
+              setError(getErrorMessage(err));
+            }
+          }}
+        />
+      )}
+
+      {deleteMcuAbTarget && (
+        <ConfirmDialog
+          title={t('admin.addressbook.ctDeleteTitle')}
+          message={t('admin.addressbook.ctDeleteMsg', { name: deleteMcuAbTarget.name, number: deleteMcuAbTarget.number })}
+          confirmLabel={t('admin.addressbook.ctDeleteConfirmBtn')}
+          danger
+          onCancel={() => setDeleteMcuAbTarget(null)}
+          onConfirm={async () => {
+            const target = deleteMcuAbTarget;
+            setDeleteMcuAbTarget(null);
+            try {
+              await opsApi.deleteMcuAddressBookContact(mcuId, target.id);
+              if (mcuAbEditId === target.id) {
+                setMcuAbEditId(null);
+                setMcuAbForm({ name: '', number: '', protocol: 'SIP', description: '', group: '' });
+              }
+              say?.(t('admin.addressbook.ctDeleted', { name: target.name }));
+              await loadMcuAb();
+            } catch (err) {
+              setError(getErrorMessage(err));
+            }
+          }}
+        />
+      )}
+
+      {deleteSharedGroupTarget && (
+        <ConfirmDialog
+          title={t('admin.addressbook.sharedDeleteGroupTitle')}
+          message={t('admin.addressbook.sharedDeleteGroupMsg', { name: deleteSharedGroupTarget.name })}
+          confirmLabel={t('admin.addressbook.sharedDeleteGroupBtn')}
+          danger
+          onCancel={() => setDeleteSharedGroupTarget(null)}
+          onConfirm={async () => {
+            const target = deleteSharedGroupTarget;
+            setDeleteSharedGroupTarget(null);
+            await handleDeleteGroup(target);
+          }}
+        />
+      )}
+
+      {deleteSharedEntryTarget && (
+        <ConfirmDialog
+          title={t('admin.addressbook.sharedDeleteEntryTitle')}
+          message={t('admin.addressbook.sharedDeleteEntryMsg', { name: deleteSharedEntryTarget.name })}
+          confirmLabel={t('admin.addressbook.sharedDeleteEntryBtn')}
+          danger
+          onCancel={() => setDeleteSharedEntryTarget(null)}
+          onConfirm={async () => {
+            const target = deleteSharedEntryTarget;
+            setDeleteSharedEntryTarget(null);
+            await handleDeleteEntry(target);
+          }}
+        />
       )}
     </div>
   );

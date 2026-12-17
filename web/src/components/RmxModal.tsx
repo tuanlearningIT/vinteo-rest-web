@@ -1,6 +1,7 @@
 import type { CSSProperties, FC, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { Z_INDEX } from '@/styles/zIndex';
 
 export interface RmxModalProps {
@@ -40,6 +41,7 @@ export const RmxModal: FC<RmxModalProps> = ({
   rawContent = false,
   dataTestId,
 }) => {
+  const { t } = useTranslation();
   const modal = (
     <div
       className="ops-modal-overlay"
@@ -58,10 +60,13 @@ export const RmxModal: FC<RmxModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="rmx-pane-header rmx-modal-header" data-modal-drag-handle={blocking ? undefined : 'true'}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 700 }}>
+          <span
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 700 }}
+            title={typeof title === 'string' ? title : ariaLabel}
+          >
             {title}
           </span>
-          <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" aria-label="Đóng" onClick={onClose}>
+          <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" style={{ flexShrink: 0 }} aria-label={t('common.close')} onClick={onClose}>
             <X size={13} />
           </button>
         </div>

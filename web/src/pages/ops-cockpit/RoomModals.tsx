@@ -1,5 +1,6 @@
 import { lazy, memo, Suspense, useState, type FC } from 'react';
 import { KeyRound, Loader2, RefreshCw } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { RmxModal } from '@/components/RmxModal';
 import { opsApi, type LockConferenceOptions } from '@/services/opsApi';
@@ -68,6 +69,7 @@ const RoomModalsComponent: FC<RoomModalsProps> = ({
   onConfirmEnd,
   say,
 }) => {
+  const { t } = useTranslation();
   const [genPinBusy, setGenPinBusy] = useState(false);
 
   return (
@@ -89,10 +91,10 @@ const RoomModalsComponent: FC<RoomModalsProps> = ({
           title={
             <>
               <KeyRound size={14} color="var(--text-accent)" />
-              Bảo mật phòng họp · Khóa & Mã PIN (Vinteo 2.42.4)
+              {t('room.securityModalTitle')}
             </>
           }
-          ariaLabel="Khóa phòng và mã PIN"
+          ariaLabel={t('room.securityModalAria')}
           width={420}
           closeOnBackdrop
           onClose={onCloseLockModal}
@@ -100,7 +102,7 @@ const RoomModalsComponent: FC<RoomModalsProps> = ({
           footer={
             <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', width: '100%' }}>
               <button type="button" className="ops-btn ops-btn--sm" onClick={onCloseLockModal}>
-                Hủy
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
@@ -116,7 +118,7 @@ const RoomModalsComponent: FC<RoomModalsProps> = ({
                   });
                 }}
               >
-                {pendingCmd === 'lock' ? <Loader2 size={12} className="ops-spin" /> : null} Áp dụng
+                {pendingCmd === 'lock' ? <Loader2 size={12} className="ops-spin" /> : null} {t('room.securityApply')}
               </button>
             </div>
           }
@@ -127,7 +129,7 @@ const RoomModalsComponent: FC<RoomModalsProps> = ({
               checked={!lockOpenConf}
               onChange={(e) => onChangeLockOpenConf(!e.target.checked)}
             />
-            Khóa phòng họp (tắt openConference — chặn điểm cầu mới tự gọi vào)
+            {t('room.securityLockCheck')}
           </label>
 
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, cursor: 'pointer' }}>
@@ -136,16 +138,16 @@ const RoomModalsComponent: FC<RoomModalsProps> = ({
               checked={lockAllowAnon}
               onChange={(e) => onChangeLockAllowAnon(e.target.checked)}
             />
-            Cho phép cuộc gọi ẩn danh / WebRTC khách (allowAnonymousCalls)
+            {t('room.securityAllowAnonCheck')}
           </label>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 12, fontWeight: 600 }}>Mã PIN vào phòng (để trống nếu không yêu cầu PIN)</span>
+            <span style={{ fontSize: 12, fontWeight: 600 }}>{t('room.securityPinLabel')}</span>
             <div style={{ display: 'flex', gap: 6 }}>
               <input
                 className="ops-input ops-input--sm ops-mono"
                 style={{ flex: 1 }}
-                placeholder="VD: 123456"
+                placeholder={t('room.securityPinPlaceholder')}
                 value={lockPin}
                 onChange={(e) => onChangeLockPin(e.target.value)}
               />
@@ -160,17 +162,17 @@ const RoomModalsComponent: FC<RoomModalsProps> = ({
                     const res = await opsApi.generatePin(mcuId);
                     if (res?.pin) onChangeLockPin(String(res.pin));
                   } catch (err) {
-                    say(err instanceof Error ? err.message : 'Lỗi sinh mã PIN', 'error');
+                    say(err instanceof Error ? err.message : t('room.generatePinError'), 'error');
                   } finally {
                     setGenPinBusy(false);
                   }
                 }}
               >
-                <RefreshCw size={12} className={genPinBusy ? 'ops-spin' : ''} /> Sinh PIN
+                <RefreshCw size={12} className={genPinBusy ? 'ops-spin' : ''} /> {t('room.generatePinBtn')}
               </button>
               {lockPin && (
                 <button type="button" className="ops-btn ops-btn--sm" onClick={() => onChangeLockPin('')}>
-                  Xóa
+                  {t('room.clearPinBtn')}
                 </button>
               )}
             </div>
@@ -194,9 +196,9 @@ const RoomModalsComponent: FC<RoomModalsProps> = ({
 
       {confirmEnd && effectiveConf && (
         <ConfirmDialog
-          title="Kết thúc cuộc họp"
-          message={`Bạn có chắc chắn muốn kết thúc phòng họp "${effectiveConf.name || effectiveConf.id}"? Toàn bộ điểm cầu đang kết nối sẽ bị ngắt.`}
-          confirmLabel="Kết thúc"
+          title={t('room.stopRoomConfirmTitle')}
+          message={t('room.stopRoomConfirmMsg', { name: effectiveConf.name || effectiveConf.id })}
+          confirmLabel={t('room.stopRoomConfirmBtn')}
           danger
           onConfirm={onConfirmEnd}
           onCancel={onCancelEnd}

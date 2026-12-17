@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FC, type MouseEvent as ReactMouseEvent } from 'react';
 import { ArrowLeftRight, AudioLines, MicOff, Pin, Search, Star, Trash2, UserPlus, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { ContextMenu, useContextMenu } from '@/components/context-menu';
 import { buildStageSlotMenuItems } from '@/components/context-menu/contextMenuActions';
 import { RmxModal } from '@/components/RmxModal';
@@ -56,6 +57,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
   backgroundUrl,
   say,
 }) => {
+  const { t } = useTranslation();
   const [overIdx, setOverIdx] = useState<number | null>(null);
   const [pickerCellIdx, setPickerCellIdx] = useState<number | null>(null);
   const [pickerQuery, setPickerQuery] = useState('');
@@ -114,7 +116,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
       return;
     }
     if (!conf?.active) {
-      say?.('Hội nghị chưa bật. Bật phòng trước khi ghim điểm cầu.', 'error');
+      say?.(t('stage.errInactivePin'), 'error');
       return;
     }
     if (d.kind === 'participant') {
@@ -179,7 +181,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
       return;
     }
     if (!conf?.active) {
-      say?.('Hội nghị chưa bật. Bật phòng trước khi đặt điểm cầu vào ô.', 'error');
+      say?.(t('stage.errInactivePlace'), 'error');
       return;
     }
     setPickerCellIdx(idx);
@@ -203,7 +205,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
         onUnpinHere: () => onClear?.(idx),
         onPickParticipant: () => {
           if (!conf?.active) {
-            say?.('Hội nghị chưa bật. Bật phòng trước khi đặt điểm cầu vào ô.', 'error');
+            say?.(t('stage.errInactivePlace'), 'error');
             return;
           }
           setPickerCellIdx(idx);
@@ -253,11 +255,10 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
         {!mosaic || mosaic.auto ? (
           <div style={styles.autoBox}>
             <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-primary)' }}>
-              Bố cục Tự động (Auto Mosaic)
+              {t('stage.autoTitle')}
             </div>
             <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}>
-              MCU Vinteo tự động chia ô theo số lượng điểm cầu đang bật camera ({onlineCount} trực tuyến).
-              Chọn một bố cục cố định ở thanh trên để ghim từng vị trí.
+              {t('stage.autoDesc', { online: onlineCount })}
             </div>
           </div>
         ) : (
@@ -296,14 +297,14 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                   draggable={!touchMode && !!pid}
                   title={
                     pid
-                      ? `${p?.name || pid} — Chuột phải để thao tác · Kéo thả để hoán đổi ô`
-                      : `Ô #${idx + 1} trống — Chuột phải hoặc nháy đúp để đặt điểm cầu`
+                      ? t('stage.slotOccupiedTitle', { name: p?.name || pid })
+                      : t('stage.slotEmptyTitle', { num: idx + 1 })
                   }
                   onContextMenu={(e) => handleCellContextMenu(e, idx, slot, p)}
                   onDoubleClick={() => {
                     if (touchMode || pid) return;
                     if (!conf?.active) {
-                      say?.('Hội nghị chưa bật. Bật phòng trước khi đặt điểm cầu vào ô.', 'error');
+                      say?.(t('stage.errInactivePlace'), 'error');
                       return;
                     }
                     setPickerCellIdx(idx);
@@ -424,7 +425,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                             minWidth: 0,
                           }}
                         >
-                          Trống
+                          {t('stage.emptyLabel')}
                         </span>
                       ) : null}
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
@@ -434,7 +435,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                           <button
                             type="button"
                             style={{ ...styles.unpinBtn, width: 13, height: 13 }}
-                            title={`Bỏ ghim ô #${idx + 1}`}
+                            title={t('stage.unpinSlotTitle', { num: idx + 1 })}
                             onClick={(e) => {
                               e.stopPropagation();
                               onClear?.(idx);
@@ -457,19 +458,19 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                         borderColor: isMain ? 'var(--badge-sky-border)' : 'var(--border-subtle)',
                       }}
                     >
-                      {isMain ? `MAIN #${idx + 1}` : `#${idx + 1}`}
+                      {isMain ? t('stage.mainSlotPrefix', { num: idx + 1 }) : `#${idx + 1}`}
                     </span>
 
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
                       {isSpeaking && (
-                        <span title="Đang nói" style={{ display: 'inline-flex', color: 'var(--badge-emerald-text)' }}>
+                        <span title={t('stage.speakingTitle')} style={{ display: 'inline-flex', color: 'var(--badge-emerald-text)' }}>
                           <AudioLines size={isCompact ? 10 : 12} />
                         </span>
                       )}
                       {isLecturer && <Star size={11} color="var(--status-warning)" />}
                       {isMuted && <MicOff size={11} color="var(--status-danger)" />}
                       {isPinned && (
-                        <span title="Đang ghim cố định" style={{ display: 'inline-flex', color: 'var(--accent-primary)' }}>
+                        <span title={t('stage.pinnedFixedTitle')} style={{ display: 'inline-flex', color: 'var(--accent-primary)' }}>
                           <Pin size={10} />
                         </span>
                       )}
@@ -477,7 +478,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                         <button
                           type="button"
                           style={touchMode ? { ...styles.unpinBtn, width: 24, height: 24 } : styles.unpinBtn}
-                          title={`Bỏ ghim ô #${idx + 1}`}
+                          title={t('stage.unpinSlotTitle', { num: idx + 1 })}
                           onClick={(e) => {
                             e.stopPropagation();
                             onClear?.(idx);
@@ -520,16 +521,27 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                               textOverflow: 'ellipsis',
                               whiteSpace: 'nowrap',
                             }}
+                            title={
+                              isPickedCell
+                                ? t('stage.touchSwapHint')
+                                : isSpeaking
+                                  ? t('stage.speakingTitle')
+                                  : p?.online
+                                    ? isPinned
+                                      ? t('stage.connectedPinned', { proto: p.protocol || t('stage.connectedLabel') })
+                                      : t('stage.connectedAuto', { proto: p.protocol || t('stage.connectedLabel') })
+                                    : t('stage.disconnectedInRoom')
+                            }
                           >
                             {isPickedCell
-                              ? 'Chạm ô khác để hoán đổi'
+                              ? t('stage.touchSwapHint')
                               : isSpeaking
-                                ? 'Đang nói'
+                                ? t('stage.speakingTitle')
                                 : p?.online
                                   ? isPinned
-                                    ? `${p.protocol || 'Đã kết nối'} · Đã ghim`
-                                    : `${p.protocol || 'Đã kết nối'} · Tự động`
-                                  : 'Chưa kết nối trong phòng'}
+                                    ? t('stage.connectedPinned', { proto: p.protocol || t('stage.connectedLabel') })
+                                    : t('stage.connectedAuto', { proto: p.protocol || t('stage.connectedLabel') })
+                                  : t('stage.disconnectedInRoom')}
                           </div>
                         )}
                       </>
@@ -544,14 +556,23 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                           textOverflow: 'ellipsis',
                           whiteSpace: 'nowrap',
                         }}
+                        title={
+                          isTouchTarget
+                            ? t('stage.touchPlaceSlot', { num: idx + 1 })
+                            : isHover
+                              ? t('stage.dropPlaceSlot', { num: idx + 1 })
+                              : touchMode
+                                ? t('stage.touchTapToPlace')
+                                : t('stage.emptyLabel')
+                        }
                       >
                         {isTouchTarget
-                          ? `Chạm để đặt vào #${idx + 1}`
+                          ? t('stage.touchPlaceSlot', { num: idx + 1 })
                           : isHover
-                            ? `Thả để đặt vào #${idx + 1}`
+                            ? t('stage.dropPlaceSlot', { num: idx + 1 })
                             : touchMode
-                              ? 'Chạm để đặt người'
-                              : 'Trống'}
+                              ? t('stage.touchTapToPlace')
+                              : t('stage.emptyLabel')}
                       </div>
                     )}
                   </div>
@@ -578,7 +599,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
           }}
         >
           <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-            Ngoài sân khấu ({overflowParts.length}):
+            {t('stage.overflowHeading', { count: overflowParts.length })}
           </span>
           {overflowParts.slice(0, 16).map((p) => {
             const isPicked = touchPick?.kind === 'participant' && touchPick.id === p.id;
@@ -602,7 +623,11 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                 }}
                 className={`ops-btn ops-btn--xs${isPicked ? ' ops-btn--amber' : ''}`}
                 style={{ cursor: touchMode ? 'pointer' : 'grab', maxWidth: 160, userSelect: 'none' }}
-                title={touchMode ? `Chạm để chọn ${p.name || p.id}` : `Kéo ${p.name || p.id} lên ô sân khấu để ghim`}
+                title={
+                  touchMode
+                    ? t('stage.overflowTouchTitle', { name: p.name || p.id })
+                    : t('stage.overflowDragTitle', { name: p.name || p.id })
+                }
               >
                 {p.speaking && <AudioLines size={10} color="var(--badge-emerald-text)" />}
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name || p.id}</span>
@@ -610,28 +635,30 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
             );
           })}
           {overflowParts.length > 16 && (
-            <span style={{ fontSize: 10.5, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>+{overflowParts.length - 16} điểm cầu khác</span>
+            <span style={{ fontSize: 10.5, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+              {t('stage.overflowMore', { count: overflowParts.length - 16 })}
+            </span>
           )}
         </div>
       )}
 
-      {/* Picker Modal: chọn điểm cầu để đặt vào ô #N */}
+      {/* Picker Modal: pick participant to assign to slot #N */}
       {pickerCellIdx !== null && (
         <RmxModal
           title={
             <>
               <UserPlus size={14} color="var(--text-accent)" />
-              Đặt điểm cầu vào ô #{pickerCellIdx + 1}
+              {t('stage.pickModalTitle', { num: pickerCellIdx + 1 })}
             </>
           }
-          ariaLabel={`Đặt điểm cầu vào ô #${pickerCellIdx + 1}`}
+          ariaLabel={t('stage.pickModalTitle', { num: pickerCellIdx + 1 })}
           width={440}
           closeOnBackdrop
           onClose={closePickerModal}
           bodyStyle={{ padding: 0, display: 'flex', flexDirection: 'column', maxHeight: '65vh', overflow: 'hidden' }}
           footer={
             <button type="button" className="ops-btn ops-btn--sm" onClick={closePickerModal}>
-              Đóng
+              {t('common.close')}
             </button>
           }
         >
@@ -648,8 +675,8 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
               <Search size={12} color="var(--text-dim)" />
               <input
                 className="ops-bare-input"
-                placeholder={`Tìm trong ${parts.length} điểm cầu...`}
-                aria-label="Tìm điểm cầu đặt vào ô"
+                placeholder={t('stage.pickSearchPlaceholder', { count: parts.length })}
+                aria-label={t('stage.pickSearchAria')}
                 value={pickerQuery}
                 onChange={(e) => {
                   setPickerQuery(e.target.value);
@@ -660,7 +687,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                 <button
                   type="button"
                   className="ops-search-clear"
-                  aria-label="Xóa từ khóa tìm điểm cầu"
+                  aria-label={t('stage.pickClearSearchAria')}
                   onClick={() => {
                     setPickerQuery('');
                     setPickerLimit(PICKER_PAGE_STEP);
@@ -685,7 +712,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
           >
             {pickerDisplayed.length === 0 ? (
               <div style={{ padding: 20, textAlign: 'center', fontSize: 12.5, color: 'var(--text-muted)' }}>
-                Không tìm thấy điểm cầu phù hợp.
+                {t('stage.pickEmpty')}
               </div>
             ) : (
               <>
@@ -700,11 +727,14 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                       closePickerModal();
                     }}
                   >
-                    <span style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <span
+                      style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                      title={p.name || p.id}
+                    >
                       {p.name || p.id}
                     </span>
                     <span className={`ops-badge ${p.online ? 'ops-badge--emerald' : ''}`}>
-                      {p.online ? 'Đang kết nối' : 'Chưa kết nối'}
+                      {p.online ? t('stage.pickStatusOnline') : t('stage.pickStatusOffline')}
                     </span>
                   </button>
                 ))}
@@ -725,14 +755,14 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                     }}
                   >
                     <span>
-                      Đang hiển thị {pickerDisplayed.length} / {pickerMatches.length} điểm cầu
+                      {t('stage.pickShowingCount', { shown: pickerDisplayed.length, total: pickerMatches.length })}
                     </span>
                     <button
                       type="button"
                       className="ops-btn ops-btn--sm"
                       onClick={() => setPickerLimit((n) => n + PICKER_PAGE_STEP)}
                     >
-                      Xem thêm
+                      {t('stage.pickShowMore')}
                     </button>
                   </div>
                 )}
@@ -742,11 +772,11 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
         </RmxModal>
       )}
 
-      {/* Touch Cell Action Sheet (khi giữ tay vào ô đã có người) */}
+      {/* Touch Cell Action Sheet */}
       {cellMenuIdx !== null && (
         <RmxModal
-          title={`Thao tác ô #${cellMenuIdx + 1}`}
-          ariaLabel={`Thao tác ô #${cellMenuIdx + 1}`}
+          title={t('stage.touchMenuTitle', { num: cellMenuIdx + 1 })}
+          ariaLabel={t('stage.touchMenuTitle', { num: cellMenuIdx + 1 })}
           width={340}
           closeOnBackdrop
           onClose={() => setCellMenuIdx(null)}
@@ -762,7 +792,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
               setCellMenuIdx(null);
             }}
           >
-            <ArrowLeftRight size={14} /> Chọn để hoán đổi với ô khác
+            <ArrowLeftRight size={14} /> {t('stage.touchSwapBtn')}
           </button>
           <button
             type="button"
@@ -773,7 +803,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
               setCellMenuIdx(null);
             }}
           >
-            <Trash2 size={14} /> Bỏ ghim ô #{cellMenuIdx + 1}
+            <Trash2 size={14} /> {t('stage.touchUnpinBtn', { num: cellMenuIdx + 1 })}
           </button>
         </RmxModal>
       )}

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FC, type FormEvent } from 'react';
 import { Loader2, PhoneOutgoing, Search, UserPlus } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { RmxModal } from '@/components/RmxModal';
 import type { DirectoryEntry } from '@/types/vinteo';
 
@@ -12,6 +13,7 @@ export interface InviteDialogProps {
 }
 
 export const InviteDialog: FC<InviteDialogProps> = ({ roomLabel, directory, onInvite, onDial, onClose }) => {
+  const { t } = useTranslation();
   const [invTab, setInvTab] = useState<'mcu' | 'direct'>('mcu');
   const [invSearch, setInvSearch] = useState('');
   const [invPicked, setInvPicked] = useState<string[]>([]);
@@ -67,10 +69,10 @@ export const InviteDialog: FC<InviteDialogProps> = ({ roomLabel, directory, onIn
     <RmxModal
       title={
         <>
-          <UserPlus size={14} /> Mời điểm cầu vào phòng {roomLabel}
+          <UserPlus size={14} /> {t('operations.inviteTitle', { room: roomLabel })}
         </>
       }
-      ariaLabel="Mời điểm cầu"
+      ariaLabel={t('operations.inviteAria')}
       width={520}
       closeOnBackdrop
       onClose={onClose}
@@ -82,14 +84,14 @@ export const InviteDialog: FC<InviteDialogProps> = ({ roomLabel, directory, onIn
             className={`ops-workbench-tab${invTab === 'mcu' ? ' ops-workbench-tab--active' : ''}`}
             onClick={() => setInvTab('mcu')}
           >
-            Thiết bị Vinteo MCU ({directory.length})
+            {t('operations.tabMcuDevices', { count: directory.length })}
           </button>
           <button
             type="button"
             className={`ops-workbench-tab${invTab === 'direct' ? ' ops-workbench-tab--active' : ''}`}
             onClick={() => setInvTab('direct')}
           >
-            Gọi trực tiếp (IP / SIP / H.323)
+            {t('operations.tabDirectDial')}
           </button>
         </div>
 
@@ -101,7 +103,7 @@ export const InviteDialog: FC<InviteDialogProps> = ({ roomLabel, directory, onIn
                 <Search size={12} color="var(--text-dim)" />
                 <input
                   className="ops-bare-input"
-                  placeholder="Tìm thiết bị theo tên hoặc số..."
+                  placeholder={t('operations.searchDevicesPlaceholder')}
                   value={invSearch}
                   onChange={(e) => setInvSearch(e.target.value)}
                   autoFocus
@@ -110,7 +112,7 @@ export const InviteDialog: FC<InviteDialogProps> = ({ roomLabel, directory, onIn
               <div style={{ maxHeight: 240, overflowY: 'auto', border: '1px solid var(--border-subtle)' }}>
                 {filteredDir.length === 0 ? (
                   <div style={{ padding: 16, textAlign: 'center', fontSize: 12, color: 'var(--text-muted)' }}>
-                    Không có thiết bị nào.
+                    {t('operations.noDevices')}
                   </div>
                 ) : (
                   filteredDir.map((d) => {
@@ -137,7 +139,7 @@ export const InviteDialog: FC<InviteDialogProps> = ({ roomLabel, directory, onIn
               <input
                 className="ops-input"
                 style={{ flex: 1 }}
-                placeholder="VD: 192.168.100.94 hoặc room@domain.vn"
+                placeholder={t('operations.directAddrPlaceholder')}
                 value={directAddr}
                 onChange={(e) => setDirectAddr(e.target.value)}
                 autoFocus
@@ -152,14 +154,18 @@ export const InviteDialog: FC<InviteDialogProps> = ({ roomLabel, directory, onIn
           </div>
 
           <div className="rmx-modal-footer" style={{ justifyContent: 'flex-end', gap: 8 }}>
-            <button type="button" className="ops-btn ops-btn--sm" disabled={submitting} onClick={onClose}>Hủy</button>
+            <button type="button" className="ops-btn ops-btn--sm" disabled={submitting} onClick={onClose}>{t('common.cancel')}</button>
             <button
               type="submit"
               className="ops-btn ops-btn--sm ops-btn--primary"
               disabled={submitting || (invTab === 'mcu' ? invPicked.length === 0 : !directAddr.trim())}
             >
               {submitting ? <Loader2 size={13} className="ops-spin" /> : <PhoneOutgoing size={13} />}{' '}
-              {submitting ? 'Đang gọi...' : invTab === 'mcu' ? `Gọi mời (${invPicked.length})` : 'Gọi ngay'}
+              {submitting
+                ? t('operations.callingBtn')
+                : invTab === 'mcu'
+                  ? t('operations.inviteSelectedBtn', { count: invPicked.length })
+                  : t('operations.dialNowBtn')}
             </button>
           </div>
         </form>

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState, type FC, type FormEvent } from 'react';
 import { Copy, KeyRound, Plus, Power, RefreshCw, Server, Shield, Trash2 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { getIntlLocale } from '@/i18n';
 import { useDeleteOAuthKeyMutation, useOAuthKeysQuery, useSaveOAuthKeyMutation } from '@/queries';
 import { opsApi } from '@/services';
 import type { VinteoApiKeyItem } from '@/types/vinteo';
@@ -9,6 +11,7 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
   mcuId = '',
   say,
 }) => {
+  const { t } = useTranslation();
   const [tab, setTab] = useState<'console' | 'mcu'>('console');
 
   // --- Console OAuth / API Keys ---
@@ -33,18 +36,18 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
       const list = await opsApi.mcuApiKeys(mcuId);
       setMcuKeys(Array.isArray(list) ? list : []);
     } catch (err) {
-      say(getErrorMessage(err, 'Không tải được API Keys của MCU Vinteo'), 'error');
+      say(getErrorMessage(err, t('admin.oauthKeys.mcuLoadError')), 'error');
     } finally {
       setMcuLoading(false);
     }
-  }, [mcuId, say]);
+  }, [mcuId, say, t]);
 
   useEffect(() => {
     if (tab !== 'mcu' || !mcuId) return;
-    const t = window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
       void loadMcuKeys();
     }, 0);
-    return () => window.clearTimeout(t);
+    return () => window.clearTimeout(timer);
   }, [tab, mcuId, loadMcuKeys]);
 
   const submitConsole = async (e: FormEvent) => {
@@ -54,18 +57,18 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
       const res = await saveMut.mutateAsync({ name: name.trim(), type });
       setName('');
       if (res.secretOnce) setCreatedSecret(res.secretOnce);
-      say('Đã tạo khóa truy cập Console mới');
+      say(t('admin.oauthKeys.consoleCreated'));
     } catch (err) {
-      say(getErrorMessage(err, 'Không tạo được khóa truy cập'), 'error');
+      say(getErrorMessage(err, t('admin.oauthKeys.consoleCreateError')), 'error');
     }
   };
 
   const handleDeleteConsole = async (id: string) => {
     try {
       await delMut.mutateAsync(id);
-      say('Đã thu hồi khóa truy cập Console');
+      say(t('admin.oauthKeys.consoleRevoked'));
     } catch (err) {
-      say(getErrorMessage(err, 'Không thu hồi được khóa'), 'error');
+      say(getErrorMessage(err, t('admin.oauthKeys.consoleRevokeError')), 'error');
     }
   };
 
@@ -80,10 +83,10 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
       setMcuKeyName('');
       setMcuKeyDesc('');
       if (created?.token) setCreatedMcuToken(created.token);
-      say('Đã tạo API Key mới trên MCU Vinteo');
+      say(t('admin.oauthKeys.mcuCreated'));
       await loadMcuKeys();
     } catch (err) {
-      say(getErrorMessage(err, 'Không tạo được API Key MCU'), 'error');
+      say(getErrorMessage(err, t('admin.oauthKeys.mcuCreateError')), 'error');
     }
   };
 
@@ -95,7 +98,7 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
           className={`ops-workbench-tab${tab === 'console' ? ' ops-workbench-tab--active' : ''}`}
           onClick={() => setTab('console')}
         >
-          <Shield size={12} /> API Keys / OAuth Console ({keys.length})
+          <Shield size={12} /> {t('admin.oauthKeys.tabConsole', { count: keys.length })}
         </button>
         {mcuId && (
           <button
@@ -103,7 +106,7 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
             className={`ops-workbench-tab${tab === 'mcu' ? ' ops-workbench-tab--active' : ''}`}
             onClick={() => setTab('mcu')}
           >
-            <Server size={12} /> API Keys MCU Vinteo ({mcuKeys.length})
+            <Server size={12} /> {t('admin.oauthKeys.tabMcu', { count: mcuKeys.length })}
           </button>
         )}
       </div>
@@ -117,28 +120,28 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
             onSubmit={(e) => void submitConsole(e)}
           >
             <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, flex: 1, minWidth: 180 }}>
-              <span>Tên ứng dụng / API Key</span>
+              <span>{t('admin.oauthKeys.consoleNameLabel')}</span>
               <input
                 className="ops-input ops-input--sm"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="VD: Portal Integration"
+                placeholder={t('admin.oauthKeys.consoleNamePlaceholder')}
                 required
               />
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, width: 130 }}>
-              <span>Loại xác thực</span>
+              <span>{t('admin.oauthKeys.authTypeLabel')}</span>
               <select
                 className="ops-select ops-select--sm"
                 value={type}
                 onChange={(e) => setType(e.target.value as 'apikey' | 'oauth2')}
               >
-                <option value="apikey">API Key</option>
-                <option value="oauth2">OAuth 2.0 Client</option>
+                <option value="apikey">{t('admin.oauthKeys.typeApiKey')}</option>
+                <option value="oauth2">{t('admin.oauthKeys.typeOAuth2')}</option>
               </select>
             </label>
             <button type="submit" className="ops-btn ops-btn--sm ops-btn--primary" disabled={saveMut.isPending}>
-              <Plus size={12} /> Tạo mới
+              <Plus size={12} /> {t('admin.oauthKeys.createBtn')}
             </button>
           </form>
 
@@ -148,7 +151,7 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
               style={{ padding: 10, borderColor: 'var(--status-warning)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
             >
               <div style={{ fontSize: 11.5 }}>
-                <b>Secret / Token (chỉ hiển thị 1 lần — gửi qua header <code className="ops-mono">X-API-Key</code>):</b>{' '}
+                <b>{t('admin.oauthKeys.secretBannerPrefix')} <code className="ops-mono">X-API-Key</code>{t('admin.oauthKeys.secretBannerSuffix')}</b>{' '}
                 <code className="ops-mono">{createdSecret}</code>
               </div>
               <button
@@ -156,10 +159,10 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
                 className="ops-btn ops-btn--xs"
                 onClick={() => {
                   void navigator.clipboard?.writeText(createdSecret);
-                  say('Đã sao chép Secret');
+                  say(t('admin.oauthKeys.copiedSecretToast'));
                 }}
               >
-                <Copy size={11} /> Sao chép
+                <Copy size={11} /> {t('common.copy')}
               </button>
             </div>
           )}
@@ -168,19 +171,19 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
             <table className="rmx-table rmx-grid">
               <thead>
                 <tr>
-                  <th>Tên</th>
-                  <th>Loại</th>
-                  <th>Client ID</th>
-                  <th>Scopes</th>
-                  <th>Ngày tạo</th>
-                  <th style={{ width: 60, textAlign: 'right' }}>Thu hồi</th>
+                  <th>{t('admin.oauthKeys.colName')}</th>
+                  <th>{t('admin.oauthKeys.colType')}</th>
+                  <th>{t('admin.oauthKeys.colClientId')}</th>
+                  <th>{t('admin.oauthKeys.colScopes')}</th>
+                  <th>{t('admin.oauthKeys.colCreatedAt')}</th>
+                  <th style={{ width: 60, textAlign: 'right' }}>{t('admin.oauthKeys.colRevoke')}</th>
                 </tr>
               </thead>
               <tbody>
                 {keys.length === 0 ? (
                   <tr>
                     <td colSpan={6} style={{ padding: 16, textAlign: 'center', color: 'var(--text-muted)' }}>
-                      Chưa có OAuth 2.0 Client hoặc API Key Console nào.
+                      {t('admin.oauthKeys.emptyConsole')}
                     </td>
                   </tr>
                 ) : (
@@ -194,11 +197,11 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
                       <td><span className="ops-badge ops-badge--sky">{k.type.toUpperCase()}</span></td>
                       <td className="ops-mono" style={{ fontSize: 11 }}>{k.clientId}</td>
                       <td className="ops-mono" style={{ fontSize: 10.5 }}>{k.scopes.join(', ')}</td>
-                      <td className="ops-mono" style={{ fontSize: 11 }}>{new Date(k.createdAt).toLocaleDateString('vi-VN')}</td>
+                      <td className="ops-mono" style={{ fontSize: 11 }}>{new Date(k.createdAt).toLocaleDateString(getIntlLocale())}</td>
                       <td style={{ textAlign: 'right' }}>
                         <button
                           type="button"
-                          aria-label={`Thu hồi khóa ${k.name}`}
+                          aria-label={t('admin.oauthKeys.revokeAria', { name: k.name })}
                           className="ops-btn ops-btn--xs ops-btn--red-soft"
                           onClick={() => void handleDeleteConsole(k.id)}
                         >
@@ -223,26 +226,26 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
             onSubmit={(e) => void submitMcuKey(e)}
           >
             <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, flex: 1, minWidth: 160 }}>
-              <span>Tên API Key trên MCU Vinteo</span>
+              <span>{t('admin.oauthKeys.mcuNameLabel')}</span>
               <input
                 className="ops-input ops-input--sm"
                 value={mcuKeyName}
                 onChange={(e) => setMcuKeyName(e.target.value)}
-                placeholder="VD: Monitoring Bot"
+                placeholder={t('admin.oauthKeys.mcuNamePlaceholder')}
                 required
               />
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, flex: 1, minWidth: 160 }}>
-              <span>Mô tả</span>
+              <span>{t('admin.oauthKeys.mcuDescLabel')}</span>
               <input
                 className="ops-input ops-input--sm"
                 value={mcuKeyDesc}
                 onChange={(e) => setMcuKeyDesc(e.target.value)}
-                placeholder="Mục đích sử dụng..."
+                placeholder={t('admin.oauthKeys.mcuDescPlaceholder')}
               />
             </label>
             <button type="submit" className="ops-btn ops-btn--sm ops-btn--primary">
-              <Plus size={12} /> Tạo API Key MCU
+              <Plus size={12} /> {t('admin.oauthKeys.mcuCreateBtn')}
             </button>
             <button type="button" className="ops-btn ops-btn--sm" disabled={mcuLoading} onClick={() => void loadMcuKeys()}>
               <RefreshCw size={12} className={mcuLoading ? 'ops-spin' : ''} />
@@ -255,7 +258,7 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
               style={{ padding: 10, borderColor: 'var(--status-warning)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
             >
               <div style={{ fontSize: 11.5 }}>
-                <b>Vinteo API Key Token (hiển thị 1 lần):</b>{' '}
+                <b>{t('admin.oauthKeys.mcuTokenBannerTitle')}</b>{' '}
                 <code className="ops-mono">{createdMcuToken}</code>
               </div>
               <button
@@ -263,10 +266,10 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
                 className="ops-btn ops-btn--xs"
                 onClick={() => {
                   void navigator.clipboard?.writeText(createdMcuToken);
-                  say('Đã sao chép API Key MCU');
+                  say(t('admin.oauthKeys.copiedMcuTokenToast'));
                 }}
               >
-                <Copy size={11} /> Sao chép
+                <Copy size={11} /> {t('common.copy')}
               </button>
             </div>
           )}
@@ -275,18 +278,18 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
             <table className="rmx-table rmx-grid">
               <thead>
                 <tr>
-                  <th>Tên Key</th>
-                  <th>Mô tả</th>
-                  <th>Prefix</th>
-                  <th>Trạng thái</th>
-                  <th style={{ width: 90, textAlign: 'right' }}>Thao tác</th>
+                  <th>{t('admin.oauthKeys.colKeyName')}</th>
+                  <th>{t('admin.oauthKeys.colDesc')}</th>
+                  <th>{t('admin.oauthKeys.colPrefix')}</th>
+                  <th>{t('admin.oauthKeys.colStatus')}</th>
+                  <th style={{ width: 90, textAlign: 'right' }}>{t('admin.oauthKeys.colActions')}</th>
                 </tr>
               </thead>
               <tbody>
                 {mcuKeys.length === 0 ? (
                   <tr>
                     <td colSpan={5} style={{ padding: 18, textAlign: 'center', color: 'var(--text-muted)' }}>
-                      {mcuLoading ? 'Đang tải...' : 'Chưa có API Key nào trên MCU Vinteo.'}
+                      {mcuLoading ? t('common.loading') : t('admin.oauthKeys.emptyMcu')}
                     </td>
                   </tr>
                 ) : (
@@ -301,7 +304,7 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
                       <td className="ops-mono" style={{ fontSize: 11 }}>{k.prefix || k.id}</td>
                       <td>
                         <span className={`ops-badge ${k.enabled !== false ? 'ops-badge--emerald' : 'ops-badge--red'}`}>
-                          {k.enabled !== false ? 'Bật' : 'Tắt'}
+                          {k.enabled !== false ? t('admin.oauthKeys.keyEnabledOn') : t('admin.oauthKeys.keyEnabledOff')}
                         </span>
                       </td>
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
@@ -309,7 +312,7 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
                           <button
                             type="button"
                             className="ops-btn ops-btn--xs"
-                            title={k.enabled !== false ? 'Tắt key' : 'Bật key'}
+                            title={k.enabled !== false ? t('admin.oauthKeys.toggleOffTitle') : t('admin.oauthKeys.toggleOnTitle')}
                             onClick={async () => {
                               try {
                                 await opsApi.updateMcuApiKey(mcuId, k.id, { enabled: k.enabled === false });
@@ -324,11 +327,11 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
                           <button
                             type="button"
                             className="ops-btn ops-btn--xs ops-btn--red-soft"
-                            title="Thu hồi API Key MCU"
+                            title={t('admin.oauthKeys.revokeMcuTitle')}
                             onClick={async () => {
                               try {
                                 await opsApi.deleteMcuApiKey(mcuId, k.id);
-                                say(`Đã thu hồi API Key MCU "${k.name}"`);
+                                say(t('admin.oauthKeys.mcuRevoked', { name: k.name }));
                                 await loadMcuKeys();
                               } catch (err) {
                                 say(getErrorMessage(err), 'error');

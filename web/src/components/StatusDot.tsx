@@ -1,4 +1,5 @@
 import type { CSSProperties, FC } from 'react';
+import { useTranslation } from 'react-i18next';
 
 export type DotState = 'online' | 'connecting' | 'warning' | 'error' | 'disconnected';
 
@@ -10,28 +11,28 @@ export interface StatusDotProps {
   style?: CSSProperties;
 }
 
-const COLORS: Record<DotState, { bg: string; ring?: string; defaultTitle: string }> = {
+const COLORS: Record<DotState, { bg: string; ring?: string; titleKey: string }> = {
   online: {
     bg: 'var(--status-success)',
-    defaultTitle: 'Trực tuyến / Đang kết nối',
+    titleKey: 'statusDot.online',
   },
   connecting: {
     bg: 'var(--status-info)',
     ring: 'var(--accent-ring)',
-    defaultTitle: 'Đang kết nối...',
+    titleKey: 'statusDot.connecting',
   },
   warning: {
     bg: 'var(--status-warning)',
-    defaultTitle: 'Cảnh báo',
+    titleKey: 'statusDot.warning',
   },
   error: {
     bg: 'var(--status-danger)',
     ring: 'var(--status-danger-ring)',
-    defaultTitle: 'Lỗi kết nối',
+    titleKey: 'statusDot.error',
   },
   disconnected: {
     bg: 'var(--text-dim)',
-    defaultTitle: 'Chưa kết nối / Đã ngắt',
+    titleKey: 'statusDot.disconnected',
   },
 };
 
@@ -42,12 +43,13 @@ export const StatusDot: FC<StatusDotProps> = ({
   title,
   style,
 }) => {
+  const { t } = useTranslation();
   const cfg = COLORS[state] || COLORS.disconnected;
   const shouldPulse = pulse ?? (state === 'connecting');
   return (
     <span
       className={shouldPulse ? 'ops-live-dot' : undefined}
-      title={title || cfg.defaultTitle}
+      title={title || t(cfg.titleKey)}
       style={{
         display: 'inline-block',
         width: size,

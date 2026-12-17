@@ -3,12 +3,14 @@ import { Calendar, CalendarPlus, ExternalLink, Radio, Users } from 'lucide-react
 import { ContextMenu } from '../context-menu/ContextMenu';
 import type { ContextMenuEntry } from '../context-menu/contextMenuTypes';
 import { useContextMenu } from '../context-menu/useContextMenu';
+import { useTranslation } from 'react-i18next';
+import { getIntlLocale } from '@/i18n';
 import type { CalendarSettings, PexipMeetingEvent } from '@/types/pexipCalendar';
 import {
-    DAY_NAMES_SHORT_SUN,
     formatTimeLabel,
+    getDayNamesShortSun,
+    getMonthNamesShort,
     isToday,
-    MONTH_NAMES_SHORT,
     toDateKey,
 } from '@/utils/dateGrid';
 import { isHolidayEvent } from '@/utils/vietnamHolidays';
@@ -24,12 +26,12 @@ interface ScheduleViewProps {
     onOpenOpsConsole?: (vmrAlias: string) => void;
 }
 
-const STATUS_BADGE: Record<PexipMeetingEvent['status'], { label: string; cls: string }> = {
-    live: { label: 'LIVE', cls: 'bg-rose-600 text-white' },
-    ready: { label: 'Ready', cls: 'bg-amber-500 text-slate-950' },
-    scheduled: { label: 'Scheduled', cls: 'bg-sky-600/15 text-sky-500 border border-sky-500/35' },
-    ended: { label: 'Ended', cls: 'bg-zinc-500/15 text-[var(--cal-text-muted)]' },
-    cancelled: { label: 'Cancelled', cls: 'bg-rose-500/15 text-rose-400 line-through' },
+const STATUS_BADGE: Record<PexipMeetingEvent['status'], { labelKey: string; cls: string }> = {
+    live: { labelKey: 'calendar.grid.scheduleView.badgeLive', cls: 'bg-rose-600 text-white' },
+    ready: { labelKey: 'calendar.grid.scheduleView.badgeReady', cls: 'bg-amber-500 text-slate-950' },
+    scheduled: { labelKey: 'calendar.grid.scheduleView.badgeScheduled', cls: 'bg-sky-600/15 text-sky-500 border border-sky-500/35' },
+    ended: { labelKey: 'calendar.grid.scheduleView.badgeEnded', cls: 'bg-zinc-500/15 text-[var(--cal-text-muted)]' },
+    cancelled: { labelKey: 'calendar.grid.scheduleView.badgeCancelled', cls: 'bg-rose-500/15 text-rose-400 line-through' },
 };
 
 export const ScheduleView: FC<ScheduleViewProps> = ({
@@ -42,6 +44,10 @@ export const ScheduleView: FC<ScheduleViewProps> = ({
     onJumpToDay,
     onOpenOpsConsole,
 }) => {
+    const { t, i18n } = useTranslation();
+    const intlLocale = getIntlLocale(i18n.language === 'en' ? 'en' : 'vi');
+    const dayNamesShortSun = getDayNamesShortSun();
+    const monthNamesShort = getMonthNamesShort();
     const {
         menu: areaMenu,
         menuDomRef: areaMenuRef,
@@ -56,14 +62,14 @@ export const ScheduleView: FC<ScheduleViewProps> = ({
             return [
                 {
                     id: 'sched-new-meeting',
-                    label: 'Đặt lịch họp mới',
+                    label: t('calendar.grid.scheduleView.newMeeting'),
                     icon: <CalendarPlus size={13} />,
                     disabled: !onScheduleNew,
                     onSelect: () => onScheduleNew?.(),
                 },
             ];
         }
-        const label = date.toLocaleDateString('vi-VN', {
+        const label = date.toLocaleDateString(intlLocale, {
             weekday: 'short',
             day: '2-digit',
             month: '2-digit',
@@ -75,7 +81,7 @@ export const ScheduleView: FC<ScheduleViewProps> = ({
                 ? [
                       {
                           id: 'sched-create-on-date',
-                          label: 'Đặt lịch họp ngày này',
+                          label: t('calendar.grid.scheduleView.createOnDate'),
                           icon: <CalendarPlus size={13} />,
                           onSelect: () => onCreateOnDate(date),
                       } satisfies ContextMenuEntry,
@@ -85,14 +91,14 @@ export const ScheduleView: FC<ScheduleViewProps> = ({
                 ? [
                       {
                           id: 'sched-jump-day',
-                          label: 'Mở chế độ xem Ngày (Day)',
+                          label: t('calendar.grid.scheduleView.openDayView'),
                           icon: <Calendar size={13} />,
                           onSelect: () => onJumpToDay(date),
                       } satisfies ContextMenuEntry,
                   ]
                 : []),
         ];
-    }, [areaMenu, onCreateOnDate, onJumpToDay, onScheduleNew]);
+    }, [areaMenu, intlLocale, onCreateOnDate, onJumpToDay, onScheduleNew, t]);
     const grouped = useMemo(() => {
         const map = new Map<string, { date: Date; items: PexipMeetingEvent[] }>();
         const sorted = [...events].sort((a, b) => {
@@ -117,7 +123,7 @@ export const ScheduleView: FC<ScheduleViewProps> = ({
                 onContextMenu={(e) => openAreaMenu(e, null)}
                 className="flex-1 flex items-center justify-center text-sm text-[var(--cal-text-muted)] bg-[var(--cal-cell)]"
             >
-                Không có lịch họp nào khớp bộ lọc trong khoảng thời gian này.
+                {t('calendar.grid.noEvents')}
                 {areaMenu && (
                     <ContextMenu
                         x={areaMenu.x}
@@ -125,7 +131,7 @@ export const ScheduleView: FC<ScheduleViewProps> = ({
                         items={areaMenuItems}
                         menuRef={areaMenuRef}
                         onClose={closeAreaMenu}
-                        ariaLabel="Menu ngữ cảnh lịch trình"
+                        ariaLabel={t('calendar.grid.scheduleView.contextAria')}
                     />
                 )}
             </div>
@@ -140,8 +146,8 @@ export const ScheduleView: FC<ScheduleViewProps> = ({
             <div className="divide-y divide-[var(--cal-border)]">
                 {grouped.map(([dateKey, bucket]) => {
                     const todayFlag = isToday(bucket.date);
-                    const monthShort = MONTH_NAMES_SHORT[bucket.date.getMonth()].toUpperCase();
-                    const dowShort = DAY_NAMES_SHORT_SUN[bucket.date.getDay()];
+                    const monthShort = monthNamesShort[bucket.date.getMonth()].toUpperCase();
+                    const dowShort = dayNamesShortSun[bucket.date.getDay()];
 
                     return (
                         <div
@@ -197,7 +203,7 @@ export const ScheduleView: FC<ScheduleViewProps> = ({
 
                                             <div className="w-28 shrink-0 text-xs tabular-nums text-[var(--cal-text-secondary)]">
                                                 {ev.allDay
-                                                    ? 'All day'
+                                                    ? t('calendar.grid.allDay')
                                                     : `${formatTimeLabel(ev.startAt, settings.use24Hour)} – ${formatTimeLabel(ev.endAt, settings.use24Hour)}`}
                                             </div>
 
@@ -216,7 +222,7 @@ export const ScheduleView: FC<ScheduleViewProps> = ({
                                                             className={`px-1.5 py-[1px] text-[10px] font-bold inline-flex items-center gap-1 shrink-0 ${badge.cls}`}
                                                         >
                                                             {ev.status === 'live' && <Radio size={9} />}
-                                                            {badge.label}
+                                                            {t(badge.labelKey)}
                                                             {ev.status === 'live' &&
                                                                 ` (${ev.liveParticipantCount})`}
                                                         </span>
@@ -241,7 +247,7 @@ export const ScheduleView: FC<ScheduleViewProps> = ({
                                                     }}
                                                     className="h-6 px-2 inline-flex items-center gap-1 border border-[var(--cal-border)] bg-[var(--cal-surface)] hover:bg-[var(--cal-accent-bg)] hover:text-[var(--cal-accent-fg)] text-[11px] font-semibold text-[var(--cal-text)] cursor-pointer shrink-0 opacity-85 group-hover:opacity-100"
                                                 >
-                                                    <ExternalLink size={10} /> Ops Console
+                                                    <ExternalLink size={10} /> {t('calendar.grid.scheduleView.openOpsConsole')}
                                                 </button>
                                             )}
                                         </div>
@@ -259,7 +265,7 @@ export const ScheduleView: FC<ScheduleViewProps> = ({
                     items={areaMenuItems}
                     menuRef={areaMenuRef}
                     onClose={closeAreaMenu}
-                    ariaLabel="Menu ngữ cảnh lịch trình"
+                    ariaLabel={t('calendar.grid.scheduleView.contextAria')}
                 />
             )}
         </div>

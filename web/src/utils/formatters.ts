@@ -1,4 +1,4 @@
-// Vietnamese formatters & safe storage helpers (đồng bộ với chuẩn pexip-rest-web)
+import i18n, { getIntlLocale } from '@/i18n';
 
 export function formatDuration(sec?: number | null): string {
   if (sec == null || !Number.isFinite(sec) || sec < 0) return '—';
@@ -13,7 +13,7 @@ export function formatTimeVi(ts?: number | string | null): string {
   if (!ts) return '—';
   const d = new Date(ts);
   if (Number.isNaN(d.getTime())) return String(ts);
-  return new Intl.DateTimeFormat('vi-VN', {
+  return new Intl.DateTimeFormat(getIntlLocale(), {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
@@ -24,7 +24,7 @@ export function formatDateTimeVi(ts?: number | string | null): string {
   if (!ts) return '—';
   const d = new Date(ts);
   if (Number.isNaN(d.getTime())) return String(ts);
-  return new Intl.DateTimeFormat('vi-VN', {
+  return new Intl.DateTimeFormat(getIntlLocale(), {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
@@ -34,7 +34,7 @@ export function formatDateTimeVi(ts?: number | string | null): string {
   }).format(d);
 }
 
-export function getErrorMessage(err: unknown, fallback = 'Thao tác thất bại'): string {
+export function getErrorMessage(err: unknown, fallback = i18n.t('common.unknownError')): string {
   if (err instanceof Error && err.message) return err.message;
   if (typeof err === 'string' && err) return err;
   return fallback;

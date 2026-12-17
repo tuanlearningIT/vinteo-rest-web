@@ -1,5 +1,7 @@
 import { memo, useEffect, useRef, useState, type CSSProperties, type FC } from 'react';
 import { AlertTriangle, CheckCircle2, Wifi, WifiOff, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { translateLicenseBucket } from '@/i18n';
 import { Z_INDEX } from '@/styles/zIndex';
 import type { VinteoLicenseSummary } from '@/types/vinteo';
 import { formatTimeVi } from '@/utils/formatters';
@@ -21,6 +23,7 @@ const ClusterStatusFooterComponent: FC<ClusterStatusFooterProps> = ({
   mcuOk = true,
   cpuPct = null,
 }) => {
+  const { t } = useTranslation();
   const [showLicense, setShowLicense] = useState(false);
   const licenseWrapRef = useRef<HTMLDivElement | null>(null);
 
@@ -51,23 +54,27 @@ const ClusterStatusFooterComponent: FC<ClusterStatusFooterProps> = ({
   const activeBuckets = licenseSummary?.buckets || [];
   const primaryLabel =
     activeBuckets.length === 1
-      ? `${activeBuckets[0].label}:`
+      ? `${translateLicenseBucket(activeBuckets[0].key, activeBuckets[0].label)}:`
       : activeBuckets.length > 1
-        ? 'License:'
-        : 'Cổng:';
+        ? t('cluster.footerLicenseLabel')
+        : t('cluster.footerPortLabel');
+  const licenseDetail =
+    activeBuckets.map((b) => `${translateLicenseBucket(b.key, b.label)}: ${b.used}/${b.total}`).join(' · ') || `${effUsed}/${effTotal}`;
   const licenseTooltip = licenseSummary
-    ? `Vinteo License (${licenseSummary.type}) — ${
-        activeBuckets.map((b) => `${b.label}: ${b.used}/${b.total}`).join(' · ') || `${effUsed}/${effTotal}`
-      } · Điểm cầu online: ${licenseSummary.onlineParticipants} (Nhấp để xem chi tiết)`
-    : 'Cổng kết nối đang sử dụng / Tổng giấy phép';
+    ? t('cluster.footerLicenseTooltip', {
+        type: licenseSummary.type,
+        detail: licenseDetail,
+        online: licenseSummary.onlineParticipants,
+      })
+    : t('cluster.footerLicenseFallbackTitle');
 
   return (
     <footer style={styles.footer}>
       <div style={styles.zone}>
         <span
           style={styles.connBadge}
-          title={online ? 'Backend đã kết nối' : 'Mất kết nối Backend'}
-          aria-label={online ? 'Backend đã kết nối' : 'Mất kết nối Backend'}
+          title={online ? t('cluster.footerBackendOk') : t('cluster.footerBackendDown')}
+          aria-label={online ? t('cluster.footerBackendOk') : t('cluster.footerBackendDown')}
         >
           {online ? <Wifi size={12} color="var(--text-success)" /> : <WifiOff size={12} color="var(--status-danger)" />}
         </span>
@@ -84,7 +91,7 @@ const ClusterStatusFooterComponent: FC<ClusterStatusFooterProps> = ({
               border: '1px solid var(--border-subtle)',
               color: cpuPct > 85 ? 'var(--badge-red-text)' : cpuPct > 65 ? 'var(--badge-amber-text)' : 'var(--text-primary)',
             }}
-            title="Tải CPU Hệ thống Vinteo"
+            title={t('cluster.footerCpuTitle')}
           >
             CPU {cpuPct}%
           </span>
@@ -102,7 +109,7 @@ const ClusterStatusFooterComponent: FC<ClusterStatusFooterProps> = ({
               <span className="ops-mono ops-tabular" style={{ display: 'inline-flex', gap: 6, fontSize: 10, fontWeight: 700, color: 'var(--text-primary)' }}>
                 {activeBuckets.map((b) => (
                   <span key={b.key} style={styles.bucketChip}>
-                    {b.label} {b.used}/{b.total}
+                    {translateLicenseBucket(b.key, b.label)} {b.used}/{b.total}
                   </span>
                 ))}
               </span>
@@ -119,9 +126,9 @@ const ClusterStatusFooterComponent: FC<ClusterStatusFooterProps> = ({
             <div className="ops-popover" style={styles.licensePopover}>
               <div style={styles.alertsHeader}>
                 <span style={{ fontWeight: 700, fontSize: 12 }}>
-                  Chi tiết Giấy phép Vinteo MCU
+                  {t('cluster.footerLicensePopoverTitle')}
                 </span>
-                <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" onClick={() => setShowLicense(false)}>
+                <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" onClick={() => setShowLicense(false)} aria-label={t('common.close')}>
                   <X size={12} />
                 </button>
               </div>
@@ -129,20 +136,20 @@ const ClusterStatusFooterComponent: FC<ClusterStatusFooterProps> = ({
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text-muted)' }}>
                     <span>
-                      Loại license:{' '}
+                      {t('cluster.footerLicenseType')}{' '}
                       <strong style={{ color: 'var(--text-primary)', textTransform: 'uppercase' }}>
                         {licenseSummary.type}
                       </strong>
                     </span>
                     <span>
-                      Điểm cầu online:{' '}
+                      {t('cluster.footerOnlineCount')}{' '}
                       <strong className="ops-mono" style={{ color: 'var(--text-primary)' }}>
                         {licenseSummary.onlineParticipants}
                       </strong>
                     </span>
                   </div>
                   {activeBuckets.length === 0 ? (
-                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Không có nhóm giấy phép nào được cấp.</div>
+                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{t('cluster.footerNoBuckets')}</div>
                   ) : (
                     activeBuckets.map((b) => {
                       const bpct = b.total > 0 ? Math.min(100, Math.round((b.used / b.total) * 100)) : 0;
@@ -151,7 +158,7 @@ const ClusterStatusFooterComponent: FC<ClusterStatusFooterProps> = ({
                       return (
                         <div key={b.key} style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
-                            <span style={{ fontWeight: 600 }}>{b.label}</span>
+                            <span style={{ fontWeight: 600 }}>{translateLicenseBucket(b.key, b.label)}</span>
                             <span className="ops-mono ops-tabular" style={{ fontWeight: 700 }}>
                               {b.used} / {b.total} ({bpct}%)
                             </span>
@@ -164,12 +171,12 @@ const ClusterStatusFooterComponent: FC<ClusterStatusFooterProps> = ({
                     })
                   )}
                   <div className="ops-mono" style={{ fontSize: 10, color: 'var(--text-dim)', textAlign: 'right' }}>
-                    Nguồn: /api/v2/system/licenses · Cập nhật {formatTimeVi(licenseSummary.updatedAt)}
+                    {t('cluster.footerUpdatedAt', { time: formatTimeVi(licenseSummary.updatedAt) })}
                   </div>
                 </div>
               ) : (
                 <div style={{ padding: '10px 4px', fontSize: 11.5, color: 'var(--text-muted)' }}>
-                  Chưa chọn MCU hoặc không đọc được thông tin giấy phép từ Vinteo.
+                  {t('cluster.footerNoMcu')}
                 </div>
               )}
             </div>
@@ -184,11 +191,11 @@ const ClusterStatusFooterComponent: FC<ClusterStatusFooterProps> = ({
         >
           {!online || !mcuOk ? (
             <>
-              <AlertTriangle size={11} /> Hệ thống: Cảnh báo
+              <AlertTriangle size={11} /> {t('cluster.footerHealthWarn')}
             </>
           ) : (
             <>
-              <CheckCircle2 size={11} /> Hệ thống: Ổn định
+              <CheckCircle2 size={11} /> {t('cluster.footerHealthOk')}
             </>
           )}
         </span>

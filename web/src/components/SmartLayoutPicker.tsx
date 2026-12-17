@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties, type FC } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, LayoutGrid } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { getCurrentUiZoom } from '@/constants/layout';
+import { translateMosaic } from '@/i18n';
 import { Z_INDEX } from '@/styles/zIndex';
 import { MOSAICS, MOSAIC_LIST, type MosaicDefinition } from '@/types/vinteo';
 
@@ -89,11 +91,13 @@ export const SmartLayoutPicker: FC<SmartLayoutPickerProps> = ({
   size = 'sm',
   buttonHeight,
   prefix,
-  headerTitle = 'Bố cục phòng họp',
+  headerTitle,
   autoOption,
   excludeAutoMosaics = false,
   collapseLabel = false,
 }) => {
+  const { t } = useTranslation();
+  const resolvedHeaderTitle = headerTitle || t('mosaic.pickerHeader');
   const [open, setOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [popPos, setPopPos] = useState<{ left: number; top?: number; bottom?: number }>({ left: 8, top: 8 });
@@ -160,7 +164,7 @@ export const SmartLayoutPicker: FC<SmartLayoutPickerProps> = ({
     : MOSAIC_LIST;
 
   const autoDef: MosaicDefinition | null = autoOption
-    ? { code: autoOption.code, label: autoOption.label, auto: true, cells: [] }
+    ? { code: autoOption.code, name: autoOption.label, label: autoOption.label, auto: 'auto', cells: [] }
     : null;
 
   const fullList: MosaicDefinition[] = autoDef ? [autoDef, ...baseList] : baseList;
@@ -181,7 +185,12 @@ export const SmartLayoutPicker: FC<SmartLayoutPickerProps> = ({
           x.code === currentCode
       );
 
-  const labelText = cur ? (prefix ? `${prefix} ${cur.label}` : cur.label) : 'Bố cục';
+  const curLabel = cur
+    ? cur.auto && autoOption && cur.code === autoOption.code
+      ? cur.label
+      : translateMosaic(cur.code, cur.label)
+    : null;
+  const labelText = curLabel ? (prefix ? `${prefix} ${curLabel}` : curLabel) : t('mosaic.layoutFallback');
 
   return (
     <div ref={wrapRef} style={{ position: 'relative', width: fullWidth ? '100%' : undefined, minWidth: 0 }}>
@@ -197,8 +206,8 @@ export const SmartLayoutPicker: FC<SmartLayoutPickerProps> = ({
         }}
         disabled={disabled}
         onClick={toggleOpen}
-        title={cur ? `${headerTitle}: ${cur.label}` : headerTitle}
-        aria-label={cur ? `${headerTitle}: ${cur.label}` : headerTitle}
+        title={curLabel ? `${resolvedHeaderTitle}: ${curLabel}` : resolvedHeaderTitle}
+        aria-label={curLabel ? `${resolvedHeaderTitle}: ${curLabel}` : resolvedHeaderTitle}
       >
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, minWidth: 0, overflow: 'hidden' }}>
           <LayoutGrid size={13} color="var(--text-accent)" style={{ flexShrink: 0 }} />
@@ -221,23 +230,24 @@ export const SmartLayoutPicker: FC<SmartLayoutPickerProps> = ({
         createPortal(
           <div ref={popRef} data-testid="smart-layout-popover" className="ops-popover" style={{ ...styles.popover, ...popPos }}>
             <div style={styles.head}>
-              <span style={{ fontWeight: 700, fontSize: 12 }}>{headerTitle}</span>
+              <span style={{ fontWeight: 700, fontSize: 12 }}>{resolvedHeaderTitle}</span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span className="ops-badge">{list.length} mẫu</span>
+                <span className="ops-badge">{t('mosaic.templateCount', { count: list.length })}</span>
                 <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" onClick={() => setShowAll((v) => !v)}>
-                  {showAll ? 'Phổ biến' : `Tất cả (${fullList.length})`}
+                  {showAll ? t('mosaic.popular') : t('mosaic.allCount', { count: fullList.length })}
                 </button>
               </div>
             </div>
             <div style={styles.grid}>
               {list.map((m) => {
                 const active = m.code === currentCode;
+                const itemLabel = m.auto && autoOption && m.code === autoOption.code ? m.label : translateMosaic(m.code, m.label);
                 return (
                   <button
                     key={m.code}
                     type="button"
                     style={{ ...styles.tile, ...(active ? styles.tileActive : {}) }}
-                    title={m.auto ? m.label : `${m.label} (${m.cells.length} ô · mã ${m.code})`}
+                    title={m.auto ? itemLabel : t('mosaic.tileTitle', { label: itemLabel, cells: m.cells.length, code: m.code })}
                     onClick={() => {
                       onSelect?.(m.code);
                       setOpen(false);
@@ -245,7 +255,7 @@ export const SmartLayoutPicker: FC<SmartLayoutPickerProps> = ({
                   >
                     <MiniLayoutGlyph m={m} active={active} />
                     <div style={styles.tileLabel}>
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.label}</span>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{itemLabel}</span>
                       {active && <Check size={11} color="var(--text-accent)" />}
                     </div>
                   </button>

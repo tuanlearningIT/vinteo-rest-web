@@ -1,4 +1,5 @@
 import { useMemo, type FC } from 'react';
+import { useTranslation } from 'react-i18next';
 import type {
     EndpointResource,
     PexipMeetingEvent,
@@ -45,6 +46,7 @@ export const FindATimeTimeline: FC<FindATimeTimelineProps> = ({
     excludeEventId,
     onPickSlot,
 }) => {
+    const { t } = useTranslation();
     const dayStartMs = useMemo(() => startOfDay(parseDateKey(dateKey)).getTime(), [dateKey]);
     const dayEndMs = useMemo(() => endOfDay(parseDateKey(dateKey)).getTime(), [dateKey]);
 
@@ -92,7 +94,7 @@ export const FindATimeTimeline: FC<FindATimeTimelineProps> = ({
                         type="button"
                         onClick={() => onPickSlot(h * 60, Math.min(24 * 60, h * 60 + durationMin), pickVmrId)}
                         className="flex-1 h-full border-0 border-r border-[var(--cal-hour-line)] bg-transparent hover:bg-[var(--cal-hover)] cursor-pointer p-0"
-                        title={`Chọn ${pad2(h)}:00 cho ${label}`}
+                        title={t('calendar.findTime.pickSlotTitle', { hour: pad2(h), label })}
                     />
                 ))}
 
@@ -129,17 +131,17 @@ export const FindATimeTimeline: FC<FindATimeTimelineProps> = ({
         <div className="flex flex-col gap-2">
             <div className="text-[11px] text-[var(--cal-text-muted)] flex items-center justify-between flex-wrap gap-2">
                 <span>
-                    Nhấp vào ô trống trên dòng bất kỳ để chọn nhanh khung giờ &amp; VMR rảnh ngày{' '}
+                    {t('calendar.findTime.hintPrefix')}{' '}
                     <strong className="text-[var(--cal-text)]">{dateKey}</strong>.
                 </span>
                 <div className="flex items-center gap-3">
                     <span className="inline-flex items-center gap-1">
                         <span className="w-3 h-2.5 bg-[var(--cal-selection-bg)] border border-[var(--cal-selection-border)] inline-block" />
-                        Khung giờ đang chọn
+                        {t('calendar.findTime.legendSelected')}
                     </span>
                     <span className="inline-flex items-center gap-1">
                         <span className="w-3 h-2.5 bg-sky-600 inline-block" />
-                        Đã có lịch
+                        {t('calendar.findTime.legendBusy')}
                     </span>
                 </div>
             </div>
@@ -149,7 +151,7 @@ export const FindATimeTimeline: FC<FindATimeTimelineProps> = ({
                     {/* Hour Header */}
                     <div className="flex border-b border-[var(--cal-border)] bg-[var(--cal-surface)]">
                         <div className="w-44 shrink-0 px-2 py-1.5 border-r border-[var(--cal-border)] text-[10px] font-bold uppercase text-[var(--cal-text-muted)]">
-                            Tài nguyên Vinteo
+                            {t('calendar.findTime.resourceHeader')}
                         </div>
                         <div className="flex-1 flex">
                             {TIMELINE_HOURS.map((h) => (
@@ -165,7 +167,7 @@ export const FindATimeTimeline: FC<FindATimeTimelineProps> = ({
 
                     {/* Static VMRs Section */}
                     <div className="px-2 py-1 bg-[var(--cal-cell-muted)] border-b border-[var(--cal-border)] text-[10px] font-bold uppercase tracking-wider text-[var(--cal-text-muted)]">
-                        Static VMRs
+                        {t('calendar.findTime.staticVmrsGroup')}
                     </div>
                     {staticVmrs.map((v) =>
                         renderTrack(
@@ -180,7 +182,7 @@ export const FindATimeTimeline: FC<FindATimeTimelineProps> = ({
 
                     {/* Endpoints Section */}
                     <div className="px-2 py-1 bg-[var(--cal-cell-muted)] border-b border-[var(--cal-border)] text-[10px] font-bold uppercase tracking-wider text-[var(--cal-text-muted)]">
-                        Hardware Endpoints / Điểm cầu
+                        {t('calendar.findTime.endpointsGroup')}
                     </div>
                     {endpoints.map((ep) =>
                         renderTrack(

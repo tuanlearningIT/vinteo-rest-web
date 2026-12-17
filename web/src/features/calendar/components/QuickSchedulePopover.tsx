@@ -9,6 +9,7 @@ import {
     Video,
     X,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { getCurrentUiZoom } from '@/constants/layout';
 import { useOpsDirectory } from '@/context';
 import {
@@ -132,6 +133,7 @@ export const QuickSchedulePopover: FC<QuickSchedulePopoverProps> = ({
     onMoreOptions,
     onClose,
 }) => {
+    const { t } = useTranslation();
     const { templates } = useOpsDirectory();
     const staticVmrs = useMemo(() => vmrs.filter((v) => v.type === 'static'), [vmrs]);
 
@@ -247,15 +249,20 @@ export const QuickSchedulePopover: FC<QuickSchedulePopoverProps> = ({
     const handleSubmit = (e: FormEvent) => {
         e.preventDefault();
         if (!title.trim()) {
-            setError('Vui lòng nhập tiêu đề cuộc họp.');
+            setError(t('calendar.modal.validationMissingTitle'));
             return;
         }
         if (endAt <= startAt) {
-            setError('Giờ kết thúc phải sau giờ bắt đầu.');
+            setError(t('calendar.modal.validationEndBeforeStart'));
             return;
         }
         if (conflicts.length > 0) {
-            setError(`Xung đột ${conflicts[0].resourceName} với "${conflicts[0].conflictingEventTitle}".`);
+            setError(
+                t('calendar.quickSchedule.conflictSubmitError', {
+                    resource: conflicts[0].resourceName,
+                    title: conflicts[0].conflictingEventTitle,
+                })
+            );
             return;
         }
 
@@ -278,10 +285,10 @@ export const QuickSchedulePopover: FC<QuickSchedulePopoverProps> = ({
             vmrAlias: resolvedAlias,
             vmrName:
                 vmrMode === 'dynamic'
-                    ? `Dynamic VMR #${resolvedAlias}`
-                    : resolvedVmr?.name ?? `VMR ${resolvedAlias}`,
+                    ? t('calendar.schedulerApi.dynamicVmrPrefix', { alias: resolvedAlias })
+                    : resolvedVmr?.name ?? t('calendar.schedulerApi.vmrPrefix', { alias: resolvedAlias }),
             endpointIds,
-            host: 'Quản trị hệ thống',
+            host: t('calendar.page.defaultAdminHost'),
             participants: [],
             color: resolvedVmr?.color ?? VMR_COLOR_PALETTE[0],
             lifecycle: {
@@ -294,7 +301,7 @@ export const QuickSchedulePopover: FC<QuickSchedulePopoverProps> = ({
                 hostPin: '',
                 guestPin: '',
                 defaultLayout: templateLayout ?? resolvedVmr?.defaultLayout ?? '1:7',
-                systemLocation: resolvedVmr?.systemLocation ?? 'Default',
+                systemLocation: resolvedVmr?.systemLocation ?? t('calendar.page.defaultLocation'),
                 maxBandwidthKbps: resolvedVmr?.maxBandwidthKbps ?? 2048,
                 autoDialoutTargets: [],
             },
@@ -322,13 +329,13 @@ export const QuickSchedulePopover: FC<QuickSchedulePopoverProps> = ({
                 {/* Header */}
                 <div className="h-9 px-3 bg-[var(--cal-surface)] border-b border-[var(--cal-border)] flex items-center justify-between">
                     <span className="font-semibold text-[var(--cal-text-muted)] text-[11px]">
-                        Tạo lịch họp nhanh
+                        {t('calendar.quickSchedule.headerTitle')}
                     </span>
                     <button
                         type="button"
                         onClick={onClose}
                         className="w-7 h-7 p-0 inline-flex items-center justify-center border-0 bg-transparent text-[var(--cal-text-muted)] hover:text-[var(--cal-text)] hover:bg-[var(--cal-hover)] cursor-pointer shrink-0"
-                        aria-label="Đóng"
+                        aria-label={t('calendar.quickSchedule.closeAria')}
                     >
                         <X size={16} />
                     </button>
@@ -343,7 +350,7 @@ export const QuickSchedulePopover: FC<QuickSchedulePopoverProps> = ({
                             setTitle(e.target.value);
                             setError(null);
                         }}
-                        placeholder="Thêm tiêu đề cuộc họp..."
+                        placeholder={t('calendar.quickSchedule.titlePlaceholder')}
                         autoFocus
                         className="w-full pb-1.5 text-sm font-semibold bg-transparent border-0 border-b-2 border-[var(--cal-accent-bg)] text-[var(--cal-text)] outline-none"
                     />
@@ -396,7 +403,9 @@ export const QuickSchedulePopover: FC<QuickSchedulePopoverProps> = ({
                                     onClick={() => setAllDay((v) => !v)}
                                     className="h-7 px-2 border border-[var(--cal-border)] bg-transparent text-[11px] font-medium text-[var(--cal-text-secondary)] hover:bg-[var(--cal-hover)] cursor-pointer"
                                 >
-                                    {allDay ? 'Thêm giờ' : 'Cả ngày'}
+                                    {allDay
+                                        ? t('calendar.quickSchedule.addTimeBtn')
+                                        : t('calendar.quickSchedule.allDayBtn')}
                                 </button>
                             </div>
                         </div>
@@ -410,12 +419,16 @@ export const QuickSchedulePopover: FC<QuickSchedulePopoverProps> = ({
                                 value={templateId}
                                 onChange={(e) => handleApplyTemplate(e.target.value)}
                                 className="flex-1 h-7 px-2 bg-[var(--cal-cell)] border border-[var(--cal-border)] text-[var(--cal-text)] text-xs"
-                                aria-label="Chọn mẫu cấu hình cuộc họp"
+                                aria-label={t('calendar.quickSchedule.templateAria')}
                             >
-                                <option value="">-- Chọn từ mẫu cấu hình (tùy chọn) --</option>
-                                {templates.map((t) => (
-                                    <option key={t.id} value={t.id}>
-                                        {t.name} ({t.conf || '—'} · {t.participants?.length ?? 0} thành viên)
+                                <option value="">{t('calendar.quickSchedule.templatePlaceholder')}</option>
+                                {templates.map((tpl) => (
+                                    <option key={tpl.id} value={tpl.id}>
+                                        {t('calendar.quickSchedule.templateOption', {
+                                            name: tpl.name,
+                                            conf: tpl.conf || '—',
+                                            count: tpl.participants?.length ?? 0,
+                                        })}
                                     </option>
                                 ))}
                             </select>
@@ -438,7 +451,7 @@ export const QuickSchedulePopover: FC<QuickSchedulePopoverProps> = ({
                                     }
                                 }}
                                 className="flex-1 h-7 px-2 bg-[var(--cal-cell)] border border-[var(--cal-border)] text-[var(--cal-text)] text-xs"
-                                aria-label="Chọn phòng họp VMR"
+                                aria-label={t('calendar.quickSchedule.vmrAria')}
                             >
                                 {staticVmrs.map((v) => (
                                     <option key={v.id} value={v.id}>
@@ -446,7 +459,7 @@ export const QuickSchedulePopover: FC<QuickSchedulePopoverProps> = ({
                                     </option>
                                 ))}
                                 <option value={DYNAMIC_POOL_VMR_ID}>
-                                    Tự cấp phát Dynamic VMR (#{dynamicAlias})
+                                    {t('calendar.quickSchedule.dynamicOption', { alias: dynamicAlias })}
                                 </option>
                             </select>
                         </div>
@@ -485,7 +498,7 @@ export const QuickSchedulePopover: FC<QuickSchedulePopoverProps> = ({
                             type="text"
                             value={description}
                             onChange={(e) => setDescription(e.target.value)}
-                            placeholder="Thêm mô tả ngắn..."
+                            placeholder={t('calendar.quickSchedule.descriptionPlaceholder')}
                             className="flex-1 h-7 px-2 bg-[var(--cal-cell)] border border-[var(--cal-border)] text-[var(--cal-text)] text-xs outline-none"
                         />
                     </div>
@@ -495,7 +508,10 @@ export const QuickSchedulePopover: FC<QuickSchedulePopoverProps> = ({
                             <AlertTriangle size={12} className="shrink-0" />
                             <span>
                                 {error ??
-                                    `Trùng lịch ${conflicts[0].resourceName} (${conflicts[0].conflictingEventTitle})`}
+                                    t('calendar.quickSchedule.conflictLine', {
+                                        resource: conflicts[0].resourceName,
+                                        title: conflicts[0].conflictingEventTitle,
+                                    })}
                             </span>
                         </div>
                     )}
@@ -530,14 +546,14 @@ export const QuickSchedulePopover: FC<QuickSchedulePopoverProps> = ({
                         }}
                         className="h-7 px-2.5 inline-flex items-center gap-1.5 border border-transparent bg-transparent hover:bg-[var(--cal-hover)] text-[var(--cal-text-secondary)] font-semibold cursor-pointer"
                     >
-                        <SlidersHorizontal size={12} /> Tùy chọn nâng cao
+                        <SlidersHorizontal size={12} /> {t('calendar.quickSchedule.moreOptionsBtn')}
                     </button>
 
                     <button
                         type="submit"
                         className="h-7 px-4 border-0 bg-[var(--cal-accent-bg)] hover:bg-[var(--cal-accent-hover)] text-[var(--cal-accent-fg)] font-bold cursor-pointer"
                     >
-                        Lưu
+                        {t('calendar.quickSchedule.saveBtn')}
                     </button>
                 </div>
             </form>

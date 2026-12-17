@@ -1,5 +1,6 @@
 import { useMemo, useState, type FC } from 'react';
 import { Check, Clock, Dice5, MessageSquare, PhoneOutgoing, Plus, Search, Shield, Trash2, Video, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { SmartLayoutPicker } from '@/components/SmartLayoutPicker';
 import { generateDynamicVmrAlias, generateRandomPin } from '@/services/pexipSchedulerApi';
 import type {
@@ -96,6 +97,7 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
     onAddAutoDialout,
     onRemoveAutoDialout,
 }) => {
+    const { t } = useTranslation();
     const [epQuery, setEpQuery] = useState('');
     const [epTab, setEpTab] = useState<'all' | 'selected'>('all');
     const [epLimit, setEpLimit] = useState(ENDPOINT_PAGE_STEP);
@@ -138,7 +140,7 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                 <div className="flex items-center justify-between flex-wrap gap-2">
                     <span className="font-bold text-[var(--cal-text)] inline-flex items-center gap-1.5">
                         <Video size={13} className="text-[var(--cal-accent-bg)]" aria-hidden="true" />
-                        Cấp phát Phòng họp VMR &amp; Điểm cầu vật lý
+                        {t('calendar.modal.vmr.sectionTitle')}
                     </span>
                     <div className="inline-flex border border-[var(--cal-border)]">
                         <button
@@ -150,7 +152,7 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                                     : 'bg-transparent text-[var(--cal-text-muted)]'
                             }`}
                         >
-                            Static VMR
+                            {t('calendar.modal.vmr.staticBtn')}
                         </button>
                         <button
                             type="button"
@@ -161,7 +163,7 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                                     : 'bg-transparent text-[var(--cal-text-muted)]'
                             }`}
                         >
-                            Auto-assign Dynamic VMR
+                            {t('calendar.modal.vmr.dynamicBtn')}
                         </button>
                     </div>
                 </div>
@@ -170,12 +172,16 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                     <select
                         value={vmrId}
                         onChange={(e) => onVmrIdChange(e.target.value)}
-                        aria-label="Chọn phòng VMR cố định"
+                        aria-label={t('calendar.modal.vmr.selectStaticAria')}
                         className="w-full min-w-0 h-8 px-2 bg-[var(--cal-cell)] border border-[var(--cal-border)] text-[var(--cal-text)]"
                     >
                         {staticVmrs.map((v) => (
                             <option key={v.id} value={v.id}>
-                                {v.name} — Alias: {v.alias} ({v.systemLocation})
+                                {t('calendar.modal.vmr.staticOption', {
+                                    name: v.name,
+                                    alias: v.alias,
+                                    location: v.systemLocation,
+                                })}
                             </option>
                         ))}
                     </select>
@@ -185,15 +191,15 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                             value={dynamicAlias}
                             onChange={(e) => onDynamicAliasChange(e.target.value)}
                             className="flex-1 min-w-0 h-8 px-2 font-mono bg-[var(--cal-cell)] border border-[var(--cal-border)] text-[var(--cal-text)]"
-                            placeholder="Dynamic VMR Alias"
-                            aria-label="Dynamic VMR Alias"
+                            placeholder={t('calendar.modal.vmr.dynamicAliasPlaceholder')}
+                            aria-label={t('calendar.modal.vmr.dynamicAliasAria')}
                         />
                         <button
                             type="button"
                             onClick={() => onDynamicAliasChange(generateDynamicVmrAlias())}
                             className="h-8 px-2.5 shrink-0 inline-flex items-center gap-1 border border-[var(--cal-border)] bg-[var(--cal-surface)] text-[var(--cal-text-secondary)] hover:bg-[var(--cal-hover)] cursor-pointer"
                         >
-                            <Dice5 size={13} aria-hidden="true" /> Sinh Alias
+                            <Dice5 size={13} aria-hidden="true" /> {t('calendar.modal.vmr.generateAliasBtn')}
                         </button>
                     </div>
                 )}
@@ -201,7 +207,7 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                 <div className="flex flex-col gap-1.5 min-w-0">
                     <div className="flex items-center justify-between flex-wrap gap-2">
                         <span className="text-[11px] font-semibold text-[var(--cal-text-muted)]">
-                            Đặt kèm Thiết bị Điểm cầu (SIP / H.323):
+                            {t('calendar.modal.vmr.endpointsHeading')}
                         </span>
                         <div className="inline-flex items-center gap-1.5">
                             <div className="inline-flex border border-[var(--cal-border)] bg-[var(--cal-cell)]">
@@ -214,7 +220,7 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                                             : 'bg-transparent text-[var(--cal-text-muted)]'
                                     }`}
                                 >
-                                    Tất cả ({endpoints.length})
+                                    {t('calendar.modal.vmr.tabAll', { count: endpoints.length })}
                                 </button>
                                 <button
                                     type="button"
@@ -225,7 +231,7 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                                             : 'bg-transparent text-[var(--cal-text-muted)]'
                                     }`}
                                 >
-                                    Đã chọn ({endpointIds.length})
+                                    {t('calendar.modal.vmr.tabSelected', { count: endpointIds.length })}
                                 </button>
                             </div>
                             {endpointIds.length > 0 && onClearEndpoints && (
@@ -233,9 +239,9 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                                     type="button"
                                     onClick={onClearEndpoints}
                                     className="h-6 px-2 text-[10.5px] border border-[var(--cal-border)] bg-[var(--cal-cell)] text-[var(--status-danger)] hover:bg-[var(--cal-hover)] cursor-pointer"
-                                    title="Bỏ chọn toàn bộ điểm cầu"
+                                    title={t('calendar.modal.vmr.clearAllTitle')}
                                 >
-                                    Bỏ chọn hết
+                                    {t('calendar.modal.vmr.clearAllBtn')}
                                 </button>
                             )}
                         </div>
@@ -252,7 +258,7 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                                     <button
                                         type="button"
                                         onClick={() => onToggleEndpoint(ep.id)}
-                                        aria-label={`Bỏ chọn ${ep.name}`}
+                                        aria-label={t('calendar.modal.vmr.deselectItemAria', { name: ep.name })}
                                         className="border-0 bg-transparent p-0 text-[var(--cal-text-muted)] hover:text-[var(--status-danger)] cursor-pointer inline-flex"
                                     >
                                         <X size={10} aria-hidden="true" />
@@ -271,15 +277,15 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                                 setEpQuery(e.target.value);
                                 setEpLimit(ENDPOINT_PAGE_STEP);
                             }}
-                            placeholder={`Tìm nhanh trong ${endpoints.length} thiết bị điểm cầu theo tên hoặc số...`}
-                            aria-label="Tìm thiết bị điểm cầu"
+                            placeholder={t('calendar.modal.vmr.searchPlaceholder', { count: endpoints.length })}
+                            aria-label={t('calendar.modal.vmr.searchAria')}
                             className="ops-bare-input flex-1 min-w-0 text-[11.5px] bg-transparent text-[var(--cal-text)]"
                         />
                         {epQuery && (
                             <button
                                 type="button"
                                 onClick={() => setEpQuery('')}
-                                aria-label="Xóa từ khóa tìm điểm cầu"
+                                aria-label={t('calendar.modal.vmr.clearSearchAria')}
                                 className="border-0 bg-transparent p-0 text-[var(--cal-text-muted)] hover:text-[var(--cal-text)] cursor-pointer inline-flex"
                             >
                                 <X size={11} aria-hidden="true" />
@@ -294,8 +300,8 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                         {displayedEndpoints.length === 0 ? (
                             <div className="py-5 text-center text-[11px] text-[var(--cal-text-muted)]">
                                 {epTab === 'selected'
-                                    ? 'Chưa chọn điểm cầu nào.'
-                                    : 'Không tìm thấy điểm cầu phù hợp.'}
+                                    ? t('calendar.modal.vmr.emptySelected')
+                                    : t('calendar.modal.vmr.emptySearch')}
                             </div>
                         ) : (
                             <>
@@ -331,14 +337,17 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                                         className="mt-1.5 pt-1.5 border-t border-[var(--cal-border)] flex items-center justify-between text-[10.5px] text-[var(--cal-text-muted)]"
                                     >
                                         <span>
-                                            Đang hiển thị {displayedEndpoints.length} / {filteredEndpoints.length} điểm cầu
+                                            {t('calendar.modal.vmr.showingCount', {
+                                                shown: displayedEndpoints.length,
+                                                total: filteredEndpoints.length,
+                                            })}
                                         </span>
                                         <button
                                             type="button"
                                             onClick={() => setEpLimit((n) => n + ENDPOINT_PAGE_STEP)}
                                             className="h-6 px-2 border border-[var(--cal-border)] bg-[var(--cal-surface)] text-[var(--cal-text)] font-semibold hover:bg-[var(--cal-hover)] cursor-pointer"
                                         >
-                                            Xem thêm
+                                            {t('calendar.modal.vmr.showMoreBtn')}
                                         </button>
                                     </div>
                                 )}
@@ -351,12 +360,12 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
             <div className="p-3 bg-[var(--cal-cell-muted)] border border-[var(--cal-border)] flex flex-col gap-2.5 min-w-0">
                 <span className="font-bold text-[var(--cal-text)] inline-flex items-center gap-1.5">
                     <Clock size={13} className="text-[var(--cal-accent-bg)]" aria-hidden="true" />
-                    Tự động Mở / Đóng phòng (Auto-Provisioning &amp; Lifecycle)
+                    {t('calendar.modal.vmr.lifecycleTitle')}
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <label className="flex flex-col gap-1 min-w-0">
                         <span className="text-[11px] text-[var(--cal-text-muted)]">
-                            Mở phòng trước giờ họp
+                            {t('calendar.modal.vmr.autoOpenBeforeLabel')}
                         </span>
                         <select
                             value={autoOpenBefore}
@@ -369,14 +378,16 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                         >
                             {[0, 5, 10, 15, 30].map((m) => (
                                 <option key={m} value={m}>
-                                    {m === 0 ? 'Đúng giờ (0 phút)' : `Trước ${m} phút`}
+                                    {m === 0
+                                        ? t('calendar.modal.vmr.autoOpenOnTime')
+                                        : t('calendar.modal.vmr.autoOpenBeforeOption', { count: m })}
                                 </option>
                             ))}
                         </select>
                     </label>
                     <label className="flex flex-col gap-1 min-w-0">
                         <span className="text-[11px] text-[var(--cal-text-muted)]">
-                            Tự động đóng / thu hồi sau khi kết thúc
+                            {t('calendar.modal.vmr.autoCloseAfterLabel')}
                         </span>
                         <select
                             value={autoCloseAfter}
@@ -389,7 +400,9 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                         >
                             {[0, 15, 30].map((m) => (
                                 <option key={m} value={m}>
-                                    {m === 0 ? 'Đóng ngay khi hết giờ' : `Sau ${m} phút`}
+                                    {m === 0
+                                        ? t('calendar.modal.vmr.autoCloseImmediate')
+                                        : t('calendar.modal.vmr.autoCloseAfterOption', { count: m })}
                                 </option>
                             ))}
                         </select>
@@ -402,7 +415,7 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                             checked={keepOpenWhileActive}
                             onChange={(e) => onKeepOpenWhileActiveChange(e.target.checked)}
                         />
-                        <span>Giữ phòng nếu vẫn còn người tham gia</span>
+                        <span>{t('calendar.modal.vmr.keepOpenWhileActive')}</span>
                     </label>
                     <label className="inline-flex items-center gap-1.5 text-[var(--cal-text-secondary)] cursor-pointer">
                         <input
@@ -411,7 +424,7 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                             onChange={(e) => onLobbyEnabledChange(e.target.checked)}
                         />
                         <Shield size={12} aria-hidden="true" />
-                        <span>Bật Lobby / Waiting Room (chờ Host vào)</span>
+                        <span>{t('calendar.modal.vmr.lobbyEnabled')}</span>
                     </label>
                 </div>
             </div>
@@ -419,11 +432,13 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
             <div className="p-3 bg-[var(--cal-cell-muted)] border border-[var(--cal-border)] flex flex-col gap-2.5 min-w-0">
                 <span className="font-bold text-[var(--cal-text)] inline-flex items-center gap-1.5">
                     <PhoneOutgoing size={13} className="text-[var(--cal-accent-bg)]" aria-hidden="true" />
-                    Cấu hình Phòng họp Vinteo &amp; Tự động gọi điểm cầu
+                    {t('calendar.modal.vmr.configSectionTitle')}
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <label className="flex flex-col gap-1 min-w-0">
-                        <span className="text-[11px] text-[var(--cal-text-muted)]">Host PIN</span>
+                        <span className="text-[11px] text-[var(--cal-text-muted)]">
+                            {t('calendar.modal.vmr.hostPinLabel')}
+                        </span>
                         <div className="flex min-w-0">
                             <input
                                 value={hostPin}
@@ -434,35 +449,39 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                                 type="button"
                                 onClick={() => onHostPinChange(generateRandomPin(5))}
                                 className="w-8 h-8 -ml-px p-0 inline-flex items-center justify-center border border-[var(--cal-border)] bg-[var(--cal-surface)] text-[var(--cal-text-muted)] cursor-pointer shrink-0"
-                                title="Sinh mã Host PIN ngẫu nhiên"
-                                aria-label="Sinh mã Host PIN ngẫu nhiên"
+                                title={t('calendar.modal.vmr.generateHostPinTitle')}
+                                aria-label={t('calendar.modal.vmr.generateHostPinTitle')}
                             >
                                 <Dice5 size={12} aria-hidden="true" />
                             </button>
                         </div>
                     </label>
                     <label className="flex flex-col gap-1 min-w-0">
-                        <span className="text-[11px] text-[var(--cal-text-muted)]">Guest PIN</span>
+                        <span className="text-[11px] text-[var(--cal-text-muted)]">
+                            {t('calendar.modal.vmr.guestPinLabel')}
+                        </span>
                         <div className="flex min-w-0">
                             <input
                                 value={guestPin}
                                 onChange={(e) => onGuestPinChange(e.target.value)}
-                                placeholder="Tùy chọn"
+                                placeholder={t('calendar.modal.vmr.guestPinPlaceholder')}
                                 className="flex-1 min-w-0 w-0 h-8 px-2 font-mono bg-[var(--cal-cell)] border border-[var(--cal-border)] text-[var(--cal-text)]"
                             />
                             <button
                                 type="button"
                                 onClick={() => onGuestPinChange(generateRandomPin(4))}
                                 className="w-8 h-8 -ml-px p-0 inline-flex items-center justify-center border border-[var(--cal-border)] bg-[var(--cal-surface)] text-[var(--cal-text-muted)] cursor-pointer shrink-0"
-                                title="Sinh mã Guest PIN ngẫu nhiên"
-                                aria-label="Sinh mã Guest PIN ngẫu nhiên"
+                                title={t('calendar.modal.vmr.generateGuestPinTitle')}
+                                aria-label={t('calendar.modal.vmr.generateGuestPinTitle')}
                             >
                                 <Dice5 size={12} aria-hidden="true" />
                             </button>
                         </div>
                     </label>
                     <div className="flex flex-col gap-1 min-w-0">
-                        <span className="text-[11px] text-[var(--cal-text-muted)]">Default Layout</span>
+                        <span className="text-[11px] text-[var(--cal-text-muted)]">
+                            {t('calendar.modal.vmr.defaultLayoutLabel')}
+                        </span>
                         <SmartLayoutPicker
                             currentCode={defaultLayout}
                             onSelect={onDefaultLayoutChange}
@@ -475,7 +494,9 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <label className="flex flex-col gap-1 min-w-0">
-                        <span className="text-[11px] text-[var(--cal-text-muted)]">Location</span>
+                        <span className="text-[11px] text-[var(--cal-text-muted)]">
+                            {t('calendar.modal.vmr.locationLabel')}
+                        </span>
                         <select
                             value={systemLocation}
                             onChange={(e) => onSystemLocationChange(e.target.value as PexipSystemLocation)}
@@ -487,7 +508,9 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                         </select>
                     </label>
                     <label className="flex flex-col gap-1 min-w-0">
-                        <span className="text-[11px] text-[var(--cal-text-muted)]">Bandwidth</span>
+                        <span className="text-[11px] text-[var(--cal-text-muted)]">
+                            {t('calendar.modal.vmr.bandwidthLabel')}
+                        </span>
                         <select
                             value={maxBandwidthKbps}
                             onChange={(e) => onMaxBandwidthKbpsChange(Number(e.target.value))}
@@ -503,25 +526,25 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                 <div className="flex flex-col gap-1 min-w-0">
                     <span className="text-[11px] text-[var(--cal-text-muted)] inline-flex items-center gap-1">
                         <MessageSquare size={11} aria-hidden="true" />
-                        Banner thông báo hiển thị trên Layout khi mở phòng (tùy chọn):
+                        {t('calendar.modal.vmr.bannerLabel')}
                     </span>
                     <input
                         value={bannerText}
                         onChange={(e) => onBannerTextChange(e.target.value)}
-                        placeholder="VD: Cuộc họp giao ban trực tuyến — Vui lòng tắt micro khi chưa phát biểu"
+                        placeholder={t('calendar.modal.vmr.bannerPlaceholder')}
                         className="w-full min-w-0 h-8 px-2 bg-[var(--cal-cell)] border border-[var(--cal-border)] text-[var(--cal-text)]"
                     />
                 </div>
 
                 <div className="flex flex-col gap-1.5 min-w-0">
                     <span className="text-[11px] text-[var(--cal-text-muted)]">
-                        Tự động gọi ra (Auto-Dialout SIP/H.323 khi phòng mở):
+                        {t('calendar.modal.vmr.autoDialLabel')}
                     </span>
                     <div className="flex gap-1.5 min-w-0">
                         <select
                             value={newDialProto}
                             onChange={(e) => onNewDialProtoChange(e.target.value as 'sip' | 'h323')}
-                            aria-label="Giao thức gọi ra"
+                            aria-label={t('calendar.modal.vmr.dialProtocolAria')}
                             className="w-20 shrink-0 h-8 px-1.5 bg-[var(--cal-cell)] border border-[var(--cal-border)] text-[var(--cal-text)]"
                         >
                             <option value="sip">SIP</option>
@@ -530,8 +553,8 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                         <input
                             value={newDialAddr}
                             onChange={(e) => onNewDialAddrChange(e.target.value)}
-                            placeholder="VD: room1@example.internal hoặc 198.51.100.22"
-                            aria-label="Địa chỉ điểm cầu tự động gọi ra"
+                            placeholder={t('calendar.modal.vmr.dialAddrPlaceholder')}
+                            aria-label={t('calendar.modal.vmr.dialAddrAria')}
                             className="flex-1 min-w-0 h-8 px-2 font-mono bg-[var(--cal-cell)] border border-[var(--cal-border)] text-[var(--cal-text)]"
                         />
                         <button
@@ -539,24 +562,24 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                             onClick={onAddAutoDialout}
                             className="h-8 px-2.5 shrink-0 inline-flex items-center gap-1 border border-[var(--cal-border)] bg-[var(--cal-surface)] text-[var(--cal-text)] cursor-pointer"
                         >
-                            <Plus size={11} aria-hidden="true" /> Thêm
+                            <Plus size={11} aria-hidden="true" /> {t('calendar.modal.vmr.addBtn')}
                         </button>
                     </div>
                     {autoDialouts.length > 0 && (
                         <div className="flex flex-wrap gap-1.5">
-                            {autoDialouts.map((t) => (
+                            {autoDialouts.map((target) => (
                                 <span
-                                    key={t.id}
+                                    key={target.id}
                                     className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-[var(--cal-cell)] border border-[var(--cal-border)] font-mono text-[11px] text-[var(--cal-text-secondary)]"
                                 >
                                     <span className="uppercase text-[9.5px] font-bold text-[var(--cal-accent-bg)]">
-                                        {t.protocol}
+                                        {target.protocol}
                                     </span>
-                                    {t.address}
+                                    {target.address}
                                     <button
                                         type="button"
-                                        onClick={() => onRemoveAutoDialout(t.id)}
-                                        aria-label={`Xóa điểm gọi ra ${t.address}`}
+                                        onClick={() => onRemoveAutoDialout(target.id)}
+                                        aria-label={t('calendar.modal.vmr.removeAutoDialAria', { addr: target.address })}
                                         className="border-0 bg-transparent text-[var(--status-danger)] cursor-pointer p-0"
                                     >
                                         <Trash2 size={10} aria-hidden="true" />

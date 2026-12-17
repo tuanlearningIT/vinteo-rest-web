@@ -3,9 +3,10 @@ import { Calendar, CalendarPlus, Radio, X } from 'lucide-react';
 import { ContextMenu } from '../context-menu/ContextMenu';
 import type { ContextMenuEntry } from '../context-menu/contextMenuTypes';
 import { useContextMenu } from '../context-menu/useContextMenu';
+import { useTranslation } from 'react-i18next';
+import { getIntlLocale } from '@/i18n';
 import type { CalendarSettings, PexipMeetingEvent } from '@/types/pexipCalendar';
 import {
-    DAY_NAMES_SHORT_MON,
     DAY_NAMES_SHORT_SUN,
     endOfDay,
     formatTimeLabel,
@@ -53,6 +54,8 @@ export const MonthView: FC<MonthViewProps> = ({
     onMoveEvent,
     draftRange,
 }) => {
+    const { t, i18n } = useTranslation();
+    const intlLocale = getIntlLocale(i18n.language === 'en' ? 'en' : 'vi');
     const [overflowDay, setOverflowDay] = useState<{ dateKey: string; label: string; events: PexipMeetingEvent[] } | null>(null);
     const [drag, setDrag] = useState<MonthDragState | null>(null);
     const dragRef = useRef<MonthDragState | null>(null);
@@ -66,7 +69,7 @@ export const MonthView: FC<MonthViewProps> = ({
     const cellMenuItems = useMemo<ContextMenuEntry[]>(() => {
         if (!cellMenu) return [];
         const { date, rect } = cellMenu.target;
-        const label = date.toLocaleDateString('vi-VN', {
+        const label = date.toLocaleDateString(intlLocale, {
             weekday: 'short',
             day: '2-digit',
             month: '2-digit',
@@ -76,7 +79,7 @@ export const MonthView: FC<MonthViewProps> = ({
             { kind: 'header', id: 'hdr-month-day', label },
             {
                 id: 'month-create-day',
-                label: 'Đặt lịch họp ngày này',
+                label: t('calendar.grid.monthView.createOnDate'),
                 icon: <CalendarPlus size={13} />,
                 onSelect: () => onCreateOnDate(date, rect),
             },
@@ -84,14 +87,14 @@ export const MonthView: FC<MonthViewProps> = ({
                 ? [
                       {
                           id: 'month-jump-day',
-                          label: 'Mở chế độ xem Ngày (Day)',
+                          label: t('calendar.grid.monthView.openDayView'),
                           icon: <Calendar size={13} />,
                           onSelect: () => onJumpToDay(date),
                       } satisfies ContextMenuEntry,
                   ]
                 : []),
         ];
-    }, [cellMenu, onCreateOnDate, onJumpToDay]);
+    }, [cellMenu, intlLocale, onCreateOnDate, onJumpToDay, t]);
 
     const updateDrag = useCallback((next: MonthDragState | null) => {
         dragRef.current = next;
@@ -109,9 +112,13 @@ export const MonthView: FC<MonthViewProps> = ({
     );
 
     const colHeaders = useMemo(() => {
-        const base = settings.weekStartsOn === 1 ? DAY_NAMES_SHORT_MON : DAY_NAMES_SHORT_SUN;
-        return settings.showWeekends ? base : base.filter((d) => d !== 'SUN' && d !== 'SAT');
-    }, [settings.showWeekends, settings.weekStartsOn]);
+        const rawSun = t('calendar.grid.weekdaysShort', { returnObjects: true }) as string[];
+        const sun = Array.isArray(rawSun) && rawSun.length === 7 ? rawSun : [...DAY_NAMES_SHORT_SUN];
+        const base = settings.weekStartsOn === 1 ? [...sun.slice(1), sun[0]] : sun;
+        if (settings.showWeekends) return base;
+        const weekendSet = new Set([sun[0], sun[6]]);
+        return base.filter((d) => !weekendSet.has(d));
+    }, [settings.showWeekends, settings.weekStartsOn, t]);
 
     const eventsByDayKey = useMemo(() => {
         const map = new Map<string, PexipMeetingEvent[]>();
@@ -298,7 +305,7 @@ export const MonthView: FC<MonthViewProps> = ({
                                             hasLeftEdge ? 'ml-0' : '-ml-1'
                                         } ${hasRightEdge ? 'mr-0' : '-mr-[5px]'}`}
                                     >
-                                        {hasLeftEdge ? '(Cuộc họp mới)' : '\u00A0'}
+                                        {hasLeftEdge ? t('calendar.grid.draftNewMeeting') : '\u00A0'}
                                     </div>
                                 )}
                                 {shown.map((ev) => {
@@ -342,7 +349,10 @@ export const MonthView: FC<MonthViewProps> = ({
                                         title={
                                             holiday
                                                 ? `${ev.title} — ${ev.description}`
-                                                : `${ev.title} (${ev.vmrAlias}) · Kéo sang ngày khác hoặc chuột phải để đổi màu`
+                                                : t('calendar.grid.monthView.eventTooltip', {
+                                                      title: ev.title,
+                                                      alias: ev.vmrAlias,
+                                                  })
                                         }
                                     >
                                         {ev.status === 'live' && (
@@ -366,7 +376,7 @@ export const MonthView: FC<MonthViewProps> = ({
                                             e.stopPropagation();
                                             setOverflowDay({
                                                 dateKey: cell.dateKey,
-                                                label: cell.date.toLocaleDateString('vi-VN', {
+                                                label: cell.date.toLocaleDateString(getIntlLocale(), {
                                                     weekday: 'short',
                                                     day: '2-digit',
                                                     month: '2-digit',
@@ -377,7 +387,7 @@ export const MonthView: FC<MonthViewProps> = ({
                                         }}
                                         className="w-full px-1.5 py-0.5 text-left text-[10.5px] font-bold text-[var(--cal-accent-bg)] bg-transparent border-0 hover:bg-[var(--cal-hover)] cursor-pointer shrink-0"
                                     >
-                                        +{hiddenCount} more
+                                        {t('calendar.grid.moreEvents', { count: hiddenCount })}
                                     </button>
                                 )}
                             </div>
@@ -398,7 +408,10 @@ export const MonthView: FC<MonthViewProps> = ({
                     >
                         <div className="flex items-center justify-between pb-2 border-b border-[var(--cal-border)]">
                             <strong className="text-xs text-[var(--cal-text)]">
-                                Lịch họp ngày {overflowDay.label} ({overflowDay.events.length})
+                                {t('calendar.grid.monthView.overflowTitle', {
+                                    label: overflowDay.label,
+                                    count: overflowDay.events.length,
+                                })}
                             </strong>
                             <button
                                 type="button"
@@ -433,7 +446,7 @@ export const MonthView: FC<MonthViewProps> = ({
                                         <span className="truncate font-semibold">{ev.title}</span>
                                         <span className="text-[10px] opacity-90 tabular-nums shrink-0">
                                             {ev.allDay
-                                                ? 'All-day'
+                                                ? t('calendar.grid.allDay')
                                                 : formatTimeLabel(ev.startAt, settings.use24Hour)}
                                         </span>
                                     </button>
@@ -451,7 +464,7 @@ export const MonthView: FC<MonthViewProps> = ({
                     items={cellMenuItems}
                     menuRef={cellMenuRef}
                     onClose={closeCellMenu}
-                    ariaLabel="Menu ngữ cảnh ô ngày lịch tháng"
+                    ariaLabel={t('calendar.grid.monthView.contextAria')}
                 />
             )}
         </div>

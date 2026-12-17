@@ -10,37 +10,45 @@ interface UseListVirtualizerOptions {
 const BAND_ROWS = 4;
 
 function computeWindow(scrollTop: number, viewportHeight: number, total: number, rowHeight: number, overscan: number) {
+  const safeVh = Math.max(rowHeight, viewportHeight);
   const totalHeight = total * rowHeight;
-  const maxScrollTop = Math.max(0, totalHeight - viewportHeight);
+  const maxScrollTop = Math.max(0, totalHeight - safeVh);
   const effectiveTop = Math.min(Math.max(0, scrollTop), maxScrollTop);
 
   let rawStart = Math.max(0, Math.floor(effectiveTop / rowHeight) - overscan);
   rawStart = rawStart - (rawStart % BAND_ROWS);
-  if (rawStart > 0 && rawStart % 2 === 0) rawStart -= 1;
-  const end = Math.min(total, Math.ceil((effectiveTop + viewportHeight) / rowHeight) + overscan + BAND_ROWS);
+  // Giữ chỉ số bắt đầu chẵn (khớp với 1 dòng top-spacer đứng trước) để zebra :nth-child(even) không bị đảo nhịp
+  if (rawStart > 0 && rawStart % 2 === 1) rawStart -= 1;
+  const end = Math.min(total, Math.ceil((effectiveTop + safeVh) / rowHeight) + overscan + BAND_ROWS);
   return { start: Math.max(0, rawStart), end };
 }
 
 /**
- * Ảo hóa danh sách cố định chiều cao dòng bằng rAF + quantized window state.
+ * Ảo hóa danh sách cố định chiều cao dòng bằng rAF + quantized window state (đồng bộ chuẩn bảng Điểm cầu).
  * Chỉ kích hoạt React re-render khi cửa sổ dòng [start, end] thực sự đổi (cuộn ngang = 0 re-render).
  */
 export function useListVirtualizer<T>(
   items: readonly T[],
-  { rowHeight, threshold = 80, overscan = 12, resetKey = '' }: UseListVirtualizerOptions
+  { rowHeight, threshold = 30, overscan = 12, resetKey = '' }: UseListVirtualizerOptions
 ) {
-  const [viewportHeight, setViewportHeight] = useState(320);
+  const [viewportHeight, setViewportHeight] = useState(360);
   const [windowState, setWindowState] = useState<{ key: string; start: number; end: number }>({
     key: resetKey,
     start: 0,
     end: 40,
   });
 
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const containerElRef = useRef<HTMLDivElement | null>(null);
+  const [containerEl, setContainerEl] = useState<HTMLDivElement | null>(null);
   const scrollRafRef = useRef<number | null>(null);
   const totalRef = useRef(items.length);
   const viewportRef = useRef(viewportHeight);
   const resetKeyRef = useRef(resetKey);
+
+  const attachContainer = useCallback((el: HTMLDivElement | null) => {
+    containerElRef.current = el;
+    setContainerEl((prev) => (prev === el ? prev : el));
+  }, []);
 
   useEffect(() => {
     totalRef.current = items.length;
@@ -58,8 +66,15 @@ export function useListVirtualizer<T>(
   );
 
   useEffect(() => {
-    const el = containerRef.current;
-    if (!el || !isVirtualized || typeof ResizeObserver === 'undefined') return;
+    if (!containerEl) return;
+    const measure = () => {
+      const h = Math.round(containerEl.clientHeight || 0);
+      if (h > 0) {
+        setViewportHeight((prev) => (Math.abs(prev - h) >= 4 ? h : prev));
+      }
+    };
+    measure();
+    if (!isVirtualized || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver((entries) => {
       const h = entries[0]?.contentRect.height;
       if (typeof h === 'number' && h > 0) {
@@ -67,13 +82,13 @@ export function useListVirtualizer<T>(
         setViewportHeight((prev) => (Math.abs(prev - rounded) >= 4 ? rounded : prev));
       }
     });
-    observer.observe(el);
+    observer.observe(containerEl);
     return () => observer.disconnect();
-  }, [isVirtualized]);
+  }, [containerEl, isVirtualized]);
 
   useEffect(() => {
-    if (containerRef.current) {
-      containerRef.current.scrollTop = 0;
+    if (containerElRef.current) {
+      containerElRef.current.scrollTop = 0;
     }
     const initial = computeWindow(0, viewportRef.current, totalRef.current, rowHeight, overscan);
     queueMicrotask(() => {
@@ -89,7 +104,7 @@ export function useListVirtualizer<T>(
     if (scrollRafRef.current !== null) return;
     scrollRafRef.current = window.requestAnimationFrame(() => {
       scrollRafRef.current = null;
-      const top = containerRef.current?.scrollTop ?? 0;
+      const top = containerElRef.current?.scrollTop ?? 0;
       const next = computeWindow(top, viewportRef.current, totalRef.current, rowHeight, overscan);
       const curKey = resetKeyRef.current;
       setWindowState((prev) =>
@@ -100,30 +115,44 @@ export function useListVirtualizer<T>(
     });
   }, [overscan, rowHeight]);
 
-  const { visibleItems, topSpacerHeight, bottomSpacerHeight } = useMemo(() => {
+  const { visibleItems, topSpacerHeight, bottomSpacerHeight, startIndex, endIndex } = useMemo(() => {
     if (!isVirtualized) {
-      return { visibleItems: items, topSpacerHeight: 0, bottomSpacerHeight: 0 };
+      return {
+        visibleItems: items,
+        topSpacerHeight: 0,
+        bottomSpacerHeight: 0,
+        startIndex: 0,
+        endIndex: items.length,
+      };
     }
     const total = items.length;
     const base =
       windowState.key === resetKey
         ? windowState
         : computeWindow(0, viewportHeight, total, rowHeight, overscan);
-    const start = Math.min(base.start, total);
-    const end = Math.min(Math.max(base.end, start + Math.ceil(viewportHeight / rowHeight) + overscan), total);
+    const minVisibleWindow = Math.ceil(Math.max(rowHeight, viewportHeight) / rowHeight) + overscan;
+    const maxStart = Math.max(0, total - minVisibleWindow);
+    let start = Math.min(base.start, maxStart);
+    if (start > 0 && start % 2 === 1) start -= 1;
+    const end = Math.min(Math.max(base.end, start + minVisibleWindow), total);
     return {
       visibleItems: items.slice(start, end),
       topSpacerHeight: start * rowHeight,
       bottomSpacerHeight: Math.max(0, (total - end) * rowHeight),
+      startIndex: start,
+      endIndex: end,
     };
   }, [isVirtualized, items, overscan, resetKey, rowHeight, viewportHeight, windowState]);
 
   return {
-    containerRef,
+    containerRef: attachContainer,
     isVirtualized,
     handleScroll,
     visibleItems,
     topSpacerHeight,
     bottomSpacerHeight,
+    rowHeight,
+    startIndex,
+    endIndex,
   };
 }

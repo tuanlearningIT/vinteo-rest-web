@@ -11,6 +11,8 @@ import {
   SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { getIntlLocale } from '@/i18n';
 import { opsApi } from '@/services';
 import {
   BANDWIDTH_KBPS_OPTIONS,
@@ -45,19 +47,19 @@ export interface BannerPanelProps {
 
 const FONT_SIZES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
 const POSITIONS = [
-  { value: 1, label: 'Dưới cùng (1)' },
-  { value: 3, label: 'Phía dưới (3)' },
-  { value: 5, label: 'Giữa (5)' },
-  { value: 8, label: 'Phía trên (8)' },
-  { value: 10, label: 'Trên cùng (10)' },
+  { value: 1, key: 'operations.bannerPositions.p1' },
+  { value: 3, key: 'operations.bannerPositions.p3' },
+  { value: 5, key: 'operations.bannerPositions.p5' },
+  { value: 8, key: 'operations.bannerPositions.p8' },
+  { value: 10, key: 'operations.bannerPositions.p10' },
 ] as const;
 const SPEEDS = [
-  { value: 0, label: 'Đứng yên (0)' },
-  { value: 1, label: 'Chậm (1)' },
-  { value: 2, label: 'Vừa (2)' },
-  { value: 3, label: 'Nhanh (3)' },
-  { value: 4, label: 'Rất nhanh (4)' },
-  { value: 5, label: 'Tối đa (5)' },
+  { value: 0, key: 'operations.bannerSpeeds.s0' },
+  { value: 1, key: 'operations.bannerSpeeds.s1' },
+  { value: 2, key: 'operations.bannerSpeeds.s2' },
+  { value: 3, key: 'operations.bannerSpeeds.s3' },
+  { value: 4, key: 'operations.bannerSpeeds.s4' },
+  { value: 5, key: 'operations.bannerSpeeds.s5' },
 ] as const;
 const REPEATS = [0, 1, 2, 3, 5, 10] as const;
 const RESOLUTIONS = ['3840x2160', '1920x1080', '1280x720', '960x540', '640x360'];
@@ -71,6 +73,7 @@ export const BannerPanel: FC<BannerPanelProps> = ({
   onSaveMediaConfig,
   say,
 }) => {
+  const { t } = useTranslation();
   const [subTab, setSubTab] = useState<'banner' | 'media' | 'modchat'>('banner');
 
   // 1. Banner state
@@ -186,9 +189,9 @@ export const BannerPanel: FC<BannerPanelProps> = ({
     try {
       const saved = await opsApi.updateAudioChannels(mcuId, confId, next);
       setAudioCh(saved);
-      say?.('Đã cập nhật kênh âm thanh phiên dịch của phòng họp');
+      say?.(t('operations.mediaConfigSaved'));
     } catch (err) {
-      say?.(err instanceof Error ? err.message : 'Lỗi lưu kênh âm thanh', 'error');
+      say?.(err instanceof Error ? err.message : t('operations.mediaConfigError'), 'error');
     } finally {
       setSavingAudio(false);
     }
@@ -203,21 +206,21 @@ export const BannerPanel: FC<BannerPanelProps> = ({
           className={`ops-segmented__btn${subTab === 'banner' ? ' ops-segmented__btn--active' : ''}`}
           onClick={() => setSubTab('banner')}
         >
-          <MessageSquare size={11} /> Banner & Chạy chữ
+          <MessageSquare size={11} /> {t('operations.bannerSubTabs.banner')}
         </button>
         <button
           type="button"
           className={`ops-segmented__btn${subTab === 'media' ? ' ops-segmented__btn--active' : ''}`}
           onClick={() => setSubTab('media')}
         >
-          <SlidersHorizontal size={11} /> Media & Kênh âm thanh
+          <SlidersHorizontal size={11} /> {t('operations.bannerSubTabs.media')}
         </button>
         <button
           type="button"
           className={`ops-segmented__btn${subTab === 'modchat' ? ' ops-segmented__btn--active' : ''}`}
           onClick={() => setSubTab('modchat')}
         >
-          <ShieldCheck size={11} /> Moderator & Chat
+          <ShieldCheck size={11} /> {t('operations.bannerSubTabs.modchat')}
         </button>
       </div>
 
@@ -226,7 +229,7 @@ export const BannerPanel: FC<BannerPanelProps> = ({
         <div className="ops-subpanel" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 12 }}>
             <MessageSquare size={13} color="var(--text-accent)" />
-            Gửi thông báo chữ chạy (Banner) lên màn hình phòng họp
+            {t('operations.bannerHeading')}
           </div>
           <form
             style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
@@ -250,95 +253,99 @@ export const BannerPanel: FC<BannerPanelProps> = ({
               <input
                 className="ops-input ops-input--sm"
                 style={{ flex: '1 1 200px', minWidth: 0 }}
-                aria-label="Nội dung thông báo chữ chạy"
-                placeholder="Nhập nội dung thông báo..."
+                aria-label={t('operations.bannerInputAria')}
+                placeholder={t('operations.bannerInputPlaceholder')}
                 value={bannerText}
                 onChange={(e) => setBannerText(e.target.value)}
               />
               <button type="submit" className="ops-btn ops-btn--sm ops-btn--primary" disabled={!conf.active || sending || !bannerText.trim()}>
-                {sending ? 'Đang gửi...' : 'Gửi Banner'}
+                {sending ? t('operations.bannerSending') : t('operations.bannerSend')}
               </button>
               <button
                 type="button"
                 className="ops-btn ops-btn--sm ops-btn--red-soft"
                 disabled={!conf.active || sending}
                 onClick={() => void handleClear()}
-                title="Xóa thông báo đang hiển thị trên màn hình"
+                title={t('operations.bannerClearTitle')}
               >
-                Tắt Banner
+                {t('operations.bannerClear')}
               </button>
             </div>
 
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, fontSize: 11 }}>
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--text-secondary)' }}>
-                <span>Cỡ chữ:</span>
-                <select className="ops-select ops-select--sm" value={size} onChange={(e) => setSize(Number(e.target.value))} style={{ width: 64 }}>
-                  {FONT_SIZES.map((sz) => <option key={sz} value={sz}>Mức {sz}</option>)}
+                <span>{t('operations.bannerSize')}</span>
+                <select className="ops-select ops-select--sm" value={size} onChange={(e) => setSize(Number(e.target.value))} style={{ width: 72 }}>
+                  {FONT_SIZES.map((sz) => <option key={sz} value={sz}>{t('operations.bannerSizeLevel', { n: sz })}</option>)}
                 </select>
               </label>
 
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--text-secondary)' }}>
-                <span>Vị trí:</span>
+                <span>{t('operations.bannerPosition')}</span>
                 <select className="ops-select ops-select--sm" value={position} onChange={(e) => setPosition(Number(e.target.value))} style={{ width: 116 }}>
-                  {POSITIONS.map((pos) => <option key={pos.value} value={pos.value}>{pos.label}</option>)}
+                  {POSITIONS.map((pos) => <option key={pos.value} value={pos.value}>{t(pos.key)}</option>)}
                 </select>
               </label>
 
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--text-secondary)' }}>
-                <span>Tốc độ:</span>
+                <span>{t('operations.bannerSpeed')}</span>
                 <select className="ops-select ops-select--sm" value={speed} onChange={(e) => setSpeed(Number(e.target.value))} style={{ width: 108 }}>
-                  {SPEEDS.map((sp) => <option key={sp.value} value={sp.value}>{sp.label}</option>)}
+                  {SPEEDS.map((sp) => <option key={sp.value} value={sp.value}>{t(sp.key)}</option>)}
                 </select>
               </label>
 
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--text-secondary)' }}>
-                <span>Lặp:</span>
-                <select className="ops-select ops-select--sm" value={repeat} onChange={(e) => setRepeat(Number(e.target.value))} style={{ width: 68 }}>
-                  {REPEATS.map((rep) => <option key={rep} value={rep}>{rep === 0 ? 'Liên tục' : `${rep} lần`}</option>)}
+                <span>{t('operations.bannerRepeat')}</span>
+                <select className="ops-select ops-select--sm" value={repeat} onChange={(e) => setRepeat(Number(e.target.value))} style={{ width: 84 }}>
+                  {REPEATS.map((rep) => (
+                    <option key={rep} value={rep}>
+                      {rep === 0 ? t('operations.bannerRepeatCont') : t('operations.bannerRepeatTimes', { n: rep })}
+                    </option>
+                  ))}
                 </select>
               </label>
 
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--text-secondary)' }}>
-                <span>Mờ nền:</span>
+                <span>{t('operations.bannerOpacity')}</span>
                 <select className="ops-select ops-select--sm" value={opacity} onChange={(e) => setOpacity(Number(e.target.value))} style={{ width: 64 }}>
                   {[0, 30, 50, 80, 100].map((op) => <option key={op} value={op}>{op}%</option>)}
                 </select>
               </label>
 
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--text-secondary)' }}>
-                <span>Chữ:</span>
+                <span>{t('operations.bannerTextColor')}</span>
                 <input type="color" value={color} onChange={(e) => setColor(e.target.value)} style={{ width: 22, height: 20, padding: 0, border: '1px solid var(--border-default)' }} />
               </label>
 
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--text-secondary)' }}>
-                <span>Nền:</span>
+                <span>{t('operations.bannerBgColor')}</span>
                 <input type="color" value={background} onChange={(e) => setBackground(e.target.value)} style={{ width: 22, height: 20, padding: 0, border: '1px solid var(--border-default)' }} />
               </label>
             </div>
           </form>
           <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
             {selectedIds.length > 0
-              ? `Đang chọn ${selectedIds.length} điểm cầu — chỉ gửi tới các điểm cầu đã chọn.`
-              : 'Chưa chọn điểm cầu — gửi tới toàn bộ phòng họp.'}
+              ? t('operations.bannerScopeSelected', { count: selectedIds.length })
+              : t('operations.bannerScopeAll')}
           </div>
         </div>
       )}
 
-      {/* TAB 2: VINTEO 2.42.4 MEDIA CONFIG + ROOM AUDIO CHANNELS */}
+      {/* TAB 2: VINTEO MEDIA CONFIG + ROOM AUDIO CHANNELS */}
       {subTab === 'media' && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 8 }}>
           <div className="ops-subpanel" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 12 }}>
                 <SlidersHorizontal size={13} color="var(--text-accent)" />
-                Thông số Media Vinteo 2.42.4
+                {t('operations.mediaSectionTitle')}
               </span>
               <span className="ops-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>#{conf.number || conf.id}</span>
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6, fontSize: 11 }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Băng thông khách (kbps)</span>
+                <span style={{ color: 'var(--text-secondary)' }}>{t('operations.mediaBandwidth')}</span>
                 <select
                   className="ops-select ops-select--sm"
                   value={mediaCfg.anonymousBandwidth ?? 2048}
@@ -348,7 +355,7 @@ export const BannerPanel: FC<BannerPanelProps> = ({
                 </select>
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Độ phân giải khách</span>
+                <span style={{ color: 'var(--text-secondary)' }}>{t('operations.mediaResolution')}</span>
                 <select
                   className="ops-select ops-select--sm"
                   value={mediaCfg.anonymousResolution || '1280x720'}
@@ -358,7 +365,7 @@ export const BannerPanel: FC<BannerPanelProps> = ({
                 </select>
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                <span style={{ color: 'var(--text-secondary)' }}>FPS khách</span>
+                <span style={{ color: 'var(--text-secondary)' }}>{t('operations.mediaFps')}</span>
                 <select
                   className="ops-select ops-select--sm"
                   value={mediaCfg.anonymousFPS ?? 30}
@@ -372,12 +379,12 @@ export const BannerPanel: FC<BannerPanelProps> = ({
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '5px 10px', fontSize: 11.5 }}>
               {(
                 [
-                  ['micOff', 'Tắt mic mặc định khi vào (micOff)'],
-                  ['reCall', 'Tự động gọi lại khi rớt (reCall)'],
-                  ['displayWatermark', 'Hiện tên nhãn (displayWatermark)'],
-                  ['showSelfVideo', 'Hiện hình bản thân (showSelfVideo)'],
-                  ['autoLayout', 'Tự động chia bố cục (autoLayout)'],
-                  ['cropVideo', 'Cắt đầy khung 16:9 (cropVideo)'],
+                  ['micOff', t('operations.mediaMicOff')],
+                  ['reCall', t('operations.mediaReCall')],
+                  ['displayWatermark', t('operations.mediaWatermark')],
+                  ['showSelfVideo', t('operations.mediaSelfVideo')],
+                  ['autoLayout', t('operations.mediaAutoLayout')],
+                  ['cropVideo', t('operations.mediaCropVideo')],
                 ] as const
               ).map(([key, label]) => (
                 <label key={key} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
@@ -406,7 +413,7 @@ export const BannerPanel: FC<BannerPanelProps> = ({
                   }
                 }}
               >
-                {savingCfg ? <Loader2 size={11} className="ops-spin" /> : <Save size={11} />} Áp dụng Media
+                {savingCfg ? <Loader2 size={11} className="ops-spin" /> : <Save size={11} />} {t('operations.saveMediaConfig')}
               </button>
             </div>
           </div>
@@ -415,7 +422,7 @@ export const BannerPanel: FC<BannerPanelProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 12 }}>
                 <Headphones size={13} color="var(--text-accent)" />
-                Kênh âm thanh phiên dịch (v2 Audio Channels)
+                {t('operations.audioChannelsTitle')}
                 {loadingSub && <Loader2 size={11} className="ops-spin" />}
               </span>
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, cursor: 'pointer' }}>
@@ -425,13 +432,13 @@ export const BannerPanel: FC<BannerPanelProps> = ({
                   disabled={savingAudio}
                   onChange={(e) => void handleSaveAudioChannels({ ...audioCh, enabled: e.target.checked })}
                 />
-                Kích hoạt
+                {t('operations.enableAudioChannels')}
               </label>
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 110, overflowY: 'auto' }}>
               {audioCh.channels.length === 0 ? (
-                <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Chưa có kênh phiên dịch nào.</div>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{t('operations.emptyAudioChannels')}</div>
               ) : (
                 audioCh.channels.map((ch) => (
                   <div key={String(ch.id)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '3px 6px', backgroundColor: 'var(--surface-sub)', fontSize: 11 }}>
@@ -461,14 +468,14 @@ export const BannerPanel: FC<BannerPanelProps> = ({
               <input
                 className="ops-input ops-input--sm"
                 style={{ flex: 1 }}
-                placeholder="Tên kênh (VD: Tiếng Anh)"
+                placeholder={t('operations.channelNamePlaceholder')}
                 value={newChName}
                 onChange={(e) => setNewChName(e.target.value)}
               />
               <input
                 className="ops-input ops-input--sm ops-mono"
                 style={{ width: 64 }}
-                placeholder="Mã (en)"
+                placeholder={t('operations.channelCodePlaceholder')}
                 value={newChCode}
                 onChange={(e) => setNewChCode(e.target.value)}
               />
@@ -488,7 +495,7 @@ export const BannerPanel: FC<BannerPanelProps> = ({
                   void handleSaveAudioChannels(next);
                 }}
               >
-                <Plus size={11} /> Thêm
+                <Plus size={11} /> {t('operations.addChannel')}
               </button>
             </div>
           </div>
@@ -500,16 +507,16 @@ export const BannerPanel: FC<BannerPanelProps> = ({
         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 1fr) minmax(300px, 1.4fr)', gap: 8 }}>
           <div className="ops-subpanel" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 12 }}>
-              <ShieldCheck size={13} color="var(--text-accent)" /> Chủ tọa / Moderator phòng họp
+              <ShieldCheck size={13} color="var(--text-accent)" /> {t('operations.modSectionTitle')}
             </div>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11.5 }}>
-              <span style={{ color: 'var(--text-secondary)' }}>Chỉ định Moderator chính</span>
+              <span style={{ color: 'var(--text-secondary)' }}>{t('operations.modPrimaryLabel')}</span>
               <select
                 className="ops-select ops-select--sm"
                 value={modCfg.moderator || ''}
                 onChange={(e) => setModCfg((m) => ({ ...m, moderator: e.target.value || null }))}
               >
-                <option value="">-- Không chỉ định --</option>
+                <option value="">{t('operations.modUnassigned')}</option>
                 {parts.slice(0, 120).map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name || p.id} ({p.id}) {p.online ? '●' : ''}
@@ -523,7 +530,7 @@ export const BannerPanel: FC<BannerPanelProps> = ({
                 checked={!!modCfg.allowSelfModerate}
                 onChange={(e) => setModCfg((m) => ({ ...m, allowSelfModerate: e.target.checked }))}
               />
-              Cho phép tự nhận quyền điều hành (allowSelfModerate)
+              {t('operations.allowSelfModerate')}
             </label>
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button
@@ -534,13 +541,13 @@ export const BannerPanel: FC<BannerPanelProps> = ({
                   try {
                     const saved = await opsApi.setConferenceModerator(mcuId, confId, modCfg);
                     setModCfg(saved);
-                    say?.('Đã cập nhật Moderator phòng họp');
+                    say?.(t('operations.modSavedToast'));
                   } catch (err) {
-                    say?.(err instanceof Error ? err.message : 'Lỗi cập nhật Moderator', 'error');
+                    say?.(err instanceof Error ? err.message : t('operations.modSaveError'), 'error');
                   }
                 }}
               >
-                <Save size={11} /> Lưu Moderator
+                <Save size={11} /> {t('operations.saveModBtn')}
               </button>
             </div>
           </div>
@@ -548,7 +555,7 @@ export const BannerPanel: FC<BannerPanelProps> = ({
           <div className="ops-subpanel" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 12 }}>
-                <MessageSquare size={13} color="var(--text-accent)" /> Chat nội bộ phòng họp ({chatMsgs.length})
+                <MessageSquare size={13} color="var(--text-accent)" /> {t('operations.chatSectionTitle', { count: chatMsgs.length })}
               </span>
               <button type="button" className="ops-btn ops-btn--xs" onClick={() => void loadModChat()}>
                 <RefreshCw size={10} />
@@ -556,20 +563,20 @@ export const BannerPanel: FC<BannerPanelProps> = ({
             </div>
             <div style={{ flex: 1, minHeight: 90, maxHeight: 150, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4, padding: 4, backgroundColor: 'var(--surface-sub)' }}>
               {chatMsgs.length === 0 ? (
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', textAlign: 'center', padding: 14 }}>Chưa có tin nhắn nào.</div>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', textAlign: 'center', padding: 14 }}>{t('operations.chatEmpty')}</div>
               ) : (
                 chatMsgs.map((m) => (
                   <div key={m.id} style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 6, fontSize: 11.5, padding: '3px 6px', backgroundColor: 'var(--surface-panel)', border: '1px solid var(--border-subtle)' }}>
                     <div style={{ minWidth: 0 }}>
                       <span style={{ fontWeight: 700, color: 'var(--text-accent)' }}>{m.senderName || m.sender}</span>
-                      <span style={{ marginLeft: 6, fontSize: 10, color: 'var(--text-dim)' }}>{new Date(m.timestamp).toLocaleTimeString('vi-VN')}</span>
+                      <span style={{ marginLeft: 6, fontSize: 10, color: 'var(--text-dim)' }}>{m.timestamp ? new Date(m.timestamp).toLocaleTimeString(getIntlLocale()) : ''}</span>
                       <div style={{ wordBreak: 'break-word' }}>{m.text}</div>
                     </div>
                     <button
                       type="button"
                       className="ops-icon-btn"
                       style={{ width: 18, height: 18, flexShrink: 0 }}
-                      title="Xóa tin nhắn"
+                      title={t('operations.chatDeleteTitle')}
                       onClick={async () => {
                         await opsApi.deleteChatMessage(mcuId, confId, m.id);
                         setChatMsgs((cur) => cur.filter((x) => x.id !== m.id));
@@ -594,12 +601,12 @@ export const BannerPanel: FC<BannerPanelProps> = ({
               <input
                 className="ops-input ops-input--sm"
                 style={{ flex: 1 }}
-                placeholder="Nhập tin nhắn gửi vào phòng họp..."
+                placeholder={t('operations.chatPlaceholder')}
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
               />
               <button type="submit" className="ops-btn ops-btn--xs ops-btn--primary" disabled={!chatInput.trim() || !mcuId}>
-                <Send size={11} /> Gửi
+                <Send size={11} /> {t('operations.chatSend')}
               </button>
             </form>
           </div>

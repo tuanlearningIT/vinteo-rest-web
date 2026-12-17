@@ -1,6 +1,7 @@
 import { memo, useDeferredValue, useEffect, useMemo, useRef, useState, type FC } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Hand, Search, Trash2, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { Z_INDEX } from '@/styles/zIndex';
 import type { ParticipantInfo } from '@/types/vinteo';
 
@@ -18,6 +19,7 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
   onGiveFloor,
   onDismissFloor,
 }) => {
+  const { t } = useTranslation();
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
@@ -110,8 +112,9 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
         minHeight: 34,
         display: 'flex',
         alignItems: 'center',
-        flexWrap: 'nowrap',
-        gap: 6,
+        flexWrap: 'wrap',
+        rowGap: 4,
+        columnGap: 6,
         backgroundColor: 'var(--badge-amber-bg)',
         borderTop: 'none',
         borderLeft: 'none',
@@ -119,6 +122,7 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
         borderBottom: '1px solid var(--badge-amber-border)',
         boxShadow: 'none',
         flexShrink: 0,
+        overflow: 'hidden',
       }}
     >
       <span
@@ -133,18 +137,17 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
           flexShrink: 0,
         }}
       >
-        <Hand size={13} /> Xin phát biểu ({count}):
+        <Hand size={13} /> {t('operations.raiseHandTitle', { count })}
       </span>
 
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
-          flexWrap: 'nowrap',
-          gap: 5,
+          flexWrap: 'wrap',
+          gap: 4,
           minWidth: 0,
-          flex: 1,
-          overflow: 'hidden',
+          flex: '1 1 140px',
         }}
       >
         {inlineHands.map((p) => {
@@ -173,7 +176,7 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
                   maxWidth: 138,
                   paddingRight: 6,
                 }}
-                title={`Cho ${label} phát biểu (bật mic + Giảng viên)`}
+                title={t('operations.raiseHandChipTitle', { name: label })}
                 onClick={() => onGiveFloor(p.id)}
               >
                 <Hand size={10} style={{ flexShrink: 0 }} />
@@ -193,8 +196,8 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
                   flexShrink: 0,
                   justifyContent: 'center',
                 }}
-                aria-label={`Xóa yêu cầu xin phát biểu của ${label}`}
-                title={`Xóa yêu cầu xin phát biểu của ${label}`}
+                aria-label={t('operations.raiseHandDismissAria', { name: label })}
+                title={t('operations.raiseHandDismissAria', { name: label })}
                 onClick={() => onDismissFloor([p.id])}
               >
                 <X size={10} />
@@ -204,47 +207,61 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
         })}
       </div>
 
-      {overflowCount > 0 && (
-        <button
-          ref={triggerRef}
-          type="button"
-          className="ops-btn ops-btn--xs"
-          data-testid="raise-hand-overflow-btn"
-          aria-haspopup="dialog"
-          aria-expanded={effectiveOpen}
+      {(overflowCount > 0 || count > 1) && (
+        <div
           style={{
-            flexShrink: 0,
-            fontWeight: 700,
-            color: 'var(--badge-amber-text)',
-            borderColor: 'var(--badge-amber-border)',
-            backgroundColor: 'var(--surface-panel)',
-            gap: 3,
-          }}
-          onClick={togglePopover}
-          title={`Xem và quản lý toàn bộ ${count} yêu cầu xin phát biểu`}
-        >
-          <span>+{overflowCount} nữa</span>
-          <ChevronDown size={11} />
-        </button>
-      )}
-
-      {count > 1 && (
-        <button
-          type="button"
-          className="ops-btn ops-btn--xs ops-btn--ghost"
-          style={{
-            flexShrink: 0,
-            color: 'var(--badge-amber-text)',
-            padding: '0 6px',
+            display: 'inline-flex',
+            alignItems: 'center',
             gap: 4,
-            fontWeight: 600,
+            flexShrink: 0,
+            marginLeft: 'auto',
+            maxWidth: '100%',
+            flexWrap: 'wrap',
           }}
-          title="Xóa tất cả yêu cầu xin phát biểu"
-          onClick={handleDismissAll}
         >
-          <Trash2 size={11} />
-          <span>Xóa tất cả</span>
-        </button>
+          {overflowCount > 0 && (
+            <button
+              ref={triggerRef}
+              type="button"
+              className="ops-btn ops-btn--xs"
+              data-testid="raise-hand-overflow-btn"
+              aria-haspopup="dialog"
+              aria-expanded={effectiveOpen}
+              style={{
+                flexShrink: 0,
+                fontWeight: 700,
+                color: 'var(--badge-amber-text)',
+                borderColor: 'var(--badge-amber-border)',
+                backgroundColor: 'var(--surface-panel)',
+                gap: 3,
+              }}
+              onClick={togglePopover}
+              title={t('operations.raiseHandMoreTitle', { count })}
+            >
+              <span>{t('operations.raiseHandMore', { count: overflowCount })}</span>
+              <ChevronDown size={11} />
+            </button>
+          )}
+
+          {count > 1 && (
+            <button
+              type="button"
+              className="ops-btn ops-btn--xs ops-btn--ghost"
+              style={{
+                flexShrink: 0,
+                color: 'var(--badge-amber-text)',
+                padding: '0 6px',
+                gap: 4,
+                fontWeight: 600,
+              }}
+              title={t('operations.raiseHandClearAllTitle')}
+              onClick={handleDismissAll}
+            >
+              <Trash2 size={11} />
+              <span>{t('operations.raiseHandClearAll')}</span>
+            </button>
+          )}
+        </div>
       )}
 
       {effectiveOpen &&
@@ -252,14 +269,14 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
           <div
             ref={popoverRef}
             role="dialog"
-            aria-label="Danh sách xin phát biểu"
+            aria-label={t('operations.raiseHandPopoverAria')}
             data-testid="raise-hand-popover"
             className="ops-popover"
             style={{
               position: 'fixed',
               top: popoverPos.top,
               left: popoverPos.left,
-              width: 340,
+              width: 'min(340px, calc(100vw - 16px))',
               maxHeight: 380,
               zIndex: Z_INDEX.popover,
               display: 'flex',
@@ -271,7 +288,7 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>
                 <Hand size={13} color="var(--badge-amber-text)" />
-                Xin phát biểu ({count})
+                {t('operations.raiseHandPopoverTitle', { count })}
               </span>
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                 <button
@@ -279,13 +296,13 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
                   className="ops-btn ops-btn--xs ops-btn--red-soft"
                   onClick={handleDismissAll}
                 >
-                  <Trash2 size={10} /> Xóa tất cả
+                  <Trash2 size={10} /> {t('operations.raiseHandClearAll')}
                 </button>
                 <button
                   type="button"
                   className="ops-icon-btn"
                   style={{ width: 22, height: 22 }}
-                  aria-label="Đóng danh sách xin phát biểu"
+                  aria-label={t('operations.raiseHandCloseAria')}
                   onClick={() => setPopoverOpen(false)}
                 >
                   <X size={12} />
@@ -298,7 +315,7 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
               <input
                 className="ops-bare-input"
                 style={{ fontSize: 11.5 }}
-                placeholder={`Tìm trong ${count} điểm cầu xin phát biểu...`}
+                placeholder={t('operations.raiseHandSearchPlaceholder', { count })}
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
@@ -327,7 +344,7 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
             >
               {visiblePopoverRows.length === 0 ? (
                 <div style={{ padding: 14, textAlign: 'center', fontSize: 11.5, color: 'var(--text-muted)' }}>
-                  Không tìm thấy điểm cầu phù hợp.
+                  {t('operations.raiseHandNoMatch')}
                 </div>
               ) : (
                 <>
@@ -350,7 +367,7 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
                         <button
                           type="button"
                           onClick={() => onGiveFloor(p.id)}
-                          title={`Cho ${label} phát biểu (bật mic + Giảng viên)`}
+                          title={t('operations.raiseHandChipTitle', { name: label })}
                           style={{
                             flex: 1,
                             minWidth: 0,
@@ -366,7 +383,10 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
                           }}
                         >
                           <Hand size={11} color="var(--badge-amber-text)" style={{ flexShrink: 0 }} />
-                          <span style={{ fontSize: 11.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          <span
+                            style={{ fontSize: 11.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                            title={label}
+                          >
                             {label}
                           </span>
                           <span className="ops-mono" style={{ fontSize: 10, color: 'var(--text-dim)', flexShrink: 0 }}>
@@ -377,8 +397,8 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
                           type="button"
                           className="ops-icon-btn"
                           style={{ width: 20, height: 20, flexShrink: 0 }}
-                          aria-label={`Xóa yêu cầu xin phát biểu của ${label}`}
-                          title="Xóa yêu cầu xin phát biểu"
+                          aria-label={t('operations.raiseHandDismissAria', { name: label })}
+                          title={t('operations.raiseHandDismissAria', { name: label })}
                           onClick={() => onDismissFloor([p.id])}
                         >
                           <X size={11} />
@@ -393,7 +413,7 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
                       style={{ justifyContent: 'center', marginTop: 2 }}
                       onClick={() => setDisplayLimit((n) => n + POPOVER_PAGE_SIZE)}
                     >
-                      Xem thêm ({filteredHands.length - displayLimit} còn lại)
+                      {t('operations.raiseHandShowMore', { count: filteredHands.length - displayLimit })}
                     </button>
                   )}
                 </>

@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronRight } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { getCurrentUiZoom, POPOVER_BOUNDS } from '@/constants/layout';
 import { Z_INDEX } from '@/styles/zIndex';
 import type { ContextMenuActionItem, ContextMenuEntry } from './contextMenuTypes';
@@ -30,7 +31,8 @@ function isActionEntry(entry: ContextMenuEntry): entry is ContextMenuActionItem 
 }
 
 export const ContextMenu: FC<ContextMenuProps> = memo(
-    ({ x, y, items, menuRef, onClose, ariaLabel = 'Trình đơn ngữ cảnh' }) => {
+    ({ x, y, items, menuRef, onClose, ariaLabel }) => {
+        const { t } = useTranslation();
         const [coords, setCoords] = useState<{ left: number; top: number; flipLeft: boolean }>(() => {
             const zoom = typeof window !== 'undefined' ? getCurrentUiZoom() : 1;
             return { left: Math.round(x / zoom), top: Math.round(y / zoom), flipLeft: false };
@@ -109,7 +111,7 @@ export const ContextMenu: FC<ContextMenuProps> = memo(
                 ref={menuRef}
                 role="menu"
                 tabIndex={-1}
-                aria-label={ariaLabel}
+                aria-label={ariaLabel || t('calendar.grid.contextMenuDefaultAria')}
                 onKeyDown={handleKeyDown}
                 onContextMenu={(e) => e.preventDefault()}
                 style={{

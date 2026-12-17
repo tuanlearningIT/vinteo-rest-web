@@ -16,6 +16,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { RmxModal } from '@/components/RmxModal';
 import { Z_INDEX } from '@/styles/zIndex';
@@ -71,12 +72,13 @@ const ParticipantOverlaysComponent: FC<ParticipantOverlaysProps> = ({
   propsPart,
   onClosePropsPart,
 }) => {
+  const { t } = useTranslation();
   return (
     <>
       {touchSheetPart && (
         <RmxModal
           title={touchSheetPart.name || touchSheetPart.id}
-          ariaLabel={`Thao tác nhanh: ${touchSheetPart.name || touchSheetPart.id}`}
+          ariaLabel={t('participants.touchSheetAria', { name: touchSheetPart.name || touchSheetPart.id })}
           width={380}
           closeOnBackdrop
           onClose={onCloseTouchSheet}
@@ -96,7 +98,7 @@ const ParticipantOverlaysComponent: FC<ParticipantOverlaysProps> = ({
               onCloseTouchSheet();
             }}
           >
-            <LayoutGrid size={14} /> Chọn để đặt vào ô bố cục
+            <LayoutGrid size={14} /> {t('participants.touchPickForSlot')}
           </button>
 
           {!touchSheetPart.online ? (
@@ -110,7 +112,7 @@ const ParticipantOverlaysComponent: FC<ParticipantOverlaysProps> = ({
                 onCloseTouchSheet();
               }}
             >
-              <RefreshCw size={14} /> Gọi lại điểm cầu
+              <RefreshCw size={14} /> {t('participants.touchRedial')}
             </button>
           ) : (
             <>
@@ -123,7 +125,7 @@ const ParticipantOverlaysComponent: FC<ParticipantOverlaysProps> = ({
                   onCloseTouchSheet();
                 }}
               >
-                <Star size={14} /> {touchSheetPart.isLecturer ? 'Bỏ Giảng viên' : 'Chỉ định Giảng viên'}
+                <Star size={14} /> {touchSheetPart.isLecturer ? t('participants.lecturerOnTitle') : t('participants.lecturerOffTitle')}
               </button>
               <button
                 type="button"
@@ -135,7 +137,7 @@ const ParticipantOverlaysComponent: FC<ParticipantOverlaysProps> = ({
                 }}
               >
                 {touchSheetPart.media?.mic ? <MicOff size={14} /> : <Mic size={14} />}
-                {touchSheetPart.media?.mic ? 'Tắt Mic' : 'Bật Mic'}
+                {touchSheetPart.media?.mic ? t('participants.touchMicOff') : t('participants.touchMicOn')}
               </button>
               <button
                 type="button"
@@ -147,7 +149,7 @@ const ParticipantOverlaysComponent: FC<ParticipantOverlaysProps> = ({
                 }}
               >
                 {touchSheetPart.media?.camera ? <VideoOff size={14} /> : <Video size={14} />}
-                {touchSheetPart.media?.camera ? 'Tắt Cam' : 'Bật Cam'}
+                {touchSheetPart.media?.camera ? t('participants.touchCamOff') : t('participants.touchCamOn')}
               </button>
               <button
                 type="button"
@@ -159,7 +161,7 @@ const ParticipantOverlaysComponent: FC<ParticipantOverlaysProps> = ({
                 }}
               >
                 {touchSheetPart.media?.audioOut ? <VolumeX size={14} /> : <Volume2 size={14} />}
-                {touchSheetPart.media?.audioOut ? 'Tắt Loa' : 'Bật Loa'}
+                {touchSheetPart.media?.audioOut ? t('participants.touchAudioOff') : t('participants.touchAudioOn')}
               </button>
               <button
                 type="button"
@@ -171,7 +173,7 @@ const ParticipantOverlaysComponent: FC<ParticipantOverlaysProps> = ({
                 }}
               >
                 {touchSheetPart.media?.videoOut ? <MonitorOff size={14} /> : <Monitor size={14} />}
-                {touchSheetPart.media?.videoOut ? 'Tắt Hình' : 'Bật Hình'}
+                {touchSheetPart.media?.videoOut ? t('participants.touchVideoOff') : t('participants.touchVideoOn')}
               </button>
               {onOpenAdvanced && (
                 <button
@@ -183,7 +185,7 @@ const ParticipantOverlaysComponent: FC<ParticipantOverlaysProps> = ({
                     onCloseTouchSheet();
                   }}
                 >
-                  <SlidersHorizontal size={14} /> Điều khiển nâng cao
+                  <SlidersHorizontal size={14} /> {t('participants.touchAdvanced')}
                 </button>
               )}
               <button
@@ -195,7 +197,7 @@ const ParticipantOverlaysComponent: FC<ParticipantOverlaysProps> = ({
                   onCloseTouchSheet();
                 }}
               >
-                <PhoneOff size={14} /> Ngắt kết nối
+                <PhoneOff size={14} /> {t('participants.touchDisconnect')}
               </button>
             </>
           )}
@@ -209,7 +211,7 @@ const ParticipantOverlaysComponent: FC<ParticipantOverlaysProps> = ({
               onCloseTouchSheet();
             }}
           >
-            <Trash2 size={14} /> Xóa khỏi phòng
+            <Trash2 size={14} /> {t('participants.touchRemove')}
           </button>
         </RmxModal>
       )}
@@ -233,8 +235,11 @@ const ParticipantOverlaysComponent: FC<ParticipantOverlaysProps> = ({
             }}
             onMouseDown={(e) => e.stopPropagation()}
           >
-            <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 6, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              Ghim {activePinMenu.label} vào ô:
+            <div
+              style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 6, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+              title={t('participants.pinPopoverHeading', { name: activePinMenu.label })}
+            >
+              {t('participants.pinPopoverHeading', { name: activePinMenu.label })}
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
               {Array.from({ length: totalSlots }, (_, idx) => (
@@ -258,9 +263,9 @@ const ParticipantOverlaysComponent: FC<ParticipantOverlaysProps> = ({
 
       {confirmDisconnect && (
         <ConfirmDialog
-          title="Ngắt kết nối hàng loạt"
-          message={`Bạn có chắc muốn ngắt kết nối ${selectedOnlineIds.length} điểm cầu đang kết nối khỏi phòng họp?`}
-          confirmLabel="Ngắt kết nối"
+          title={t('participants.disconnectConfirmTitle')}
+          message={t('participants.disconnectConfirmMsg', { count: selectedOnlineIds.length })}
+          confirmLabel={t('participants.disconnectConfirmBtn')}
           danger
           onCancel={onCancelDisconnect}
           onConfirm={onConfirmDisconnect}
@@ -269,32 +274,32 @@ const ParticipantOverlaysComponent: FC<ParticipantOverlaysProps> = ({
 
       {propsPart && (
         <RmxModal
-          title={`Thông số kênh truyền · ${propsPart.name || propsPart.id}`}
-          ariaLabel="Thông số kênh truyền"
+          title={t('participants.propsModalTitle', { name: propsPart.name || propsPart.id })}
+          ariaLabel={t('participants.propsModalAria')}
           width={440}
           onClose={onClosePropsPart}
           bodyStyle={{ padding: 14, display: 'grid', gridTemplateColumns: '140px 1fr', gap: '6px 10px', fontSize: 12 }}
           footer={
             <button type="button" className="ops-btn ops-btn--sm" onClick={onClosePropsPart}>
-              Đóng
+              {t('common.close')}
             </button>
           }
         >
-          <span style={{ color: 'var(--text-muted)' }}>ID / Số:</span>
+          <span style={{ color: 'var(--text-muted)' }}>{t('participants.propId')}</span>
           <span className="ops-mono">{propsPart.id}</span>
-          <span style={{ color: 'var(--text-muted)' }}>Giao thức:</span>
+          <span style={{ color: 'var(--text-muted)' }}>{t('participants.propProto')}</span>
           <span className="ops-mono">{propsPart.protocol || 'SIP'}</span>
-          <span style={{ color: 'var(--text-muted)' }}>Video Codec:</span>
+          <span style={{ color: 'var(--text-muted)' }}>{t('participants.propVideoCodec')}</span>
           <span className="ops-mono">{propsPart.stats?.videoCodec || 'H264High'}</span>
-          <span style={{ color: 'var(--text-muted)' }}>Audio Codec:</span>
+          <span style={{ color: 'var(--text-muted)' }}>{t('participants.propAudioCodec')}</span>
           <span className="ops-mono">{propsPart.stats?.audioCodec || 'Opus'}</span>
-          <span style={{ color: 'var(--text-muted)' }}>Độ phân giải RX / TX:</span>
+          <span style={{ color: 'var(--text-muted)' }}>{t('participants.propRes')}</span>
           <span className="ops-mono">{propsPart.stats?.rxResolution || '—'} / {propsPart.stats?.txResolution || '—'}</span>
-          <span style={{ color: 'var(--text-muted)' }}>Bitrate RX / TX:</span>
+          <span style={{ color: 'var(--text-muted)' }}>{t('participants.propBitrate')}</span>
           <span className="ops-mono">{fmtKbps(propsPart.stats?.rxBitrate)} / {fmtKbps(propsPart.stats?.txBitrate)}</span>
-          <span style={{ color: 'var(--text-muted)' }}>Mất gói (Loss):</span>
+          <span style={{ color: 'var(--text-muted)' }}>{t('participants.propLoss')}</span>
           <span className="ops-mono">{propsPart.stats?.rxLossPct ?? 0}% / {propsPart.stats?.txLossPct ?? 0}%</span>
-          <span style={{ color: 'var(--text-muted)' }}>Jitter / Kênh (CH):</span>
+          <span style={{ color: 'var(--text-muted)' }}>{t('participants.propJitter')}</span>
           <span className="ops-mono">{propsPart.stats?.jitterMs ?? 0} ms / {propsPart.stats?.channel || 'CH1'}</span>
         </RmxModal>
       )}

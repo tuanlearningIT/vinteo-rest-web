@@ -15,6 +15,8 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { PromptDialog } from '@/components/PromptDialog';
 import { RmxModal } from '@/components/RmxModal';
@@ -78,31 +80,33 @@ const findAncestorNodes = (
 
 const collectDescendantMembers = (
   node: ConferenceGroupNode,
-  map: Map<string, string>
+  map: Map<string, string>,
+  t: TFunction
 ): void => {
   for (const ch of node.children || []) {
     for (const m of ch.members || []) {
       const num = String(m.number);
-      if (!map.has(num)) map.set(num, `Ở nhóm con (${ch.name})`);
+      if (!map.has(num)) map.set(num, t('groups.inSubgroupTag', { name: ch.name }));
     }
-    collectDescendantMembers(ch, map);
+    collectDescendantMembers(ch, map, t);
   }
 };
 
 const collectBranchMemberReasons = (
   groups: ConferenceGroupNode[],
-  target: ConferenceGroupNode
+  target: ConferenceGroupNode,
+  t: TFunction
 ): Map<string, string> => {
   const map = new Map<string, string>();
-  for (const m of target.members || []) map.set(String(m.number), 'Đã có');
+  for (const m of target.members || []) map.set(String(m.number), t('groups.alreadyAddedTag'));
   const ancestors = findAncestorNodes(groups, target.id) || [];
   for (const anc of ancestors) {
     for (const m of anc.members || []) {
       const num = String(m.number);
-      if (!map.has(num)) map.set(num, `Ở nhóm cha (${anc.name})`);
+      if (!map.has(num)) map.set(num, t('groups.inParentTag', { name: anc.name }));
     }
   }
-  collectDescendantMembers(target, map);
+  collectDescendantMembers(target, map, t);
   return map;
 };
 
@@ -117,6 +121,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
   onInviteGroup,
   run,
 }) => {
+  const { t } = useTranslation();
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [draggingGroupId, setDraggingGroupId] = useState<string | null>(null);
@@ -198,8 +203,8 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
 
   const branchMemberReasons = useMemo(() => {
     if (!addTargetGroup) return new Map<string, string>();
-    return collectBranchMemberReasons(groups, addTargetGroup);
-  }, [groups, addTargetGroup]);
+    return collectBranchMemberReasons(groups, addTargetGroup, t);
+  }, [groups, addTargetGroup, t]);
 
   const filteredDir = useMemo(() => {
     const q = memberSearch.trim().toLowerCase();
@@ -227,7 +232,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
     setSavingMembers(true);
     try {
       await run(
-        `Thêm ${allNums.length} thành viên vào nhóm`,
+        t('groups.addMembersOp', { count: allNums.length }),
         () => opsApi.addGroupMembers(targetId, allNums.map((number) => ({ mcu: mcuId, number })))
       );
       setAddTargetGroup(null);
@@ -260,7 +265,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
                 : undefined,
             border: isOver ? '1px dashed var(--accent-primary)' : undefined,
           }}
-          title="Nhấp để mở rộng · Chuột phải để mở menu thao tác · Kéo thả để chuyển nhóm con"
+          title={t('groups.rowTitle')}
           onClick={() => {
             setSelectedGroupId(node.id);
             setExpandedIds((cur) => ({ ...cur, [node.id]: !cur[node.id] }));
@@ -303,7 +308,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
             if (!d) return;
             if (d.kind === 'group') {
               if (isSelfOrDescendant(groups, d.id, node.id)) return;
-              await run(`Chuyển "${d.label || 'nhóm'}" vào "${node.name}"`, () =>
+              await run(t('groups.moveIntoGroupOp', { src: d.label || '', dst: node.name }), () =>
                 opsApi.updateGroup(d.id, { parentId: node.id })
               );
               setExpandedIds((cur) => ({ ...cur, [node.id]: true }));
@@ -311,15 +316,15 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
               return;
             }
             if (d.kind === 'account' && mcuId) {
-              const reasons = collectBranchMemberReasons(groups, node);
+              const reasons = collectBranchMemberReasons(groups, node, t);
               if (reasons.has(String(d.number))) return;
-              await run('Thêm vào nhóm', () => opsApi.addGroupMembers(node.id, [{ mcu: mcuId, number: d.number }]));
+              await run(t('groups.addSingleOp'), () => opsApi.addGroupMembers(node.id, [{ mcu: mcuId, number: d.number }]));
               setExpandedIds((cur) => ({ ...cur, [node.id]: true }));
               await onGroupsChanged?.();
             } else if (d.kind === 'participant' && mcuId) {
-              const reasons = collectBranchMemberReasons(groups, node);
+              const reasons = collectBranchMemberReasons(groups, node, t);
               if (reasons.has(String(d.id))) return;
-              await run('Thêm vào nhóm', () => opsApi.addGroupMembers(node.id, [{ mcu: mcuId, number: d.id }]));
+              await run(t('groups.addSingleOp'), () => opsApi.addGroupMembers(node.id, [{ mcu: mcuId, number: d.id }]));
               setExpandedIds((cur) => ({ ...cur, [node.id]: true }));
               await onGroupsChanged?.();
             }
@@ -332,7 +337,10 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
               <ChevronRight size={11} color="var(--text-muted)" style={{ flexShrink: 0 }} />
             )}
             <Folder size={12} color={isSel ? 'var(--text-accent)' : 'var(--text-muted)'} style={{ flexShrink: 0 }} />
-            <span style={{ fontSize: 11.5, fontWeight: isSel ? 700 : 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <span
+              style={{ fontSize: 11.5, fontWeight: isSel ? 700 : 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+              title={node.name}
+            >
               {node.name}
             </span>
             <span className="ops-badge">{totalCount}</span>
@@ -344,7 +352,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
               className="ops-icon-btn"
               style={{ width: 22, height: 22 }}
               disabled={!mcuId}
-              title={`Thêm thành viên vào nhóm "${node.name}"`}
+              title={t('groups.addMembersTitle', { name: node.name })}
               onClick={(e) => {
                 e.stopPropagation();
                 openAddMembersModal(node);
@@ -358,10 +366,10 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
               disabled={!conf?.active || totalCount === 0}
               title={
                 totalCount === 0
-                  ? 'Nhóm chưa có thành viên — bấm biểu tượng thêm người trước'
+                  ? t('groups.inviteDisabledNoMembers')
                   : !conf?.active
-                    ? 'Hãy bật phòng hội nghị trước khi mời'
-                    : `Mời ${totalCount} thành viên nhóm "${node.name}" vào phòng`
+                    ? t('groups.inviteDisabledInactive')
+                    : t('groups.inviteMembersTitle', { count: totalCount, name: node.name })
               }
               onClick={async (e) => {
                 e.stopPropagation();
@@ -370,10 +378,10 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
                   onInviteGroup(node.id, node.name);
                   return;
                 }
-                await run(`Mời nhóm ${node.name}`, () => opsApi.inviteGroup(node.id, mcuId, confId));
+                await run(t('groups.inviteGroupOp', { name: node.name }), () => opsApi.inviteGroup(node.id, mcuId, confId));
               }}
             >
-              <Phone size={10} /> {callingIds && (node.members || []).some((m) => callingIds.has(m.number)) ? 'Đang gọi…' : 'Mời'}
+              <Phone size={10} /> {callingIds && (node.members || []).some((m) => callingIds.has(m.number)) ? t('groups.callingBtn') : t('groups.inviteBtn')}
             </button>
           </div>
         </div>
@@ -382,7 +390,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
           <div style={{ paddingLeft: 16 + depth * 14, display: 'flex', flexDirection: 'column', gap: 2, paddingTop: 2, paddingBottom: 4 }}>
             {members.length === 0 && !(node.children && node.children.length > 0) ? (
               <div style={{ fontSize: 10.5, color: 'var(--text-dim)', padding: '3px 6px', fontStyle: 'italic' }}>
-                Chưa có thành viên. Chuột phải để tạo nhóm con hoặc bấm <UserPlus size={10} style={{ verticalAlign: 'middle' }} /> để thêm người.
+                {t('groups.emptyMembersHint')}
               </div>
             ) : (
               members.map((m) => (
@@ -399,7 +407,14 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
                     fontSize: 11,
                   }}
                 >
-                  <div style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <div
+                    style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                    title={
+                      dirNameByNum.has(m.number) && dirNameByNum.get(m.number) !== m.number
+                        ? `${dirNameByNum.get(m.number)} (${m.number})`
+                        : dirNameByNum.get(m.number) || m.number
+                    }
+                  >
                     <span style={{ fontWeight: 600 }}>{dirNameByNum.get(m.number) || m.number}</span>
                     {dirNameByNum.has(m.number) && dirNameByNum.get(m.number) !== m.number && (
                       <span className="ops-mono" style={{ fontSize: 10, color: 'var(--text-dim)', marginLeft: 5 }}>
@@ -411,9 +426,9 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
                     type="button"
                     className="ops-btn ops-btn--xs ops-btn--ghost"
                     style={{ width: 18, height: 18, padding: 0, color: 'var(--text-dim)' }}
-                    title={`Xóa ${m.number} khỏi nhóm`}
+                    title={t('groups.removeMemberTitle', { num: m.number })}
                     onClick={async () => {
-                      await run('Xóa thành viên khỏi nhóm', () => opsApi.removeGroupMember(node.id, m.mcu, m.number));
+                      await run(t('groups.removeMemberOp'), () => opsApi.removeGroupMember(node.id, m.mcu, m.number));
                       await onGroupsChanged?.();
                     }}
                   >
@@ -438,7 +453,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
             type="button"
             className="ops-icon-btn"
             style={{ width: 24, height: 24 }}
-            title="Tạo nhóm gốc mới"
+            title={t('groups.createRootTitle')}
             onClick={() => setCreateParent({ open: true, parentId: null })}
           >
             <Plus size={13} />
@@ -448,7 +463,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
             className="ops-icon-btn"
             style={{ width: 24, height: 24 }}
             disabled={!selectedNode}
-            title={selectedNode ? `Tạo nhóm con trong "${selectedNode.name}"` : 'Chọn một nhóm để tạo nhóm con'}
+            title={selectedNode ? t('groups.createSubInTitle', { name: selectedNode.name }) : t('groups.createSubSelectHint')}
             onClick={() =>
               selectedNode && setCreateParent({ open: true, parentId: selectedNode.id, parentName: selectedNode.name })
             }
@@ -460,12 +475,12 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
             className="ops-icon-btn"
             style={{ width: 24, height: 24 }}
             disabled={syncingOrg}
-            title="Đồng bộ nhóm theo đơn vị tổ chức (LDAP / MCU)"
+            title={t('groups.syncOrgTitle')}
             onClick={async () => {
               if (syncingOrg) return;
               setSyncingOrg(true);
               try {
-                await run('Đồng bộ nhóm tổ chức', () => opsApi.syncOrgGroups());
+                await run(t('groups.syncOrgOp'), () => opsApi.syncOrgGroups());
                 await onGroupsChanged?.();
               } finally {
                 setSyncingOrg(false);
@@ -480,7 +495,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
             className="ops-icon-btn"
             style={{ width: 24, height: 24 }}
             disabled={!selectedNode || !mcuId}
-            title="Thêm thành viên vào nhóm đang chọn"
+            title={t('groups.addMembersSelectedTitle')}
             onClick={() => selectedNode && openAddMembersModal(selectedNode)}
           >
             <UserPlus size={12} />
@@ -492,12 +507,12 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
             disabled={!selectedGroupId || !conf?.active || selectedTotalMembers === 0}
             title={
               selectedTotalMembers === 0
-                ? 'Nhóm đang chọn chưa có thành viên'
-                : 'Mời toàn bộ thành viên nhóm đang chọn vào hội nghị'
+                ? t('groups.inviteSelectedEmpty')
+                : t('groups.inviteSelectedTitle')
             }
             onClick={async () => {
               if (!selectedGroupId || !mcuId || !confId || selectedTotalMembers === 0) return;
-              await run('Mời cả nhóm', () => opsApi.inviteGroup(selectedGroupId, mcuId, confId));
+              await run(t('groups.inviteAllOp'), () => opsApi.inviteGroup(selectedGroupId, mcuId, confId));
             }}
           >
             <Phone size={12} />
@@ -507,7 +522,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
             className="ops-btn ops-btn--xs ops-btn--red-soft"
             style={{ width: 24, height: 24, padding: 0 }}
             disabled={!selectedNode}
-            title="Xóa nhóm đang chọn"
+            title={t('groups.deleteSelectedTitle')}
             onClick={() => selectedNode && setDeleteTarget(selectedNode)}
           >
             <Trash2 size={12} />
@@ -544,14 +559,14 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
           const d = getDrag(e);
           clearDrag();
           if (d?.kind === 'group') {
-            await run(`Đưa "${d.label || 'nhóm'}" ra cấp gốc`, () => opsApi.updateGroup(d.id, { parentId: null }));
+            await run(t('groups.moveToRootOp', { name: d.label || '' }), () => opsApi.updateGroup(d.id, { parentId: null }));
             await onGroupsChanged?.();
           }
         }}
       >
         {groups.length === 0 ? (
           <div style={{ padding: '16px 10px', textAlign: 'center', fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-            Chưa có nhóm. Bấm đồng bộ tổ chức hoặc <b>+</b> để tạo nhóm, chuột phải lên nhóm để tạo nhóm con / đổi tên / thêm thành viên, hoặc kéo thả nhóm vào nhau.
+            {t('groups.emptyTreeHint')}
           </div>
         ) : (
           groups.map((g) => renderNode(g, 0))
@@ -575,7 +590,10 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
               gap: 1,
             }}
           >
-            <div style={{ padding: '4px 8px 5px', fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', borderBottom: '1px solid var(--border-subtle)', marginBottom: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <div
+              style={{ padding: '4px 8px 5px', fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', borderBottom: '1px solid var(--border-subtle)', marginBottom: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+              title={ctxMenu.node.name}
+            >
               {ctxMenu.node.name}
             </div>
             <button
@@ -587,10 +605,10 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
                 const n = ctxMenu.node;
                 setCtxMenu(null);
                 if (!mcuId || !confId) return;
-                await run(`Mời nhóm ${n.name}`, () => opsApi.inviteGroup(n.id, mcuId, confId));
+                await run(t('groups.inviteGroupOp', { name: n.name }), () => opsApi.inviteGroup(n.id, mcuId, confId));
               }}
             >
-              <Phone size={12} /> Mời cả nhóm ({countRecursiveMembers(ctxMenu.node)})
+              <Phone size={12} /> {t('groups.ctxInviteAll', { count: countRecursiveMembers(ctxMenu.node) })}
             </button>
             <button
               type="button"
@@ -603,7 +621,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
                 openAddMembersModal(n);
               }}
             >
-              <UserPlus size={12} /> Thêm thành viên...
+              <UserPlus size={12} /> {t('groups.ctxAddMembers')}
             </button>
             <button
               type="button"
@@ -615,7 +633,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
                 setCreateParent({ open: true, parentId: n.id, parentName: n.name });
               }}
             >
-              <FolderPlus size={12} /> Tạo nhóm con...
+              <FolderPlus size={12} /> {t('groups.ctxCreateSub')}
             </button>
             <button
               type="button"
@@ -627,7 +645,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
                 setRenameTarget(n);
               }}
             >
-              <Pencil size={12} /> Đổi tên nhóm...
+              <Pencil size={12} /> {t('groups.ctxRename')}
             </button>
             {ctxMenu.node.parentId && (
               <button
@@ -637,11 +655,11 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
                 onClick={async () => {
                   const n = ctxMenu.node;
                   setCtxMenu(null);
-                  await run(`Đưa "${n.name}" ra cấp gốc`, () => opsApi.updateGroup(n.id, { parentId: null }));
+                  await run(t('groups.moveToRootOp', { name: n.name }), () => opsApi.updateGroup(n.id, { parentId: null }));
                   await onGroupsChanged?.();
                 }}
               >
-                <CornerLeftUp size={12} /> Đưa ra cấp gốc
+                <CornerLeftUp size={12} /> {t('groups.moveToRootBtn')}
               </button>
             )}
             <div style={{ height: 1, backgroundColor: 'var(--border-subtle)', margin: '3px 0' }} />
@@ -655,7 +673,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
                 setDeleteTarget(n);
               }}
             >
-              <Trash2 size={12} /> Xóa nhóm
+              <Trash2 size={12} /> {t('groups.ctxDelete')}
             </button>
           </div>,
           document.body
@@ -666,10 +684,10 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
           title={
             <>
               <UserPlus size={14} color="var(--text-accent)" />
-              Thêm thành viên · {addTargetGroup.name}
+              {t('groups.addMembersModalTitle', { name: addTargetGroup.name })}
             </>
           }
-          ariaLabel={`Thêm thành viên vào nhóm ${addTargetGroup.name}`}
+          ariaLabel={t('groups.addMembersTitle', { name: addTargetGroup.name })}
           width={440}
           maxHeight="80vh"
           closeOnBackdrop
@@ -678,7 +696,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
           footer={
             <>
               <button type="button" className="ops-btn ops-btn--sm" disabled={savingMembers} onClick={() => setAddTargetGroup(null)}>
-                Hủy
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
@@ -686,7 +704,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
                 disabled={savingMembers || (pickedNumbers.length === 0 && !manualNumber.trim())}
                 onClick={() => void handleSaveMembers()}
               >
-                <Plus size={12} /> {savingMembers ? 'Đang lưu...' : 'Thêm vào nhóm'}
+                <Plus size={12} /> {savingMembers ? t('common.saving') : t('groups.addToGroupBtn')}
               </button>
             </>
           }
@@ -696,7 +714,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
             <input
               className="ops-bare-input"
               style={{ fontSize: 12 }}
-              placeholder="Tìm điểm cầu trong danh bạ MCU..."
+              placeholder={t('groups.searchDirPlaceholder')}
               value={memberSearch}
               onChange={(e) => setMemberSearch(e.target.value)}
             />
@@ -710,7 +728,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
           <div style={{ flex: 1, minHeight: 140, maxHeight: 260, overflowY: 'auto', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)', padding: 4, display: 'flex', flexDirection: 'column', gap: 2 }}>
             {filteredDir.length === 0 ? (
               <div style={{ padding: 16, textAlign: 'center', fontSize: 11.5, color: 'var(--text-muted)' }}>
-                Không có mục danh bạ nào khớp. Bạn có thể nhập số trực tiếp ở ô bên dưới.
+                {t('groups.noMatchingDir')}
               </div>
             ) : (
               filteredDir.map((d) => {
@@ -742,7 +760,10 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
                       }
                     />
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <div
+                        style={{ fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                        title={d.name || d.number}
+                      >
                         {d.name || d.number}
                       </div>
                       <div className="ops-mono" style={{ fontSize: 10.5, color: 'var(--text-dim)' }}>
@@ -759,7 +780,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
           <input
             className="ops-input ops-input--sm"
             style={{ width: '100%', height: 32 }}
-            placeholder="Hoặc nhập thêm số điểm cầu thủ công (VD: 105, 106)..."
+            placeholder={t('groups.manualNumberPlaceholder')}
             value={manualNumber}
             onChange={(e) => setManualNumber(e.target.value)}
           />
@@ -768,14 +789,18 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
 
       {createParent.open && (
         <PromptDialog
-          title={createParent.parentName ? `Tạo nhóm con trong "${createParent.parentName}"` : 'Tạo nhóm hội nghị mới'}
-          label="Tên nhóm"
-          placeholder="VD: Ban Giám đốc, Chi nhánh Miền Nam..."
+          title={
+            createParent.parentName
+              ? t('groups.createSubPromptTitle', { name: createParent.parentName })
+              : t('groups.createGroupPromptTitle')
+          }
+          label={t('groups.groupNameLabel')}
+          placeholder={t('groups.groupNamePlaceholder')}
           onCancel={() => setCreateParent({ open: false, parentId: null })}
           onSubmit={async (name) => {
             const parentId = createParent.parentId;
             setCreateParent({ open: false, parentId: null });
-            await run(parentId ? 'Tạo nhóm con' : 'Tạo nhóm', () => opsApi.createGroup(name, parentId));
+            await run(parentId ? t('groups.createSubOp') : t('groups.createGroupOp'), () => opsApi.createGroup(name, parentId));
             if (parentId) setExpandedIds((cur) => ({ ...cur, [parentId]: true }));
             await onGroupsChanged?.();
           }}
@@ -784,15 +809,15 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
 
       {renameTarget && (
         <PromptDialog
-          title={`Đổi tên nhóm "${renameTarget.name}"`}
-          label="Tên mới"
+          title={t('groups.renamePromptTitle', { name: renameTarget.name })}
+          label={t('groups.renameLabel')}
           initialValue={renameTarget.name}
-          submitLabel="Lưu tên"
+          submitLabel={t('groups.renameSaveBtn')}
           onCancel={() => setRenameTarget(null)}
           onSubmit={async (name) => {
             const id = renameTarget.id;
             setRenameTarget(null);
-            await run('Đổi tên nhóm', () => opsApi.updateGroup(id, { name }));
+            await run(t('groups.renameOp'), () => opsApi.updateGroup(id, { name }));
             await onGroupsChanged?.();
           }}
         />
@@ -800,19 +825,19 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
 
       {deleteTarget && (
         <ConfirmDialog
-          title="Xóa nhóm hội nghị"
+          title={t('groups.deleteModalTitle')}
           message={
             (deleteTarget.children?.length || 0) > 0
-              ? `Xóa nhóm "${deleteTarget.name}" và toàn bộ ${deleteTarget.children?.length} nhóm con trực thuộc?`
-              : `Bạn có chắc muốn xóa nhóm "${deleteTarget.name}"?`
+              ? t('groups.deleteWithSubsMsg', { name: deleteTarget.name, count: deleteTarget.children?.length || 0 })
+              : t('groups.deleteSimpleMsg', { name: deleteTarget.name })
           }
-          confirmLabel="Xóa nhóm"
+          confirmLabel={t('groups.deleteConfirmBtn')}
           danger
           onCancel={() => setDeleteTarget(null)}
           onConfirm={async () => {
             const id = deleteTarget.id;
             setDeleteTarget(null);
-            await run('Xóa nhóm', () => opsApi.deleteGroup(id));
+            await run(t('groups.deleteOp'), () => opsApi.deleteGroup(id));
             if (selectedGroupId === id) setSelectedGroupId(null);
             await onGroupsChanged?.();
           }}
