@@ -84,6 +84,8 @@ if (process.env.PORT) config.port = Number(process.env.PORT);
 if (!config.port) config.port = 3000;
 if (process.env.HOST) config.host = process.env.HOST;
 if (!config.host) config.host = '0.0.0.0';
+if (process.env.TRUST_PROXY === 'true') config.trustProxy = true;
+if (process.env.ALLOW_PRIVATE_WEBHOOK_HOSTS === 'true') config.allowPrivateWebhooks = true;
 
 for (const m of config.mcus || []) {
   const k = `VINTEO_${m.id.toUpperCase().replace(/\W/g, '_')}`;

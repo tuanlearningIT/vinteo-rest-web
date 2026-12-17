@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type FC, type FormEvent } from 'react';
+import { useState, type FC, type FormEvent } from 'react';
 import { Eye, EyeOff, Lock, LogIn, Radio, ShieldCheck, User } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
@@ -41,50 +41,66 @@ export const LoginScreen: FC<LoginScreenProps> = ({ branding, onLogin }) => {
 
   return (
     <div
+      className="relative w-full h-full flex items-center justify-center p-4 bg-[#0b1220] overflow-auto"
       style={
         customBg
           ? {
-              ...styles.backdrop,
               backgroundImage: `url("${customBg}")`,
               backgroundSize: 'cover',
               backgroundPosition: 'center',
               backgroundRepeat: 'no-repeat',
             }
-          : styles.backdrop
+          : {
+              backgroundImage:
+                'radial-gradient(circle at 20% 20%, rgba(14, 165, 233, 0.14), transparent 45%), radial-gradient(circle at 80% 80%, rgba(37, 99, 235, 0.14), transparent 45%)',
+            }
       }
     >
-      <div style={customBg ? styles.customScrim : styles.scrim} aria-hidden="true" />
+      <div
+        className={
+          customBg
+            ? 'absolute inset-0 pointer-events-none bg-[linear-gradient(135deg,rgba(11,18,32,0.14)_0%,rgba(15,23,42,0.24)_100%)]'
+            : 'absolute inset-0 pointer-events-none [background-image:linear-gradient(to_right,rgba(148,163,184,0.04)_1px,transparent_1px),linear-gradient(to_bottom,rgba(148,163,184,0.04)_1px,transparent_1px)] [background-size:32px_32px]'
+        }
+        aria-hidden="true"
+      />
 
       <div className="ops-login-card">
         <header className="ops-login-brand">
-          <div style={styles.brandRow}>
+          <div className="flex items-center gap-[11px] min-w-0 flex-1">
             {branding?.logoUrl ? (
-              <img src={branding.logoUrl} alt={appName} referrerPolicy="no-referrer" style={styles.logoImg} />
+              <img
+                src={branding.logoUrl}
+                alt={appName}
+                referrerPolicy="no-referrer"
+                className="w-[38px] h-[38px] object-contain rounded-[8px] bg-[var(--surface-panel)] border border-[var(--border-subtle)] p-[3px] shrink-0"
+              />
             ) : (
-              <div style={styles.emblem}>
+              <div className="w-[38px] h-[38px] rounded-[8px] bg-[var(--badge-sky-bg)] border border-[var(--badge-sky-border)] flex items-center justify-center shrink-0">
                 <Radio size={18} color="var(--brand-accent, var(--accent-primary))" />
               </div>
             )}
-            <div style={styles.brandCopy}>
-              <h1 style={styles.title}>{appName}</h1>
-              <p style={styles.subtitle}>{subtitle}</p>
+            <div className="flex flex-col gap-0.5 min-w-0">
+              <h1 className="m-0 text-base font-extrabold tracking-[-0.02em] leading-[1.2] text-[var(--text-primary)] truncate">
+                {appName}
+              </h1>
+              <p className="m-0 text-[11.5px] text-[var(--text-muted)] leading-[1.35] truncate">{subtitle}</p>
             </div>
           </div>
           <LanguageSwitcher variant="surface" compact />
         </header>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="ops-login-form" noValidate>
-          <div style={styles.fieldsStack}>
-            <div style={styles.field}>
-              <label htmlFor="login-username" style={styles.label}>
+          <div className="flex flex-col gap-[11px]">
+            <div className="flex flex-col gap-[5px]">
+              <label htmlFor="login-username" className="text-[11.5px] font-semibold text-[var(--text-secondary)]">
                 {t('auth.usernameLabel')}
               </label>
-              <div className="ops-input-group" style={styles.inputWrap}>
-                <User size={14} color="var(--text-dim)" style={{ flexShrink: 0 }} />
+              <div className="ops-input-group !h-9 !px-2.5 !gap-2 !rounded-[8px]">
+                <User size={14} color="var(--text-dim)" className="shrink-0" />
                 <input
                   id="login-username"
-                  className="ops-bare-input"
-                  style={styles.bareInput}
+                  className="ops-bare-input flex-1 border-0 outline-none bg-transparent text-[var(--text-primary)] text-[12.5px] min-w-0"
                   value={username}
                   onChange={(e) => {
                     setUsername(e.target.value);
@@ -97,16 +113,15 @@ export const LoginScreen: FC<LoginScreenProps> = ({ branding, onLogin }) => {
               </div>
             </div>
 
-            <div style={styles.field}>
-              <label htmlFor="login-password" style={styles.label}>
+            <div className="flex flex-col gap-[5px]">
+              <label htmlFor="login-password" className="text-[11.5px] font-semibold text-[var(--text-secondary)]">
                 {t('auth.passwordLabel')}
               </label>
-              <div className="ops-input-group" style={styles.inputWrap}>
-                <Lock size={14} color="var(--text-dim)" style={{ flexShrink: 0 }} />
+              <div className="ops-input-group !h-9 !px-2.5 !gap-2 !rounded-[8px]">
+                <Lock size={14} color="var(--text-dim)" className="shrink-0" />
                 <input
                   id="login-password"
-                  className="ops-bare-input"
-                  style={styles.bareInput}
+                  className="ops-bare-input flex-1 border-0 outline-none bg-transparent text-[var(--text-primary)] text-[12.5px] min-w-0"
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => {
@@ -118,7 +133,7 @@ export const LoginScreen: FC<LoginScreenProps> = ({ branding, onLogin }) => {
                 />
                 <button
                   type="button"
-                  style={styles.eyeBtn}
+                  className="border-0 rounded-[6px] bg-transparent text-[var(--text-dim)] p-1 inline-flex items-center justify-center cursor-pointer"
                   onClick={() => setShowPassword((v) => !v)}
                   aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
                   title={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
@@ -130,18 +145,25 @@ export const LoginScreen: FC<LoginScreenProps> = ({ branding, onLogin }) => {
           </div>
 
           {error && (
-            <div role="alert" style={styles.errorBox}>
+            <div
+              role="alert"
+              className="px-2.5 py-2 rounded-[8px] bg-[var(--badge-red-bg)] border border-[var(--badge-red-border)] text-[var(--badge-red-text)] text-[11.5px] leading-[1.4]"
+            >
               {error}
             </div>
           )}
 
-          <button type="submit" className="ops-btn ops-btn--primary" style={styles.submitBtn} disabled={busy}>
+          <button
+            type="submit"
+            className="ops-btn ops-btn--primary !w-full !h-[38px] !rounded-[8px] !text-[13px] !font-bold !justify-center !gap-[7px]"
+            disabled={busy}
+          >
             <LogIn size={14} />
             <span>{busy ? t('auth.signingIn') : t('auth.signIn')}</span>
           </button>
 
-          <div style={styles.footerBadge}>
-            <ShieldCheck size={13} color="var(--brand-accent, var(--accent-primary))" style={{ flexShrink: 0 }} />
+          <div className="flex items-center justify-center gap-1.5 pt-2.5 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)]">
+            <ShieldCheck size={13} color="var(--brand-accent, var(--accent-primary))" className="shrink-0" />
             <span>{t('auth.rbacBadge')}</span>
           </div>
         </form>
@@ -150,155 +172,4 @@ export const LoginScreen: FC<LoginScreenProps> = ({ branding, onLogin }) => {
   );
 };
 
-const styles: Record<string, CSSProperties> = {
-  backdrop: {
-    position: 'relative',
-    width: '100%',
-    height: '100%',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 16,
-    backgroundColor: '#0b1220',
-    backgroundImage:
-      'radial-gradient(circle at 20% 20%, rgba(14, 165, 233, 0.14), transparent 45%), radial-gradient(circle at 80% 80%, rgba(37, 99, 235, 0.14), transparent 45%)',
-    overflow: 'auto',
-  },
-  scrim: {
-    position: 'absolute',
-    inset: 0,
-    backgroundImage:
-      'linear-gradient(to right, rgba(148, 163, 184, 0.04) 1px, transparent 1px), linear-gradient(to bottom, rgba(148, 163, 184, 0.04) 1px, transparent 1px)',
-    backgroundSize: '32px 32px',
-    pointerEvents: 'none',
-  },
-  customScrim: {
-    position: 'absolute',
-    inset: 0,
-    background: 'linear-gradient(135deg, rgba(11, 18, 32, 0.14) 0%, rgba(15, 23, 42, 0.24) 100%)',
-    pointerEvents: 'none',
-  },
-  brandRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 11,
-    minWidth: 0,
-    flex: 1,
-  },
-  logoImg: {
-    width: 38,
-    height: 38,
-    objectFit: 'contain',
-    borderRadius: 8,
-    backgroundColor: 'var(--surface-panel)',
-    border: '1px solid var(--border-subtle)',
-    padding: 3,
-    flexShrink: 0,
-  },
-  emblem: {
-    width: 38,
-    height: 38,
-    borderRadius: 8,
-    backgroundColor: 'var(--badge-sky-bg)',
-    border: '1px solid var(--badge-sky-border)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  brandCopy: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 2,
-    minWidth: 0,
-  },
-  title: {
-    margin: 0,
-    fontSize: 16,
-    fontWeight: 800,
-    letterSpacing: '-0.02em',
-    lineHeight: 1.2,
-    color: 'var(--text-primary)',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  },
-  subtitle: {
-    margin: 0,
-    fontSize: 11.5,
-    color: 'var(--text-muted)',
-    lineHeight: 1.35,
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  },
-  fieldsStack: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 11,
-  },
-  field: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 5,
-  },
-  label: {
-    fontSize: 11.5,
-    fontWeight: 600,
-    color: 'var(--text-secondary)',
-  },
-  inputWrap: {
-    height: 36,
-    padding: '0 10px',
-    gap: 8,
-    borderRadius: 8,
-  },
-  bareInput: {
-    flex: 1,
-    border: 'none',
-    outline: 'none',
-    background: 'transparent',
-    color: 'var(--text-primary)',
-    fontSize: 12.5,
-    minWidth: 0,
-  },
-  eyeBtn: {
-    border: 'none',
-    borderRadius: 6,
-    background: 'transparent',
-    color: 'var(--text-dim)',
-    padding: 4,
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    cursor: 'pointer',
-  },
-  errorBox: {
-    padding: '8px 10px',
-    borderRadius: 8,
-    backgroundColor: 'var(--badge-red-bg)',
-    border: '1px solid var(--badge-red-border)',
-    color: 'var(--badge-red-text)',
-    fontSize: 11.5,
-    lineHeight: 1.4,
-  },
-  submitBtn: {
-    width: '100%',
-    height: 38,
-    borderRadius: 8,
-    fontSize: 13,
-    fontWeight: 700,
-    justifyContent: 'center',
-    gap: 7,
-  },
-  footerBadge: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingTop: 10,
-    borderTop: '1px solid var(--border-subtle)',
-    fontSize: 11,
-    color: 'var(--text-muted)',
-  },
-};
+

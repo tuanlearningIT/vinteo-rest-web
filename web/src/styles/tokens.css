@@ -50,6 +50,7 @@
   --z-popover: 800;
   --z-modal: 950;
   --z-dialog: 1000;
+  --z-floating: 2500;
 
   /* Layer 3: Cockpit Component Dimensions (High-Density Operator Workstation) */
   --topbar-h: 34px;

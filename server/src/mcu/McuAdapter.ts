@@ -52,6 +52,7 @@ export class McuAdapter {
   async getPersonalLayout(_confId: string, _participantId: string): Promise<any> { throw notImpl('getPersonalLayout'); }
   async setPersonalLayout(_confId: string, _participantId: string, _layout: any): Promise<void> { throw notImpl('setPersonalLayout'); }
   async setLecturer(_confId: string, _participantId: string, _on = true): Promise<void> { throw notImpl('setLecturer'); }
+  async setParticipantRole(_confId: string, _participantIds: string[], _role: 'chair' | 'participant'): Promise<void> { throw notImpl('setParticipantRole'); }
   async setLecturerMode(_confId: string, _on: boolean): Promise<void> { throw notImpl('setLecturerMode'); }
 
   async setRecording(_confId: string, _on: boolean): Promise<void> { throw notImpl('setRecording'); }

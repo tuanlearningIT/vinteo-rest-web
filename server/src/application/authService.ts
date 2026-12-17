@@ -32,14 +32,20 @@ export function parseCookies(req: IncomingMessage): Record<string, string> {
   return out;
 }
 
-function isSecureRequest(req: IncomingMessage): boolean {
-  const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
-  return proto === 'https' || Boolean((req.socket as any)?.encrypted);
+function resolveSecureRequest(req: IncomingMessage, trustProxy: boolean): boolean {
+  if (trustProxy) {
+    const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+    if (proto === 'https') return true;
+  }
+  return Boolean((req.socket as any)?.encrypted);
 }
 
-function getClientIp(req: IncomingMessage): string {
-  const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  return xff || req.socket?.remoteAddress || 'local';
+function resolveClientIp(req: IncomingMessage, trustProxy: boolean): string {
+  if (trustProxy) {
+    const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    if (xff) return xff;
+  }
+  return req.socket?.remoteAddress || 'local';
 }
 
 function mapScopesToPerms(scopes: string[] = []): Permission[] {
@@ -72,13 +78,18 @@ export function createAuthService({
   userStore,
   jsonStore,
   authEnabled = true,
+  trustProxy = false,
 }: {
   userStore: UserStore;
   jsonStore?: JsonStore;
   authEnabled?: boolean;
+  trustProxy?: boolean;
 }) {
   const sessions = new Map<string, { userId: string; createdAt: number; expiresAt: number }>();
   const attempts = new Map<string, { count: number; lockedUntil: number; lastAt: number }>();
+
+  const getClientIp = (req: IncomingMessage) => resolveClientIp(req, trustProxy);
+  const isSecureRequest = (req: IncomingMessage) => resolveSecureRequest(req, trustProxy);
 
   const cleanupTimer = setInterval(() => {
     const now = Date.now();
@@ -172,9 +183,21 @@ export function createAuthService({
 
     const rawApiKey = String(req.headers['x-api-key'] || '').trim();
     if (rawApiKey && jsonStore) {
-      const candidates = jsonStore.listOAuthKeysInternal().filter((k) => k.enabled && k.secretHash);
+      const apiKeyAttemptKey = `apikey:${getClientIp(req)}`;
+      const akRec = attempts.get(apiKeyAttemptKey);
+      if (akRec?.lockedUntil && akRec.lockedUntil > now) return null;
+
+      const candidates = rawApiKey.length >= 10
+        ? jsonStore.findOAuthKeysByPrefix(rawApiKey.slice(0, 10))
+        : [];
+      if (candidates.length === 0) {
+        await verifyPasswordHashAsync(rawApiKey, DUMMY_HASH);
+        recordFailedAttempt(apiKeyAttemptKey, now);
+        return null;
+      }
       for (const item of candidates) {
-        if (await verifyPasswordHashAsync(rawApiKey, item.secretHash!)) {
+        if (item.secretHash && await verifyPasswordHashAsync(rawApiKey, item.secretHash)) {
+          attempts.delete(apiKeyAttemptKey);
           void jsonStore.touchOAuthKeyUsage(item.id).catch(() => {});
           req.authMethod = 'apikey';
           const perms = mapScopesToPerms(item.scopes);
@@ -191,6 +214,7 @@ export function createAuthService({
           };
         }
       }
+      recordFailedAttempt(apiKeyAttemptKey, now);
     }
     return null;
   }
@@ -258,6 +282,8 @@ export function createAuthService({
 
   return {
     authEnabled,
+    trustProxy,
+    getClientIp,
     resolveSession,
     login,
     logout,

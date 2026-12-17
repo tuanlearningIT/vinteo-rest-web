@@ -16,6 +16,7 @@ export interface ApiDeps {
   authService: AuthService;
   auditService: AuditService;
   scheduler: { runNow: (id: string) => Promise<{ ok: boolean; message?: string }> };
+  allowPrivateWebhooks?: boolean;
 }
 
 export function mcuOf(hub: McuHub, params: Record<string, string>) {

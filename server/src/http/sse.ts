@@ -11,7 +11,15 @@ export interface SseClient {
   hasPerm: (perm: string) => boolean;
 }
 
-export function createSseHub({ onWatchChange = () => {}, pingMs = 25_000 }: { onWatchChange?: () => void; pingMs?: number } = {}) {
+export function createSseHub({
+  onWatchChange = () => {},
+  onClientConnect,
+  pingMs = 25_000,
+}: {
+  onWatchChange?: () => void;
+  onClientConnect?: (client: SseClient) => void;
+  pingMs?: number;
+} = {}) {
   const clients = new Map<string, SseClient>();
 
   function removeClient(id: string) {
@@ -65,6 +73,7 @@ export function createSseHub({ onWatchChange = () => {}, pingMs = 25_000 }: { on
       res.on('error', () => removeClient(id));
       req.on('aborted', () => removeClient(id));
       safeWrite(client, `retry: 3000\nevent: hello\ndata: ${JSON.stringify({ id })}\n\n`);
+      onClientConnect?.(client);
       onWatchChange();
       return id;
     },
@@ -73,6 +82,11 @@ export function createSseHub({ onWatchChange = () => {}, pingMs = 25_000 }: { on
       if (recipients.length === 0) return;
       const frame = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
       for (const c of recipients) safeWrite(c, frame);
+    },
+    sendTo(clientId: string, event: string, data: unknown): void {
+      const c = clients.get(clientId);
+      if (!c) return;
+      safeWrite(c, `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     },
     closeForUser(userId: string | null | undefined): void {
       if (!userId) return;

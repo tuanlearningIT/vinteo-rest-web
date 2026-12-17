@@ -452,6 +452,7 @@ export default function App() {
                 if (action === 'audioOut') return { ...p, media: { ...p.media, audioOut: val } };
                 if (action === 'videoOut') return { ...p, media: { ...p.media, videoOut: val } };
                 if (action === 'lecturer') return { ...p, isLecturer: val };
+                if (action === 'role') return { ...p, isModerator: val, role: val ? 'chair' : 'participant' };
                 if (action === 'giveFloor') return { ...p, isLecturer: true, requestingFloor: false, media: { ...p.media, mic: true } };
                 if (action === 'dismissFloor') return { ...p, requestingFloor: false };
                 if (action === 'disconnect') return { ...p, online: false, speaking: false };

@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent, type CSSProperties, type FC } from 'react';
+import { useState, type ChangeEvent, type FC } from 'react';
 import { ImagePlus, Palette, RotateCcw, Save, Trash2, Upload } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -189,9 +189,9 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
           </strong>
         </div>
 
-        <div style={styles.grid}>
-          <div style={styles.field}>
-            <label style={styles.label}>{t('admin.branding.appNameLabel')}</label>
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-x-[18px] gap-y-[14px]">
+          <div className="flex flex-col gap-1.5 min-w-0">
+            <label className="text-xs font-semibold text-[var(--text-secondary)]">{t('admin.branding.appNameLabel')}</label>
             <input
               className="ops-input ops-input--sm"
               value={form.appName || ''}
@@ -200,8 +200,8 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
             />
           </div>
 
-          <div style={styles.field}>
-            <label style={styles.label}>{t('admin.branding.orgLabel')}</label>
+          <div className="flex flex-col gap-1.5 min-w-0">
+            <label className="text-xs font-semibold text-[var(--text-secondary)]">{t('admin.branding.orgLabel')}</label>
             <input
               className="ops-input ops-input--sm"
               value={form.org || ''}
@@ -210,8 +210,8 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
             />
           </div>
 
-          <div style={styles.field}>
-            <label style={styles.label}>{t('admin.branding.subtitleLabel')}</label>
+          <div className="flex flex-col gap-1.5 min-w-0">
+            <label className="text-xs font-semibold text-[var(--text-secondary)]">{t('admin.branding.subtitleLabel')}</label>
             <input
               className="ops-input ops-input--sm"
               value={form.subtitle || ''}
@@ -220,8 +220,8 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
             />
           </div>
 
-          <div style={styles.field}>
-            <label style={styles.label}>{t('admin.branding.accentLabel')}</label>
+          <div className="flex flex-col gap-1.5 min-w-0">
+            <label className="text-xs font-semibold text-[var(--text-secondary)]">{t('admin.branding.accentLabel')}</label>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
               <input
                 type="color"
@@ -240,11 +240,15 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
             </div>
           </div>
 
-          <div style={styles.field}>
-            <label style={styles.label}>{t('admin.branding.logoLabel')}</label>
+          <div className="flex flex-col gap-1.5 min-w-0">
+            <label className="text-xs font-semibold text-[var(--text-secondary)]">{t('admin.branding.logoLabel')}</label>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               {previewLogoUrl && (
-                <img src={previewLogoUrl} alt={t('admin.branding.logoAlt')} style={styles.previewImg} />
+                <img
+                  src={previewLogoUrl}
+                  alt={t('admin.branding.logoAlt')}
+                  className="w-[34px] h-[34px] object-contain border border-[var(--border-subtle)] p-0.5 bg-[var(--surface-panel)]"
+                />
               )}
               <label className="ops-btn ops-btn--sm" style={{ cursor: 'pointer' }}>
                 <Upload size={12} /> {t('admin.branding.chooseLogoBtn')}
@@ -267,19 +271,27 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
                 </button>
               )}
               {pendingLogo?.kind === 'upload' && (
-                <span style={styles.pendingTag}>{t('admin.branding.pendingUploadTag')}</span>
+                <span className="text-[10.5px] font-semibold text-[var(--badge-amber-text)] bg-[var(--badge-amber-bg)] border border-[var(--badge-amber-border)] px-1.5 py-px rounded-[2px]">
+                  {t('admin.branding.pendingUploadTag')}
+                </span>
               )}
               {pendingLogo?.kind === 'delete' && (
-                <span style={styles.pendingTag}>{t('admin.branding.pendingDeleteTag')}</span>
+                <span className="text-[10.5px] font-semibold text-[var(--badge-amber-text)] bg-[var(--badge-amber-bg)] border border-[var(--badge-amber-border)] px-1.5 py-px rounded-[2px]">
+                  {t('admin.branding.pendingDeleteTag')}
+                </span>
               )}
             </div>
           </div>
 
-          <div style={styles.field}>
-            <label style={styles.label}>{t('admin.branding.bgLabel')}</label>
+          <div className="flex flex-col gap-1.5 min-w-0">
+            <label className="text-xs font-semibold text-[var(--text-secondary)]">{t('admin.branding.bgLabel')}</label>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               {previewBgUrl && (
-                <img src={previewBgUrl} alt={t('admin.branding.bgAlt')} style={styles.previewBgImg} />
+                <img
+                  src={previewBgUrl}
+                  alt={t('admin.branding.bgAlt')}
+                  className="w-16 h-9 object-cover border border-[var(--border-subtle)] bg-[var(--surface-panel)]"
+                />
               )}
               <label className="ops-btn ops-btn--sm" style={{ cursor: 'pointer' }}>
                 <ImagePlus size={12} /> {t('admin.branding.chooseBgBtn')}
@@ -302,10 +314,14 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
                 </button>
               )}
               {pendingBg?.kind === 'upload' && (
-                <span style={styles.pendingTag}>{t('admin.branding.pendingUploadTag')}</span>
+                <span className="text-[10.5px] font-semibold text-[var(--badge-amber-text)] bg-[var(--badge-amber-bg)] border border-[var(--badge-amber-border)] px-1.5 py-px rounded-[2px]">
+                  {t('admin.branding.pendingUploadTag')}
+                </span>
               )}
               {pendingBg?.kind === 'delete' && (
-                <span style={styles.pendingTag}>{t('admin.branding.pendingDeleteTag')}</span>
+                <span className="text-[10.5px] font-semibold text-[var(--badge-amber-text)] bg-[var(--badge-amber-bg)] border border-[var(--badge-amber-border)] px-1.5 py-px rounded-[2px]">
+                  {t('admin.branding.pendingDeleteTag')}
+                </span>
               )}
             </div>
           </div>
@@ -377,46 +393,3 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
 };
 
 export default BrandingSettingsView;
-
-const styles: Record<string, CSSProperties> = {
-  grid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-    gap: '14px 18px',
-  },
-  field: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 6,
-    minWidth: 0,
-  },
-  label: {
-    fontSize: 12,
-    fontWeight: 600,
-    color: 'var(--text-secondary)',
-  },
-  previewImg: {
-    width: 34,
-    height: 34,
-    objectFit: 'contain',
-    border: '1px solid var(--border-subtle)',
-    padding: 2,
-    backgroundColor: 'var(--surface-panel)',
-  },
-  previewBgImg: {
-    width: 64,
-    height: 36,
-    objectFit: 'cover',
-    border: '1px solid var(--border-subtle)',
-    backgroundColor: 'var(--surface-panel)',
-  },
-  pendingTag: {
-    fontSize: 10.5,
-    fontWeight: 600,
-    color: 'var(--badge-amber-text)',
-    backgroundColor: 'var(--badge-amber-bg)',
-    border: '1px solid var(--badge-amber-border)',
-    padding: '1px 6px',
-    borderRadius: 2,
-  },
-};

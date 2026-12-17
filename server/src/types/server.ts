@@ -48,6 +48,7 @@ export interface StoredUser {
 }
 
 export interface StoredOAuthApiKeyEntry extends OAuthApiKeyEntry {
+  keyPrefix?: string;
   secretHash?: string;
 }
 
@@ -89,6 +90,8 @@ export interface ServerConfig {
   webRoot?: string;
   dataDir?: string;
   store?: Record<string, any>;
+  trustProxy?: boolean;
+  allowPrivateWebhooks?: boolean;
   polling?: { conferencesMs?: number; participantsMs?: number };
   auth?: {
     enabled?: boolean;

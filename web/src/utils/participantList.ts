@@ -141,6 +141,73 @@ export function mergeParticipantsWithStructuralSharing(
   return anyChanged ? merged : (prev as ParticipantInfo[]);
 }
 
+export function applyParticipantsDelta(
+  prev: readonly ParticipantInfo[],
+  delta: {
+    added?: readonly ParticipantInfo[];
+    updated?: readonly ParticipantInfo[];
+    removed?: readonly string[];
+    order?: readonly string[];
+  }
+): ParticipantInfo[] {
+  const byId = new Map<string, ParticipantInfo>();
+  for (let i = 0; i < prev.length; i++) {
+    byId.set(String(prev[i].id), prev[i]);
+  }
+  let changed = false;
+
+  if (delta.removed && delta.removed.length > 0) {
+    for (let i = 0; i < delta.removed.length; i++) {
+      if (byId.delete(String(delta.removed[i]))) changed = true;
+    }
+  }
+  if (delta.updated && delta.updated.length > 0) {
+    for (let i = 0; i < delta.updated.length; i++) {
+      const incoming = delta.updated[i];
+      const pid = String(incoming.id);
+      const existing = byId.get(pid);
+      if (existing && shallowEqualParticipant(existing, incoming)) continue;
+      byId.set(pid, incoming);
+      changed = true;
+    }
+  }
+  const appended: ParticipantInfo[] = [];
+  if (delta.added && delta.added.length > 0) {
+    for (let i = 0; i < delta.added.length; i++) {
+      const incoming = delta.added[i];
+      const pid = String(incoming.id);
+      const existing = byId.get(pid);
+      if (existing && shallowEqualParticipant(existing, incoming)) continue;
+      if (!existing) appended.push(incoming);
+      byId.set(pid, incoming);
+      changed = true;
+    }
+  }
+
+  let next: ParticipantInfo[];
+  if (delta.order && delta.order.length > 0) {
+    next = [];
+    for (let i = 0; i < delta.order.length; i++) {
+      const item = byId.get(String(delta.order[i]));
+      if (item) next.push(item);
+    }
+  } else {
+    next = [];
+    for (let i = 0; i < prev.length; i++) {
+      const item = byId.get(String(prev[i].id));
+      if (item) next.push(item);
+    }
+    for (let i = 0; i < appended.length; i++) {
+      next.push(appended[i]);
+    }
+  }
+
+  if (!changed && next.length === prev.length && next.every((p, i) => p === prev[i])) {
+    return prev as ParticipantInfo[];
+  }
+  return next;
+}
+
 export function isWeakParticipant(p: ParticipantInfo): boolean {
   if (!p.online) return false;
   const st = p.stats;

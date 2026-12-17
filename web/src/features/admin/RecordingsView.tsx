@@ -1,30 +1,25 @@
-import { useCallback, useEffect, useRef, useState, type FC } from 'react';
+import { useEffect, useMemo, useState, type FC } from 'react';
 import { Download, FileText, Film, Image, Plus, Search, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { RmxModal } from '@/components/RmxModal';
+import { VirtualSpacerRow } from '@/components/VirtualSpacerRow';
+import { useListVirtualizer } from '@/hooks';
+import {
+  useBulkDeleteRecordingsMutation,
+  useCreateRecordingConversionMutation,
+  useDeleteRecordingMutation,
+  useRecordingConversionsQuery,
+  useRecordingProtocolsQuery,
+  useRecordingsQuery,
+} from '@/queries';
 import { opsApi } from '@/services';
-import type { RecordingConversionItem, RecordingItem, RecordingProtocolItem } from '@/types/vinteo';
 import { formatDuration, getErrorMessage } from '@/utils/formatters';
 
 export interface RecordingsViewProps {
   mcuId: string;
   canDelete: boolean;
   say?: (msg: string, level?: 'info' | 'warn' | 'error') => void;
-}
-
-function extractList(res: unknown): RecordingItem[] {
-  if (Array.isArray(res)) return res as RecordingItem[];
-  if (res && typeof res === 'object') {
-    const o = res as Record<string, unknown>;
-    if (Array.isArray(o.records)) return o.records as RecordingItem[];
-    if (Array.isArray(o.items)) return o.items as RecordingItem[];
-    if (Array.isArray(o.data)) return o.data as RecordingItem[];
-    if (o.data && typeof o.data === 'object' && Array.isArray((o.data as Record<string, unknown>).records)) {
-      return (o.data as Record<string, unknown>).records as RecordingItem[];
-    }
-  }
-  return [];
 }
 
 function formatBytes(val: unknown): string {
@@ -38,11 +33,9 @@ function formatBytes(val: unknown): string {
 
 export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say }) => {
   const { t } = useTranslation();
-  const [items, setItems] = useState<RecordingItem[]>([]);
   const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [appliedSearch, setAppliedSearch] = useState('');
+  const [actionError, setActionError] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
@@ -50,62 +43,69 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say 
   // Modals: thumbnail, conversions, protocols
   const [thumbRecId, setThumbRecId] = useState<string | null>(null);
   const [convRecId, setConvRecId] = useState<string | null>(null);
-  const [conversions, setConversions] = useState<RecordingConversionItem[]>([]);
   const [convFormat, setConvFormat] = useState('mp4');
   const [convRes, setConvRes] = useState('1280x720');
   const [protoRecId, setProtoRecId] = useState<string | null>(null);
-  const [protocols, setProtocols] = useState<RecordingProtocolItem[]>([]);
-  const reqSeqRef = useRef(0);
 
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedSearch(search), 300);
-    return () => clearTimeout(t);
+    const timer = window.setTimeout(() => setAppliedSearch(search.trim()), 250);
+    return () => window.clearTimeout(timer);
   }, [search]);
 
-  const load = useCallback(
-    async (q = debouncedSearch) => {
-      if (!mcuId) return;
-      const seq = ++reqSeqRef.current;
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await opsApi.recordings(mcuId, q.trim() ? { search: q.trim() } : {});
-        if (seq !== reqSeqRef.current) return;
-        setItems(extractList(res));
-      } catch (err) {
-        if (seq !== reqSeqRef.current) return;
-        setError(getErrorMessage(err, t('admin.recordings.loadError')));
-      } finally {
-        if (seq === reqSeqRef.current) setLoading(false);
-      }
-    },
-    [mcuId, debouncedSearch, t]
-  );
+  const queryParams = useMemo<Record<string, string>>(() => {
+    const params: Record<string, string> = {};
+    if (appliedSearch) params.search = appliedSearch;
+    return params;
+  }, [appliedSearch]);
 
-  useEffect(() => {
-    let cancelled = false;
-    void Promise.resolve().then(() => {
-      if (!cancelled) void load();
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [load]);
+  const {
+    data: items = [],
+    isLoading,
+    isFetching,
+    error: queryError,
+    refetch,
+  } = useRecordingsQuery(mcuId, queryParams, !!mcuId);
+
+  const deleteMut = useDeleteRecordingMutation(mcuId);
+  const bulkDeleteMut = useBulkDeleteRecordingsMutation(mcuId);
+  const { data: conversions = [], error: convError } = useRecordingConversionsQuery(mcuId, convRecId);
+  const createConvMut = useCreateRecordingConversionMutation(mcuId);
+  const { data: protocols = [], error: protoError } = useRecordingProtocolsQuery(mcuId, protoRecId);
+
+  const {
+    containerRef: tableRef,
+    isVirtualized,
+    handleScroll,
+    visibleItems,
+    topSpacerHeight,
+    bottomSpacerHeight,
+    rowHeight,
+  } = useListVirtualizer(items, {
+    rowHeight: 44,
+    threshold: 30,
+    resetKey: `${mcuId}:${appliedSearch}`,
+  });
+
+  const error =
+    actionError ||
+    (queryError ? getErrorMessage(queryError, t('admin.recordings.loadError')) : null) ||
+    (convError ? getErrorMessage(convError) : null) ||
+    (protoError ? getErrorMessage(protoError) : null);
+  const loading = isLoading || isFetching;
 
   const handleDelete = async (id: string) => {
     setDeleteTarget(null);
-    setError(null);
+    setActionError(null);
     try {
-      await opsApi.deleteRecording(mcuId, id);
+      await deleteMut.mutateAsync(id);
       setSelectedIds((prev) => {
         const next = new Set(prev);
         next.delete(id);
         return next;
       });
       say?.(t('admin.recordings.deletedOne', { id }));
-      await load();
     } catch (err) {
-      setError(getErrorMessage(err, t('admin.recordings.deleteError')));
+      setActionError(getErrorMessage(err, t('admin.recordings.deleteError')));
     }
   };
 
@@ -113,57 +113,39 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say 
     const ids = Array.from(selectedIds);
     setConfirmBulkDelete(false);
     if (!ids.length) return;
-    setError(null);
+    setActionError(null);
     try {
-      await opsApi.bulkDeleteRecordings(mcuId, ids);
+      await bulkDeleteMut.mutateAsync(ids);
       setSelectedIds(new Set());
       say?.(t('admin.recordings.deletedBulk', { count: ids.length }));
-      await load();
     } catch (err) {
-      setError(getErrorMessage(err, t('admin.recordings.bulkDeleteError')));
-    }
-  };
-
-  const openConversions = async (id: string) => {
-    setConvRecId(id);
-    setConversions([]);
-    try {
-      const list = await opsApi.listRecordingConversions(mcuId, id);
-      setConversions(Array.isArray(list) ? list : []);
-    } catch (err) {
-      setError(getErrorMessage(err));
+      setActionError(getErrorMessage(err, t('admin.recordings.bulkDeleteError')));
     }
   };
 
   const startConversion = async () => {
     if (!convRecId) return;
+    setActionError(null);
     try {
-      await opsApi.createRecordingConversion(mcuId, convRecId, { format: convFormat, resolution: convRes });
+      await createConvMut.mutateAsync({
+        id: convRecId,
+        body: { format: convFormat, resolution: convRes },
+      });
       say?.(t('admin.recordings.conversionStarted', { format: convFormat.toUpperCase(), res: convRes }));
-      const list = await opsApi.listRecordingConversions(mcuId, convRecId);
-      setConversions(Array.isArray(list) ? list : []);
     } catch (err) {
-      setError(getErrorMessage(err));
+      setActionError(getErrorMessage(err));
     }
   };
 
-  const openProtocols = async (id: string) => {
-    setProtoRecId(id);
-    setProtocols([]);
-    try {
-      const list = await opsApi.listRecordingProtocols(mcuId, id);
-      setProtocols(Array.isArray(list) ? list : []);
-    } catch (err) {
-      setError(getErrorMessage(err));
-    }
-  };
-
-  const allIds = items.map((r) => (r.id != null ? String(r.id) : '')).filter(Boolean);
+  const allIds = useMemo(
+    () => items.map((r) => (r.id != null ? String(r.id) : '')).filter(Boolean),
+    [items]
+  );
   const allChecked = allIds.length > 0 && allIds.every((id) => selectedIds.has(id));
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: 1, minHeight: 0, overflow: 'hidden' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', flexShrink: 0 }}>
         <div className="ops-search-box" style={{ flex: '0 1 380px' }}>
           <Search size={13} color="var(--text-dim)" />
           <input
@@ -172,7 +154,11 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say 
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') void load(search);
+              if (e.key === 'Enter') {
+                const trimmed = search.trim();
+                if (trimmed !== appliedSearch) setAppliedSearch(trimmed);
+                else void refetch();
+              }
             }}
           />
         </div>
@@ -189,10 +175,15 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say 
         </div>
       </div>
 
-      {error && <div className="ops-error-box">{error}</div>}
+      {error && <div className="ops-error-box" style={{ flexShrink: 0 }}>{error}</div>}
 
-      <div className="rmx-table-wrap">
-        <table className="rmx-table">
+      <div
+        ref={tableRef}
+        className="rmx-table-wrap"
+        style={{ flex: 1, minHeight: 180, overflow: 'auto' }}
+        onScroll={isVirtualized ? handleScroll : undefined}
+      >
+        <table className="rmx-table rmx-grid rmx-table--vrow-44">
           <thead>
             <tr>
               {canDelete && (
@@ -221,89 +212,93 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say 
                 </td>
               </tr>
             ) : (
-              items.map((r, idx) => {
-                const rec = r as Record<string, unknown>;
-                const id = r.id != null ? String(r.id) : null;
-                const confLabel = [rec.conferenceNumber || r.conference, rec.description || r.name].filter(Boolean).join(' · ') || '—';
-                const sizeVal = rec.fileSize ?? r.size;
-                return (
-                  <tr key={id ?? idx}>
-                    {canDelete && (
-                      <td>
-                        {id && (
-                          <input
-                            type="checkbox"
-                            checked={selectedIds.has(id)}
-                            onChange={() =>
-                              setSelectedIds((prev) => {
-                                const next = new Set(prev);
-                                if (next.has(id)) next.delete(id);
-                                else next.add(id);
-                                return next;
-                              })
-                            }
-                          />
-                        )}
+              <>
+                <VirtualSpacerRow height={topSpacerHeight} colSpan={canDelete ? 7 : 6} rowHeight={rowHeight} />
+                {visibleItems.map((r, idx) => {
+                  const rec = r as Record<string, unknown>;
+                  const id = r.id != null ? String(r.id) : null;
+                  const confLabel = [rec.conferenceNumber || r.conference, rec.description || r.name].filter(Boolean).join(' · ') || '—';
+                  const sizeVal = rec.fileSize ?? r.size;
+                  return (
+                    <tr key={id ?? idx}>
+                      {canDelete && (
+                        <td>
+                          {id && (
+                            <input
+                              type="checkbox"
+                              checked={selectedIds.has(id)}
+                              onChange={() =>
+                                setSelectedIds((prev) => {
+                                  const next = new Set(prev);
+                                  if (next.has(id)) next.delete(id);
+                                  else next.add(id);
+                                  return next;
+                                })
+                              }
+                            />
+                          )}
+                        </td>
+                      )}
+                      <td className="ops-mono">{id ?? '—'}</td>
+                      <td style={{ fontWeight: 600 }}>{confLabel}</td>
+                      <td className="ops-mono">{String(r.date || r.createdAt || '—')}</td>
+                      <td className="ops-mono ops-tabular">{r.duration != null ? formatDuration(Number(r.duration)) : '—'}</td>
+                      <td className="ops-mono ops-tabular">{formatBytes(sizeVal)}</td>
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <div style={{ display: 'inline-flex', gap: 4 }}>
+                          {id && (
+                            <>
+                              <button
+                                type="button"
+                                className="ops-btn ops-btn--xs"
+                                title={t('admin.recordings.thumbTitle')}
+                                onClick={() => setThumbRecId(id)}
+                              >
+                                <Image size={11} />
+                              </button>
+                              <button
+                                type="button"
+                                className="ops-btn ops-btn--xs"
+                                title={t('admin.recordings.convertTitle')}
+                                onClick={() => setConvRecId(id)}
+                              >
+                                <Film size={11} /> {t('admin.recordings.convertBtn')}
+                              </button>
+                              <button
+                                type="button"
+                                className="ops-btn ops-btn--xs"
+                                title={t('admin.recordings.protocolTitle')}
+                                onClick={() => setProtoRecId(id)}
+                              >
+                                <FileText size={11} /> {t('admin.recordings.protocolBtn')}
+                              </button>
+                              <a
+                                className="ops-btn ops-btn--xs ops-btn--sky-soft"
+                                style={{ textDecoration: 'none' }}
+                                href={`/api/mcus/${encodeURIComponent(mcuId)}/recordings/${encodeURIComponent(id)}/download`}
+                                download
+                                title={t('admin.recordings.downloadTitle')}
+                              >
+                                <Download size={11} /> {t('admin.recordings.downloadBtn')}
+                              </a>
+                            </>
+                          )}
+                          {canDelete && id && (
+                            <button
+                              type="button"
+                              className="ops-btn ops-btn--xs ops-btn--red-soft"
+                              onClick={() => setDeleteTarget(id)}
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          )}
+                        </div>
                       </td>
-                    )}
-                    <td className="ops-mono">{id ?? '—'}</td>
-                    <td style={{ fontWeight: 600 }}>{confLabel}</td>
-                    <td className="ops-mono">{String(r.date || r.createdAt || '—')}</td>
-                    <td className="ops-mono ops-tabular">{r.duration != null ? formatDuration(Number(r.duration)) : '—'}</td>
-                    <td className="ops-mono ops-tabular">{formatBytes(sizeVal)}</td>
-                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'inline-flex', gap: 4 }}>
-                        {id && (
-                          <>
-                            <button
-                              type="button"
-                              className="ops-btn ops-btn--xs"
-                              title={t('admin.recordings.thumbTitle')}
-                              onClick={() => setThumbRecId(id)}
-                            >
-                              <Image size={11} />
-                            </button>
-                            <button
-                              type="button"
-                              className="ops-btn ops-btn--xs"
-                              title={t('admin.recordings.convertTitle')}
-                              onClick={() => void openConversions(id)}
-                            >
-                              <Film size={11} /> {t('admin.recordings.convertBtn')}
-                            </button>
-                            <button
-                              type="button"
-                              className="ops-btn ops-btn--xs"
-                              title={t('admin.recordings.protocolTitle')}
-                              onClick={() => void openProtocols(id)}
-                            >
-                              <FileText size={11} /> {t('admin.recordings.protocolBtn')}
-                            </button>
-                            <a
-                              className="ops-btn ops-btn--xs ops-btn--sky-soft"
-                              style={{ textDecoration: 'none' }}
-                              href={`/api/mcus/${encodeURIComponent(mcuId)}/recordings/${encodeURIComponent(id)}/download`}
-                              download
-                              title={t('admin.recordings.downloadTitle')}
-                            >
-                              <Download size={11} /> {t('admin.recordings.downloadBtn')}
-                            </a>
-                          </>
-                        )}
-                        {canDelete && id && (
-                          <button
-                            type="button"
-                            className="ops-btn ops-btn--xs ops-btn--red-soft"
-                            onClick={() => setDeleteTarget(id)}
-                          >
-                            <Trash2 size={11} />
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })
+                    </tr>
+                  );
+                })}
+                <VirtualSpacerRow height={bottomSpacerHeight} colSpan={canDelete ? 7 : 6} rowHeight={rowHeight} />
+              </>
             )}
           </tbody>
         </table>
@@ -348,7 +343,12 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say 
               <option value="1280x720">720p</option>
               <option value="854x480">480p</option>
             </select>
-            <button type="button" className="ops-btn ops-btn--sm ops-btn--primary" onClick={() => void startConversion()}>
+            <button
+              type="button"
+              className="ops-btn ops-btn--sm ops-btn--primary"
+              disabled={createConvMut.isPending}
+              onClick={() => void startConversion()}
+            >
               <Plus size={12} /> {t('admin.recordings.startConvBtn')}
             </button>
           </div>

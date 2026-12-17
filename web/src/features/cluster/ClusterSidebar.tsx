@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, type CSSProperties, type FC } from 'react';
+import { memo, useMemo, useState, type FC } from 'react';
 import {
   Plus,
   Search,
@@ -91,13 +91,13 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
 
   return (
     <aside className="cockpit-left">
-      <div style={styles.mcuSection} data-rmx-pane="mcu">
+      <div className="flex flex-col shrink-0" data-rmx-pane="mcu">
         <div className="rmx-pane-header">
           <span
-            style={styles.paneTitle}
+            className="flex items-center gap-[5px] flex-1 min-w-0 overflow-hidden"
             title={t('cluster.mcuServersTitle', { count: mcus.length })}
           >
-            <span style={styles.paneTitleText}>{t('cluster.mcuServersTitle', { count: mcus.length })}</span>
+            <span className="truncate min-w-0">{t('cluster.mcuServersTitle', { count: mcus.length })}</span>
           </span>
         </div>
 
@@ -182,13 +182,13 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
       </div>
 
       {selectedMcu ? (
-        <div style={styles.confSection} data-rmx-pane="conferences">
+        <div className="flex-1 min-h-0 flex flex-col" data-rmx-pane="conferences">
           <div className="rmx-pane-header">
             <span
-              style={styles.paneTitle}
+              className="flex items-center gap-[5px] flex-1 min-w-0 overflow-hidden"
               title={t('cluster.conferencesTitle', { count: filterMode === 'active' ? activeConfs.length : conferences.length })}
             >
-              <span style={styles.paneTitleText}>
+              <span className="truncate min-w-0">
                 {t('cluster.conferencesTitle', { count: filterMode === 'active' ? activeConfs.length : conferences.length })}
               </span>
             </span>
@@ -231,7 +231,7 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
               title={t('cluster.tabActive', { count: activeConfs.length })}
               onClick={() => setFilterMode('active')}
             >
-              <span style={styles.paneTitleText}>{t('cluster.tabActive', { count: activeConfs.length })}</span>
+              <span className="truncate min-w-0">{t('cluster.tabActive', { count: activeConfs.length })}</span>
             </button>
             <button
               type="button"
@@ -240,7 +240,7 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
               title={t('cluster.tabAll', { count: conferences.length })}
               onClick={() => setFilterMode('all')}
             >
-              <span style={styles.paneTitleText}>{t('cluster.tabAll', { count: conferences.length })}</span>
+              <span className="truncate min-w-0">{t('cluster.tabAll', { count: conferences.length })}</span>
             </button>
           </div>
 
@@ -254,7 +254,7 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
             }}
           >
             {visibleConfs.length === 0 ? (
-              <div style={styles.emptyState}>
+              <div className="py-4 px-2.5 text-center text-[11.5px] text-[var(--text-muted)]">
                 {filterMode === 'active' ? t('cluster.emptyActiveConfs') : t('cluster.emptyFilteredConfs')}
               </div>
             ) : (
@@ -339,7 +339,7 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
           </div>
         </div>
       ) : (
-        <div style={styles.emptyState}>
+        <div className="py-4 px-2.5 text-center text-[11.5px] text-[var(--text-muted)]">
           {t('cluster.selectMcuPrompt')}
         </div>
       )}
@@ -349,47 +349,3 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
 };
 
 export const ClusterSidebar = memo(ClusterSidebarComponent);
-
-const styles: Record<string, CSSProperties> = {
-  collapsedWrap: { display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '8px 4px', gap: 8 },
-  collapsedBadge: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 2,
-    padding: '5px 4px',
-    backgroundColor: 'var(--badge-sky-bg)',
-    border: '1px solid var(--badge-sky-border)',
-    color: 'var(--badge-sky-text)',
-    width: 32,
-  },
-  mcuSection: { display: 'flex', flexDirection: 'column', flexShrink: 0 },
-  confSection: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' },
-  paneTitle: { display: 'flex', alignItems: 'center', gap: 5, flex: 1, minWidth: 0, overflow: 'hidden' },
-  paneTitleText: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 },
-  roomList: { flex: 1, minHeight: 0, overflowY: 'auto', padding: '4px 6px', display: 'flex', flexDirection: 'column', gap: 2 },
-  roomCard: { padding: '5px 7px', alignItems: 'center' },
-  roomNameRow: { display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 },
-  roomName: { fontSize: 11.5, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
-  roomAlias: { fontSize: 10, color: 'var(--text-dim)', marginTop: 1, paddingLeft: 12, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
-  countPill: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 3,
-    padding: '1px 5px',
-    fontSize: 10,
-    fontWeight: 700,
-    backgroundColor: 'var(--surface-sub)',
-    border: '1px solid var(--border-subtle)',
-    color: 'var(--text-secondary)',
-  },
-  recDot: {
-    width: 6,
-    height: 6,
-    borderRadius: '50%',
-    backgroundColor: 'var(--status-danger)',
-    boxShadow: '0 0 0 2px var(--status-danger-ring)',
-    flexShrink: 0,
-  },
-  emptyState: { padding: '16px 10px', textAlign: 'center', fontSize: 11.5, color: 'var(--text-muted)' },
-};

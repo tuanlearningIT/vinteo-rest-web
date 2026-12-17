@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useState, type FC, type FormEvent } from 'react';
+import { useCallback, useDeferredValue, useMemo, useState, type FC, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   CalendarDays,
@@ -21,10 +21,15 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { VirtualSpacerRow } from '@/components/VirtualSpacerRow';
 import { ContextMenu, useContextMenu } from '@/components/context-menu';
 import { useListVirtualizer } from '@/hooks';
+import {
+  useDeleteMcuSchedulesMutation,
+  useDeleteScheduleMutation,
+  useMcuSchedulesQuery,
+  useRunScheduleNowMutation,
+  useSaveMcuScheduleMutation,
+  useScheduleTempConfMutation,
+} from '@/queries';
 import { useSchedulesQuery } from '@/queries/useSchedulesQuery';
-import { queryClient } from '@/queries/queryClient';
-import { queryKeys } from '@/queries/queryKeys';
-import { opsApi } from '@/services/opsApi';
 import { useOpsStore } from '@/stores/useOpsStore';
 import {
   MOSAICS,
@@ -99,13 +104,20 @@ function defaultStartLocal(offsetMin = 15): string {
 export const SchedulerView: FC<SchedulerViewProps> = ({ mcuId, confs, say, onOpenCalendar, onClose }) => {
   const { t } = useTranslation();
   const [modeTab, setModeTab] = useState<'mcu' | 'console'>('mcu');
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // --- MCU Native Vinteo Schedules State ---
-  const [mcuSchedules, setMcuSchedules] = useState<VinteoScheduleItem[]>([]);
+  const {
+    data: mcuSchedules = [],
+    isLoading: mcuLoading,
+    error: mcuError,
+  } = useMcuSchedulesQuery(mcuId, modeTab === 'mcu' && !!mcuId);
+  const saveMcuScheduleMut = useSaveMcuScheduleMutation(mcuId);
+  const tempConfMut = useScheduleTempConfMutation(mcuId);
+  const deleteMcuScheduleMut = useDeleteMcuSchedulesMutation(mcuId);
+
   const [mcuSearch, setMcuSearch] = useState('');
   const deferredMcuSearch = useDeferredValue(mcuSearch);
-  const [mcuLoading, setMcuLoading] = useState(false);
-  const [mcuSaving, setMcuSaving] = useState(false);
   const [mcuEditing, setMcuEditing] = useState<VinteoScheduleItem | null>(null);
   const [mcuDeleteTarget, setMcuDeleteTarget] = useState<VinteoScheduleItem | null>(null);
   const [mcuForm, setMcuForm] = useState({
@@ -126,42 +138,27 @@ export const SchedulerView: FC<SchedulerViewProps> = ({ mcuId, confs, say, onOpe
 
   // --- Console Auto Schedules State ---
   const { data: schedules = [] } = useSchedulesQuery(true);
+  const runNowMut = useRunScheduleNowMutation();
+  const deleteConsoleMut = useDeleteScheduleMutation();
   const openRoom = useOpsStore((s) => s.openRoom);
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [runningId, setRunningId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ScheduleItem | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const { menuState, openMenu, closeMenu } = useContextMenu();
 
-  const loadMcuSchedules = useCallback(async () => {
-    if (!mcuId) return;
-    setMcuLoading(true);
-    setError(null);
-    try {
-      const items = await opsApi.mcuSchedules(mcuId);
-      setMcuSchedules(Array.isArray(items) ? items : []);
-    } catch (err) {
-      setError(`${t('admin.scheduler.loadMcuError')}: ${getErrorMessage(err)}`);
-    } finally {
-      setMcuLoading(false);
-    }
-  }, [mcuId, t]);
-
-  useEffect(() => {
-    if (modeTab !== 'mcu' || !mcuId) return;
-    const timer = window.setTimeout(() => {
-      void loadMcuSchedules();
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [modeTab, mcuId, loadMcuSchedules]);
+  const mcuSaving = saveMcuScheduleMut.isPending || tempConfMut.isPending;
+  const error =
+    actionError ||
+    (modeTab === 'mcu' && mcuError
+      ? `${t('admin.scheduler.loadMcuError')}: ${getErrorMessage(mcuError)}`
+      : null);
 
   const submitMcuSchedule = async (e: FormEvent) => {
     e.preventDefault();
     if (!mcuId || !mcuForm.conference.trim() || !mcuForm.startTime) return;
-    setMcuSaving(true);
-    setError(null);
+    setActionError(null);
     try {
       const payload: Partial<VinteoScheduleItem> = {
         conference: mcuForm.conference.trim(),
@@ -171,30 +168,21 @@ export const SchedulerView: FC<SchedulerViewProps> = ({ mcuId, confs, say, onOpe
         repeat: mcuForm.repeat,
         enabled: mcuForm.enabled,
       };
-      if (mcuEditing) {
-        await opsApi.updateMcuSchedule(mcuId, mcuEditing.conference, mcuEditing.id, payload);
-        say(t('admin.scheduler.mcuUpdated'));
-      } else {
-        await opsApi.createMcuSchedule(mcuId, payload);
-        say(t('admin.scheduler.mcuCreated'));
-      }
+      await saveMcuScheduleMut.mutateAsync({ editing: mcuEditing, payload });
+      say(mcuEditing ? t('admin.scheduler.mcuUpdated') : t('admin.scheduler.mcuCreated'));
       setMcuEditing(null);
       setMcuForm((f) => ({ ...f, description: '', startTime: defaultStartLocal(15), endTime: defaultStartLocal(75) }));
-      await loadMcuSchedules();
     } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setMcuSaving(false);
+      setActionError(getErrorMessage(err));
     }
   };
 
   const submitTempConf = async (e: FormEvent) => {
     e.preventDefault();
     if (!mcuId || !tempForm.name.trim() || !tempForm.startTime) return;
-    setMcuSaving(true);
-    setError(null);
+    setActionError(null);
     try {
-      await opsApi.scheduleTempConference(mcuId, {
+      await tempConfMut.mutateAsync({
         name: tempForm.name.trim(),
         description: tempForm.name.trim(),
         startTime: new Date(tempForm.startTime).toISOString(),
@@ -204,23 +192,19 @@ export const SchedulerView: FC<SchedulerViewProps> = ({ mcuId, confs, say, onOpe
       say(t('admin.scheduler.tempCreated', { name: tempForm.name.trim() }));
       setTempForm({ name: '', startTime: defaultStartLocal(20), endTime: defaultStartLocal(80), pin: '' });
       setShowTempForm(false);
-      await loadMcuSchedules();
     } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setMcuSaving(false);
+      setActionError(getErrorMessage(err));
     }
   };
 
   const deleteMcuScheduleItem = async (item: VinteoScheduleItem) => {
     if (!mcuId) return;
-    setError(null);
+    setActionError(null);
     try {
-      await opsApi.deleteMcuSchedules(mcuId, [item.id], item.conference);
+      await deleteMcuScheduleMut.mutateAsync({ ids: [item.id], conference: item.conference });
       say(t('admin.scheduler.mcuDeleted', { name: item.description || item.title || item.id }));
-      await loadMcuSchedules();
     } catch (err) {
-      setError(getErrorMessage(err));
+      setActionError(getErrorMessage(err));
     }
   };
 
@@ -282,19 +266,18 @@ export const SchedulerView: FC<SchedulerViewProps> = ({ mcuId, confs, say, onOpe
   const handleRunNow = useCallback(
     async (s: ScheduleItem) => {
       if (runningId) return;
-      setError(null);
+      setActionError(null);
       setRunningId(s.id);
       try {
-        await opsApi.runScheduleNow(s.id);
+        await runNowMut.mutateAsync(s.id);
         say(t('admin.scheduler.consoleRunOk', { name: s.title }));
-        void queryClient.invalidateQueries({ queryKey: queryKeys.schedules });
       } catch (err) {
-        setError(getErrorMessage(err));
+        setActionError(getErrorMessage(err));
       } finally {
         setRunningId(null);
       }
     },
-    [runningId, say, t]
+    [runNowMut, runningId, say, t]
   );
 
   const handleOpenRoom = useCallback(
@@ -313,14 +296,20 @@ export const SchedulerView: FC<SchedulerViewProps> = ({ mcuId, confs, say, onOpe
           <button
             type="button"
             className={`ops-workbench-tab${modeTab === 'mcu' ? ' ops-workbench-tab--active' : ''}`}
-            onClick={() => setModeTab('mcu')}
+            onClick={() => {
+              setActionError(null);
+              setModeTab('mcu');
+            }}
           >
             <Server size={12} /> {t('admin.scheduler.tabMcu', { count: mcuSchedules.length })}
           </button>
           <button
             type="button"
             className={`ops-workbench-tab${modeTab === 'console' ? ' ops-workbench-tab--active' : ''}`}
-            onClick={() => setModeTab('console')}
+            onClick={() => {
+              setActionError(null);
+              setModeTab('console');
+            }}
           >
             <CalendarDays size={12} /> {t('admin.scheduler.tabConsole', { count: schedules.length })}
           </button>
@@ -801,13 +790,12 @@ export const SchedulerView: FC<SchedulerViewProps> = ({ mcuId, confs, say, onOpe
           onCancel={() => setDeleteTarget(null)}
           onConfirm={async () => {
             const target = deleteTarget;
+            setDeleteTarget(null);
+            setActionError(null);
             try {
-              await opsApi.deleteSchedule(target.id);
-              setDeleteTarget(null);
-              void queryClient.invalidateQueries({ queryKey: queryKeys.schedules });
+              await deleteConsoleMut.mutateAsync(target.id);
             } catch (err) {
-              setDeleteTarget(null);
-              setError(getErrorMessage(err));
+              setActionError(getErrorMessage(err));
             }
           }}
         />

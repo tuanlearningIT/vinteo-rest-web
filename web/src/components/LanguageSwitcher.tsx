@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState, type CSSProperties, type FC } from 'react';
+import { useEffect, useRef, useState, type FC } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { getAppLocale, setAppLocale, type AppLocale } from '@/i18n';
-import { Z_INDEX } from '@/styles/zIndex';
 
 export interface LanguageSwitcherProps {
   variant?: 'brandbar' | 'surface' | 'calendar';
@@ -72,12 +71,13 @@ export const LanguageSwitcher: FC<LanguageSwitcherProps> = ({ variant = 'brandba
   const isBrandbar = variant === 'brandbar';
   const isCalendar = variant === 'calendar';
 
-  const triggerStyle: CSSProperties = isCalendar
-    ? {}
-    : {
-        ...styles.trigger,
-        ...(isBrandbar ? styles.triggerBrandbar : styles.triggerSurface),
-      };
+  const triggerClass = isCalendar
+    ? 'inline-flex items-center gap-1 h-8 px-2.5 border border-[var(--cal-border)] bg-[var(--cal-cell)] text-[var(--cal-text-primary)] hover:bg-[var(--cal-hover)] text-[11px] font-bold cursor-pointer shrink-0'
+    : `inline-flex items-center justify-center gap-1 text-[11px] font-bold tracking-[0.02em] cursor-pointer shrink-0 border rounded-[var(--radius-sm)] ${
+        isBrandbar
+          ? 'h-[26px] px-[7px] bg-[var(--rmx-brandbar-btn-bg)] border-[var(--rmx-brandbar-btn-border)] text-[var(--rmx-brandbar-fg)]'
+          : 'h-7 px-[9px] bg-[var(--surface-panel)] border-[var(--border-default)] text-[var(--text-primary)]'
+      }`;
 
   return (
     <>
@@ -89,12 +89,7 @@ export const LanguageSwitcher: FC<LanguageSwitcherProps> = ({ variant = 'brandba
         aria-label={t('app.languageLabel')}
         title={active === 'vi' ? t('app.switchToEn') : t('app.switchToVi')}
         onClick={toggleOpen}
-        className={
-          isCalendar
-            ? 'inline-flex items-center gap-1 h-8 px-2.5 border border-[var(--cal-border)] bg-[var(--cal-cell)] text-[var(--cal-text-primary)] hover:bg-[var(--cal-hover)] text-[11px] font-bold cursor-pointer shrink-0'
-            : undefined
-        }
-        style={triggerStyle}
+        className={triggerClass}
       >
         <span>{active.toUpperCase()}</span>
         <ChevronDown
@@ -114,9 +109,8 @@ export const LanguageSwitcher: FC<LanguageSwitcherProps> = ({ variant = 'brandba
             ref={menuRef}
             role="listbox"
             aria-label={t('app.languageLabel')}
-            className="ops-popover"
+            className="ops-popover !fixed min-w-[148px] !p-1 z-[calc(var(--z-dialog)+20)] flex flex-col gap-0.5"
             style={{
-              ...styles.menu,
               top: menuPos.top,
               right: menuPos.right,
             }}
@@ -129,15 +123,15 @@ export const LanguageSwitcher: FC<LanguageSwitcherProps> = ({ variant = 'brandba
                   type="button"
                   role="option"
                   aria-selected={selected}
-                  className="ops-menu-item"
-                  style={{
-                    ...styles.option,
-                    ...(selected ? styles.optionActive : undefined),
-                  }}
+                  className={`ops-menu-item !flex !items-center !justify-between !gap-2.5 !w-full !px-2 !py-1.5 !border-0 !rounded-[var(--radius-xs)] !text-xs cursor-pointer text-left ${
+                    selected
+                      ? '!bg-[var(--surface-tab-active)] !text-[var(--text-accent)] !font-bold'
+                      : 'text-[var(--text-primary)] font-medium'
+                  }`}
                   onClick={() => selectLocale(code)}
                 >
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                    <span className="ops-mono" style={styles.codeTag}>
+                    <span className="ops-mono text-[10px] font-bold px-1 py-px rounded-[var(--radius-xs)] bg-[var(--surface-sub)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
                       {code.toUpperCase()}
                     </span>
                     <span>{label}</span>
@@ -151,73 +145,4 @@ export const LanguageSwitcher: FC<LanguageSwitcherProps> = ({ variant = 'brandba
         )}
     </>
   );
-};
-
-const styles: Record<string, CSSProperties> = {
-  trigger: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    fontSize: 11,
-    fontWeight: 700,
-    letterSpacing: '0.02em',
-    cursor: 'pointer',
-    flexShrink: 0,
-    borderWidth: 1,
-    borderStyle: 'solid',
-    borderRadius: 'var(--radius-sm)',
-  },
-  triggerBrandbar: {
-    height: 26,
-    padding: '0 7px',
-    backgroundColor: 'var(--rmx-brandbar-btn-bg)',
-    borderColor: 'var(--rmx-brandbar-btn-border)',
-    color: 'var(--rmx-brandbar-fg)',
-  },
-  triggerSurface: {
-    height: 28,
-    padding: '0 9px',
-    backgroundColor: 'var(--surface-panel)',
-    borderColor: 'var(--border-default)',
-    color: 'var(--text-primary)',
-  },
-  menu: {
-    position: 'fixed',
-    minWidth: 148,
-    padding: 4,
-    zIndex: Z_INDEX.dialog + 20,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 2,
-  },
-  option: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    width: '100%',
-    padding: '6px 8px',
-    border: 'none',
-    borderRadius: 'var(--radius-xs)',
-    color: 'var(--text-primary)',
-    fontSize: 12,
-    fontWeight: 500,
-    cursor: 'pointer',
-    textAlign: 'left',
-  },
-  optionActive: {
-    backgroundColor: 'var(--surface-tab-active)',
-    color: 'var(--text-accent)',
-    fontWeight: 700,
-  },
-  codeTag: {
-    fontSize: 10,
-    fontWeight: 700,
-    padding: '1px 4px',
-    borderRadius: 'var(--radius-xs)',
-    backgroundColor: 'var(--surface-sub)',
-    border: '1px solid var(--border-subtle)',
-    color: 'var(--text-secondary)',
-  },
 };

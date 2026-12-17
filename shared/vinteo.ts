@@ -286,6 +286,19 @@ export interface ConferenceDetail {
   participants?: ParticipantInfo[];
 }
 
+export interface SseConferenceDeltaEvent {
+  id: string;
+  mcu: string;
+  conf: string;
+  seq: number;
+  added?: ParticipantInfo[];
+  updated?: ParticipantInfo[];
+  removed?: string[];
+  order?: string[];
+  conference?: ConferenceSummary;
+  layout?: ConferenceLayout | null;
+}
+
 export interface DirectoryEntry {
   number: string;
   name?: string;

@@ -416,7 +416,17 @@ export async function startMockVinteo({ extraEndpoints = 0, state = initialState
     if ((m = path.match(/^\/api\/v2\/conferences\/([^/]+)\/moderator$/))) {
       const c = conf(decodeURIComponent(m[1])); if (!c) return fail(res, 404, 'Conference not found');
       if (M === 'GET') return json(res, 200, c.moderatorConfig || { conference: c.number, moderator: null, moderators: [] });
-      if (M === 'PATCH') { c.moderatorConfig = { ...(c.moderatorConfig || {}), ...(body || {}) }; return json(res, 200, c.moderatorConfig); }
+      if (M === 'PATCH') {
+        c.moderatorConfig = { ...(c.moderatorConfig || {}), ...(body || {}) };
+        if (body && ('moderators' in body || 'moderator' in body)) {
+          const modSet = new Set([
+            ...(Array.isArray(c.moderatorConfig.moderators) ? c.moderatorConfig.moderators.map(String) : []),
+            ...(c.moderatorConfig.moderator ? [String(c.moderatorConfig.moderator)] : []),
+          ]);
+          c.participants.forEach((p) => { p.isModerator = modSet.has(String(p.id)); });
+        }
+        return json(res, 200, c.moderatorConfig);
+      }
     }
     if ((m = path.match(/^\/api\/v1\/messages\/([^/]+)$/))) {
       const c = conf(decodeURIComponent(m[1])); if (!c) return fail(res, 404, 'Conference not found');

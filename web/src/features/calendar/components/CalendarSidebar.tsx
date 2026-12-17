@@ -21,14 +21,13 @@ import { ContextMenu } from '../context-menu/ContextMenu';
 import type { ContextMenuEntry } from '../context-menu/contextMenuTypes';
 import { useContextMenu } from '../context-menu/useContextMenu';
 import { VMR_COLOR_PALETTE } from '@/services/pexipSchedulerApi';
+import { useListVirtualizer } from '@/hooks';
 import type { EndpointResource, VmrResource } from '@/types/pexipCalendar';
 import { HOLIDAY_CALENDAR_COLOR } from '@/utils/vietnamHolidays';
 import { MiniMonthPicker } from './MiniMonthPicker';
 
 interface CalendarSidebarProps {
     open: boolean;
-    isDrawer?: boolean;
-    onCloseDrawer?: () => void;
     anchorDate: Date;
     activeDateKeys: ReadonlySet<string>;
     weekStartsOn: 0 | 1;
@@ -55,8 +54,6 @@ type SidebarMenuTarget =
 
 export const CalendarSidebar: FC<CalendarSidebarProps> = ({
     open,
-    isDrawer = false,
-    onCloseDrawer,
     anchorDate,
     activeDateKeys,
     weekStartsOn,
@@ -94,6 +91,18 @@ export const CalendarSidebar: FC<CalendarSidebarProps> = ({
     const poolVmrs = useMemo(() => vmrs.filter((v) => v.type === 'dynamic_pool'), [vmrs]);
     const vmrVisibleSet = useMemo(() => new Set(visibleVmrIds), [visibleVmrIds]);
     const epVisibleSet = useMemo(() => new Set(visibleEndpointIds), [visibleEndpointIds]);
+    const {
+        containerRef: epListRef,
+        isVirtualized: epIsVirtualized,
+        handleScroll: handleEpScroll,
+        visibleItems: visibleEndpoints,
+        topSpacerHeight: epTopSpacer,
+        bottomSpacerHeight: epBottomSpacer,
+    } = useListVirtualizer(endpoints, {
+        rowHeight: 38,
+        threshold: 30,
+        resetKey: endpointsOpen ? 'open' : 'closed',
+    });
 
     const resourceMenuItems = useMemo<ContextMenuEntry[]>(() => {
         if (!resourceMenu) return [];
@@ -225,10 +234,7 @@ export const CalendarSidebar: FC<CalendarSidebarProps> = ({
                 <div className="p-2.5 border-b border-[var(--cal-border)]">
                     <button
                         type="button"
-                        onClick={() => {
-                            onScheduleNew();
-                            if (isDrawer) onCloseDrawer?.();
-                        }}
+                        onClick={onScheduleNew}
                         className="w-full h-9 px-3 inline-flex items-center justify-center gap-2 bg-[var(--cal-accent-bg)] hover:bg-[var(--cal-accent-hover)] text-[var(--cal-accent-fg)] border-0 text-xs font-bold cursor-pointer"
                         title={t('calendar.sidebar.createBtnTitle')}
                     >
@@ -462,15 +468,22 @@ export const CalendarSidebar: FC<CalendarSidebarProps> = ({
                         </button>
 
                         {endpointsOpen && (
-                            <div className="mt-1 flex flex-col gap-0.5">
-                                {endpoints.map((ep) => (
+                            <div
+                                ref={epListRef}
+                                onScroll={handleEpScroll}
+                                className={`mt-1 flex flex-col ${epIsVirtualized ? 'max-h-[260px] overflow-y-auto' : 'gap-0.5'}`}
+                            >
+                                {epTopSpacer > 0 && (
+                                    <div style={{ height: epTopSpacer, flexShrink: 0 }} aria-hidden="true" />
+                                )}
+                                {visibleEndpoints.map((ep) => (
                                     <label
                                         key={ep.id}
                                         onContextMenu={(e) => {
                                             setMenuVmrId(null);
                                             openResourceMenu(e, { kind: 'endpoint', endpoint: ep });
                                         }}
-                                        className="flex items-center gap-2 px-1.5 py-1 hover:bg-[var(--cal-hover)] cursor-pointer"
+                                        className="flex items-center gap-2 px-1.5 py-1 h-[38px] shrink-0 hover:bg-[var(--cal-hover)] cursor-pointer"
                                     >
                                         <input
                                             type="checkbox"
@@ -491,6 +504,9 @@ export const CalendarSidebar: FC<CalendarSidebarProps> = ({
                                         </div>
                                     </label>
                                 ))}
+                                {epBottomSpacer > 0 && (
+                                    <div style={{ height: epBottomSpacer, flexShrink: 0 }} aria-hidden="true" />
+                                )}
                             </div>
                         )}
                     </div>

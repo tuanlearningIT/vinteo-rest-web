@@ -1,15 +1,15 @@
-import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FC, type MouseEvent as ReactMouseEvent } from 'react';
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState, type DragEvent, type FC, type MouseEvent as ReactMouseEvent } from 'react';
 import { ArrowLeftRight, AudioLines, MicOff, Pin, Search, Star, Trash2, UserPlus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ContextMenu, useContextMenu } from '@/components/context-menu';
 import { buildStageSlotMenuItems } from '@/components/context-menu/contextMenuActions';
 import { RmxModal } from '@/components/RmxModal';
+import { useListVirtualizer } from '@/hooks';
 import { MOSAICS, type ConferenceDetail, type ConferenceSummary, type DragPayload, type ParticipantInfo } from '@/types/vinteo';
 import { allowDrop, clearDrag, getDrag, hasDragPayload, hasGroupDragPayload, setDrag } from '@/utils/dnd';
 import { resolveStageSlots, type ResolvedStageResult } from '@/utils/participantList';
 
 const EMPTY_SLOTS: Array<string | null> = [];
-const PICKER_PAGE_STEP = 60;
 
 export interface SlotStageViewProps {
   conf: ConferenceSummary | null;
@@ -61,7 +61,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
   const [overIdx, setOverIdx] = useState<number | null>(null);
   const [pickerCellIdx, setPickerCellIdx] = useState<number | null>(null);
   const [pickerQuery, setPickerQuery] = useState('');
-  const [pickerLimit, setPickerLimit] = useState(PICKER_PAGE_STEP);
+  const deferredPickerQuery = useDeferredValue(pickerQuery);
   const [cellMenuIdx, setCellMenuIdx] = useState<number | null>(null);
   const { menuState, openMenu, closeMenu } = useContextMenu();
 
@@ -88,7 +88,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
 
   const pickerMatches = useMemo(() => {
     if (pickerCellIdx === null) return [];
-    const q = pickerQuery.trim().toLowerCase();
+    const q = deferredPickerQuery.trim().toLowerCase();
     const out: ParticipantInfo[] = [];
     for (let i = 0; i < parts.length; i++) {
       const p = parts[i];
@@ -96,18 +96,23 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
       out.push(p);
     }
     return out;
-  }, [pickerCellIdx, pickerQuery, parts]);
+  }, [pickerCellIdx, deferredPickerQuery, parts]);
 
-  const pickerDisplayed = useMemo(
-    () => pickerMatches.slice(0, pickerLimit),
-    [pickerMatches, pickerLimit]
-  );
-  const hasMorePicker = pickerMatches.length > pickerDisplayed.length;
+  const {
+    containerRef: pickerListRef,
+    handleScroll: handlePickerScroll,
+    visibleItems: visiblePickerParts,
+    topSpacerHeight: pickerTopSpacer,
+    bottomSpacerHeight: pickerBottomSpacer,
+  } = useListVirtualizer(pickerMatches, {
+    rowHeight: 44,
+    threshold: 25,
+    resetKey: `${pickerCellIdx ?? ''}:${deferredPickerQuery}`,
+  });
 
   const closePickerModal = () => {
     setPickerCellIdx(null);
     setPickerQuery('');
-    setPickerLimit(PICKER_PAGE_STEP);
   };
 
   const placePayload = (idx: number, d: DragPayload) => {
@@ -228,42 +233,37 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
 
   return (
     <section
-      className="ops-panel border-y-0"
-      style={
+      className={`ops-panel !border-y-0 p-[5px_6px_6px] flex flex-col gap-[5px] ${
         expanded
-          ? { ...styles.panel, borderTop: 'none', borderBottom: 'none', flex: '1 1 0', flexShrink: undefined, minHeight: 0 }
+          ? 'flex-1 min-h-0'
           : stageHeight !== null
-            ? { ...styles.panel, borderTop: 'none', borderBottom: 'none', height: '100%', minHeight: 0, overflow: 'hidden' }
-            : { ...styles.panel, borderTop: 'none', borderBottom: 'none' }
-      }
+            ? 'shrink-0 h-full min-h-0 overflow-hidden'
+            : 'shrink-0'
+      }`}
     >
       <div
         data-testid="stage-backdrop"
-        style={{
-          ...(expanded || stageHeight !== null
-            ? { ...styles.stageWrap, flex: 1, minHeight: 0, overflow: 'hidden', alignItems: 'stretch' }
-            : styles.stageWrap),
-          ...(backgroundUrl
+        className={
+          expanded || stageHeight !== null
+            ? 'p-1 bg-[var(--surface-stage)] flex items-stretch justify-center flex-1 min-h-0 overflow-hidden'
+            : 'p-1 bg-[var(--surface-stage)] flex items-center justify-center'
+        }
+        style={
+          backgroundUrl
             ? {
                 backgroundImage: `linear-gradient(color-mix(in srgb, var(--surface-panel) 16%, transparent), color-mix(in srgb, var(--surface-panel) 22%, transparent)), url(${backgroundUrl})`,
                 backgroundSize: 'cover',
                 backgroundPosition: 'center',
               }
-            : undefined),
-        }}
+            : undefined
+        }
       >
         {!mosaic || mosaic.auto ? (
           <div
-            style={
+            className={
               backgroundUrl
-                ? {
-                    ...styles.autoBox,
-                    backgroundColor: 'color-mix(in srgb, var(--surface-panel) 78%, transparent)',
-                    backdropFilter: 'blur(6px)',
-                    borderRadius: 10,
-                    border: '1px solid var(--border-default)',
-                  }
-                : styles.autoBox
+                ? 'py-7 px-4 text-center max-w-[460px] rounded-[10px] border border-[var(--border-default)] backdrop-blur-[6px] bg-[color-mix(in_srgb,var(--surface-panel)_78%,transparent)]'
+                : 'py-7 px-4 text-center max-w-[460px]'
             }
           >
             <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-primary)' }}>
@@ -275,9 +275,8 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
           </div>
         ) : (
           <div
-            className={expanded ? 'ops-stage-canvas--expanded' : undefined}
+            className={`relative w-full overflow-hidden bg-transparent ${expanded ? 'ops-stage-canvas--expanded' : ''}`}
             style={{
-              ...styles.canvas,
               height:
                 expanded || stageHeight !== null
                   ? '100%'
@@ -351,10 +350,8 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                   onPointerLeave={cancelHold}
                   onPointerCancel={cancelHold}
                   onClick={() => handleCellClick(idx, isPinned ? pid : null, p?.name || undefined)}
-                  className={isSpeaking ? 'slot-speaking' : ''}
+                  className={`absolute border flex justify-between overflow-hidden select-none box-border transition-[border-color,background-color] duration-[120ms] ${isSpeaking ? 'slot-speaking' : ''}`}
                   style={{
-                    ...styles.slot,
-                    boxSizing: 'border-box',
                     zIndex: slotZ,
                     padding: isMicro ? '2px 5px' : isCompact ? '2px 5px' : '4px 6px',
                     flexDirection: isMicro ? 'row' : 'column',
@@ -399,15 +396,11 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                   {isMicro ? (
                     <>
                       <span
-                        className="ops-mono"
+                        className="ops-mono text-[9px] font-bold px-1 border leading-[14px] shrink-0"
                         style={{
-                          ...styles.slotTag,
-                          fontSize: 9,
-                          lineHeight: '14px',
                           backgroundColor: isMain ? 'var(--badge-sky-bg)' : 'var(--surface-sub)',
                           color: isMain ? 'var(--badge-sky-text)' : pid ? 'var(--text-secondary)' : 'var(--text-dim)',
                           borderColor: isMain ? 'var(--badge-sky-border)' : 'var(--border-subtle)',
-                          flexShrink: 0,
                         }}
                       >
                         #{idx + 1}
@@ -451,7 +444,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                         {isPinned && (
                           <button
                             type="button"
-                            style={{ ...styles.unpinBtn, width: 13, height: 13 }}
+                            className="w-[13px] h-[13px] p-0 border border-[var(--border-default)] bg-[var(--surface-panel)] text-[var(--text-muted)] inline-flex items-center justify-center cursor-pointer"
                             title={t('stage.unpinSlotTitle', { num: idx + 1 })}
                             onClick={(e) => {
                               e.stopPropagation();
@@ -465,11 +458,10 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                     </>
                   ) : (
                     <>
-                  <div style={styles.slotTop}>
+                  <div className="flex items-center justify-between gap-1">
                     <span
-                      className="ops-mono"
+                      className="ops-mono text-[9.5px] font-bold px-1 border leading-[15px]"
                       style={{
-                        ...styles.slotTag,
                         backgroundColor: isMain ? 'var(--badge-sky-bg)' : 'var(--surface-sub)',
                         color: isMain ? 'var(--badge-sky-text)' : 'var(--text-muted)',
                         borderColor: isMain ? 'var(--badge-sky-border)' : 'var(--border-subtle)',
@@ -478,23 +470,25 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                       {isMain ? t('stage.mainSlotPrefix', { num: idx + 1 }) : `#${idx + 1}`}
                     </span>
 
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                    <div className="inline-flex items-center gap-[3px]">
                       {isSpeaking && (
-                        <span title={t('stage.speakingTitle')} style={{ display: 'inline-flex', color: 'var(--badge-emerald-text)' }}>
+                        <span title={t('stage.speakingTitle')} className="inline-flex text-[var(--badge-emerald-text)]">
                           <AudioLines size={isCompact ? 10 : 12} />
                         </span>
                       )}
                       {isLecturer && <Star size={11} color="var(--status-warning)" />}
                       {isMuted && <MicOff size={11} color="var(--status-danger)" />}
                       {isPinned && (
-                        <span title={t('stage.pinnedFixedTitle')} style={{ display: 'inline-flex', color: 'var(--accent-primary)' }}>
+                        <span title={t('stage.pinnedFixedTitle')} className="inline-flex text-[var(--accent-primary)]">
                           <Pin size={10} />
                         </span>
                       )}
                       {isPinned && (
                         <button
                           type="button"
-                          style={touchMode ? { ...styles.unpinBtn, width: 24, height: 24 } : styles.unpinBtn}
+                          className={`p-0 border border-[var(--border-default)] bg-[var(--surface-panel)] text-[var(--text-muted)] inline-flex items-center justify-center cursor-pointer ${
+                            touchMode ? 'w-6 h-6' : 'w-4 h-4'
+                          }`}
                           title={t('stage.unpinSlotTitle', { num: idx + 1 })}
                           onClick={(e) => {
                             e.stopPropagation();
@@ -507,7 +501,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                     </div>
                   </div>
 
-                  <div style={styles.slotBottom}>
+                  <div className="min-w-0 flex flex-col gap-px">
                     {pid ? (
                       <>
                         <div
@@ -695,20 +689,14 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                 placeholder={t('stage.pickSearchPlaceholder', { count: parts.length })}
                 aria-label={t('stage.pickSearchAria')}
                 value={pickerQuery}
-                onChange={(e) => {
-                  setPickerQuery(e.target.value);
-                  setPickerLimit(PICKER_PAGE_STEP);
-                }}
+                onChange={(e) => setPickerQuery(e.target.value)}
               />
               {pickerQuery && (
                 <button
                   type="button"
                   className="ops-search-clear"
                   aria-label={t('stage.pickClearSearchAria')}
-                  onClick={() => {
-                    setPickerQuery('');
-                    setPickerLimit(PICKER_PAGE_STEP);
-                  }}
+                  onClick={() => setPickerQuery('')}
                 >
                   <X size={11} />
                 </button>
@@ -716,72 +704,44 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
             </div>
           </div>
           <div
+            ref={pickerListRef}
+            onScroll={handlePickerScroll}
             data-testid="slot-picker-list"
-            style={{
-              flex: 1,
-              minHeight: 0,
-              overflowY: 'auto',
-              padding: '8px 10px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 6,
-            }}
+            className="flex-1 min-h-0 overflow-y-auto px-2.5 py-2 flex flex-col"
           >
-            {pickerDisplayed.length === 0 ? (
-              <div style={{ padding: 20, textAlign: 'center', fontSize: 12.5, color: 'var(--text-muted)' }}>
+            {pickerMatches.length === 0 ? (
+              <div className="p-5 text-center text-[12.5px] text-[var(--text-muted)]">
                 {t('stage.pickEmpty')}
               </div>
             ) : (
               <>
-                {pickerDisplayed.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    className="ops-btn"
-                    style={{ justifyContent: 'space-between', minHeight: 38, padding: '6px 12px', width: '100%', flexShrink: 0 }}
-                    onClick={() => {
-                      onPlace?.(pickerCellIdx, { kind: 'participant', id: p.id }, p.name || p.id);
-                      closePickerModal();
-                    }}
-                  >
-                    <span
-                      style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                      title={p.name || p.id}
-                    >
-                      {p.name || p.id}
-                    </span>
-                    <span className={`ops-badge ${p.online ? 'ops-badge--emerald' : ''}`}>
-                      {p.online ? t('stage.pickStatusOnline') : t('stage.pickStatusOffline')}
-                    </span>
-                  </button>
-                ))}
-                {hasMorePicker && (
-                  <div
-                    data-testid="slot-picker-more"
-                    style={{
-                      marginTop: 2,
-                      paddingTop: 8,
-                      borderTop: '1px solid var(--border-subtle)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                      fontSize: 11,
-                      color: 'var(--text-muted)',
-                      flexShrink: 0,
-                    }}
-                  >
-                    <span>
-                      {t('stage.pickShowingCount', { shown: pickerDisplayed.length, total: pickerMatches.length })}
-                    </span>
+                {pickerTopSpacer > 0 && (
+                  <div style={{ height: pickerTopSpacer, flexShrink: 0 }} aria-hidden="true" />
+                )}
+                {visiblePickerParts.map((p) => (
+                  <div key={p.id} className="h-[44px] pb-[6px] shrink-0">
                     <button
                       type="button"
-                      className="ops-btn ops-btn--sm"
-                      onClick={() => setPickerLimit((n) => n + PICKER_PAGE_STEP)}
+                      className="ops-btn w-full !h-[38px] !justify-between !px-3"
+                      onClick={() => {
+                        onPlace?.(pickerCellIdx, { kind: 'participant', id: p.id }, p.name || p.id);
+                        closePickerModal();
+                      }}
                     >
-                      {t('stage.pickShowMore')}
+                      <span
+                        className="font-bold overflow-hidden text-ellipsis whitespace-nowrap"
+                        title={p.name || p.id}
+                      >
+                        {p.name || p.id}
+                      </span>
+                      <span className={`ops-badge ${p.online ? 'ops-badge--emerald' : ''}`}>
+                        {p.online ? t('stage.pickStatusOnline') : t('stage.pickStatusOffline')}
+                      </span>
                     </button>
                   </div>
+                ))}
+                {pickerBottomSpacer > 0 && (
+                  <div style={{ height: pickerBottomSpacer, flexShrink: 0 }} aria-hidden="true" />
                 )}
               </>
             )}
@@ -831,48 +791,3 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
 };
 
 export const SlotStageView = memo(SlotStageViewComponent);
-
-const styles: Record<string, CSSProperties> = {
-  panel: { padding: '5px 6px 6px', display: 'flex', flexDirection: 'column', gap: 5, flexShrink: 0 },
-  stageWrap: {
-    padding: 4,
-    backgroundColor: 'var(--surface-stage)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  canvas: {
-    position: 'relative',
-    width: '100%',
-    height: 205,
-    overflow: 'hidden',
-    backgroundColor: 'transparent',
-  },
-  slot: {
-    position: 'absolute',
-    borderWidth: 1,
-    padding: '4px 6px',
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'space-between',
-    overflow: 'hidden',
-    userSelect: 'none',
-    transition: 'border-color 0.12s ease, background-color 0.12s ease',
-  },
-  slotTop: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 },
-  slotTag: { fontSize: 9.5, fontWeight: 700, padding: '0 4px', border: '1px solid var(--border-subtle)', lineHeight: '15px' },
-  slotBottom: { minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 },
-  unpinBtn: {
-    width: 16,
-    height: 16,
-    padding: 0,
-    border: '1px solid var(--border-default)',
-    backgroundColor: 'var(--surface-panel)',
-    color: 'var(--text-muted)',
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    cursor: 'pointer',
-  },
-  autoBox: { padding: '28px 16px', textAlign: 'center', maxWidth: 460 },
-};

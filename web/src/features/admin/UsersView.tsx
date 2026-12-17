@@ -1,10 +1,19 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useState, type FC, type FormEvent } from 'react';
+import { useDeferredValue, useMemo, useState, type FC, type FormEvent } from 'react';
 import { Lock, Plus, Search, Server, Shield, Trash2, Unlock } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { VirtualSpacerRow } from '@/components/VirtualSpacerRow';
 import { useListVirtualizer } from '@/hooks';
-import { opsApi } from '@/services';
+import {
+  useCreateMcuUserMutation,
+  useCreateUserMutation,
+  useDeleteMcuUserMutation,
+  useDeleteUserMutation,
+  useMcuUsersQuery,
+  useUpdateMcuUserMutation,
+  useUpdateUserMutation,
+  useUsersQuery,
+} from '@/queries';
 import type { AuthUser, VinteoUserItem } from '@/types/vinteo';
 import { formatDateTimeVi, getErrorMessage } from '@/utils/formatters';
 
@@ -17,60 +26,40 @@ export interface UsersViewProps {
 export const UsersView: FC<UsersViewProps> = ({ mcuId = '', currentUserId, say }) => {
   const { t } = useTranslation();
   const [tab, setTab] = useState<'console' | 'mcu'>('console');
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // --- Console Users ---
-  const [users, setUsers] = useState<AuthUser[]>([]);
+  const { data: users = [], isLoading: loading, error: usersErr } = useUsersQuery(tab === 'console');
+  const createUserMut = useCreateUserMutation();
+  const updateUserMut = useUpdateUserMutation();
+  const deleteUserMut = useDeleteUserMutation();
+
   const [consoleSearch, setConsoleSearch] = useState('');
   const deferredConsoleSearch = useDeferredValue(consoleSearch);
-  const [loading, setLoading] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({ username: '', displayName: '', role: 'operator', password: '' });
   const [deleteTarget, setDeleteTarget] = useState<AuthUser | null>(null);
   const [lockTarget, setLockTarget] = useState<AuthUser | null>(null);
 
   // --- MCU Native Users (Vinteo v2 /api/v2/users) ---
-  const [mcuUsers, setMcuUsers] = useState<VinteoUserItem[]>([]);
+  const { data: mcuUsers = [], isLoading: mcuLoading, error: mcuUsersErr } = useMcuUsersQuery(
+    mcuId,
+    tab === 'mcu' && !!mcuId
+  );
+  const createMcuUserMut = useCreateMcuUserMutation(mcuId);
+  const updateMcuUserMut = useUpdateMcuUserMutation(mcuId);
+  const deleteMcuUserMut = useDeleteMcuUserMutation(mcuId);
+
   const [mcuSearch, setMcuSearch] = useState('');
   const deferredMcuSearch = useDeferredValue(mcuSearch);
-  const [mcuLoading, setMcuLoading] = useState(false);
   const [mcuForm, setMcuForm] = useState({ username: '', name: '', email: '', role: 'operator', password: '' });
   const [mcuLockTarget, setMcuLockTarget] = useState<VinteoUserItem | null>(null);
   const [mcuDeleteTarget, setMcuDeleteTarget] = useState<VinteoUserItem | null>(null);
 
-  const loadConsole = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      setUsers(await opsApi.users());
-    } catch (err) {
-      setError(getErrorMessage(err, t('admin.users.loadConsoleErr')));
-    } finally {
-      setLoading(false);
-    }
-  }, [t]);
-
-  const loadMcuUsers = useCallback(async () => {
-    if (!mcuId) return;
-    setMcuLoading(true);
-    setError(null);
-    try {
-      const list = await opsApi.mcuUsers(mcuId);
-      setMcuUsers(Array.isArray(list) ? list : []);
-    } catch (err) {
-      setError(getErrorMessage(err, t('admin.users.loadMcuErr')));
-    } finally {
-      setMcuLoading(false);
-    }
-  }, [mcuId, t]);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      if (tab === 'console') void loadConsole();
-      else void loadMcuUsers();
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [tab, loadConsole, loadMcuUsers]);
+  const submitting = createUserMut.isPending || createMcuUserMut.isPending;
+  const error =
+    actionError ||
+    (tab === 'console' && usersErr ? getErrorMessage(usersErr, t('admin.users.loadConsoleErr')) : null) ||
+    (tab === 'mcu' && mcuUsersErr ? getErrorMessage(mcuUsersErr, t('admin.users.loadMcuErr')) : null);
 
   const filteredUsers = useMemo(() => {
     const q = deferredConsoleSearch.trim().toLowerCase();
@@ -115,27 +104,22 @@ export const UsersView: FC<UsersViewProps> = ({ mcuId = '', currentUserId, say }
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
     if (submitting) return;
-    setSubmitting(true);
-    setError(null);
+    setActionError(null);
     try {
-      await opsApi.createUser(form);
+      await createUserMut.mutateAsync(form);
       setForm({ username: '', displayName: '', role: 'operator', password: '' });
       say(t('admin.users.createdConsole'));
-      await loadConsole();
     } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setSubmitting(false);
+      setActionError(getErrorMessage(err));
     }
   };
 
   const handleCreateMcuUser = async (e: FormEvent) => {
     e.preventDefault();
     if (!mcuId || submitting || !mcuForm.username.trim()) return;
-    setSubmitting(true);
-    setError(null);
+    setActionError(null);
     try {
-      await opsApi.createMcuUser(mcuId, {
+      await createMcuUserMut.mutateAsync({
         username: mcuForm.username.trim(),
         name: mcuForm.name.trim() || mcuForm.username.trim(),
         email: mcuForm.email.trim() || undefined,
@@ -144,11 +128,8 @@ export const UsersView: FC<UsersViewProps> = ({ mcuId = '', currentUserId, say }
       });
       setMcuForm({ username: '', name: '', email: '', role: 'operator', password: '' });
       say(t('admin.users.createdMcu'));
-      await loadMcuUsers();
     } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setSubmitting(false);
+      setActionError(getErrorMessage(err));
     }
   };
 
@@ -158,7 +139,10 @@ export const UsersView: FC<UsersViewProps> = ({ mcuId = '', currentUserId, say }
         <button
           type="button"
           className={`ops-workbench-tab${tab === 'console' ? ' ops-workbench-tab--active' : ''}`}
-          onClick={() => setTab('console')}
+          onClick={() => {
+            setActionError(null);
+            setTab('console');
+          }}
         >
           <Shield size={12} /> {t('admin.users.tabConsole', { count: users.length })}
         </button>
@@ -166,7 +150,10 @@ export const UsersView: FC<UsersViewProps> = ({ mcuId = '', currentUserId, say }
           <button
             type="button"
             className={`ops-workbench-tab${tab === 'mcu' ? ' ops-workbench-tab--active' : ''}`}
-            onClick={() => setTab('mcu')}
+            onClick={() => {
+              setActionError(null);
+              setTab('mcu');
+            }}
           >
             <Server size={12} /> {t('admin.users.tabMcu', { count: mcuUsers.length })}
           </button>
@@ -284,12 +271,11 @@ export const UsersView: FC<UsersViewProps> = ({ mcuId = '', currentUserId, say }
                             value={u.role}
                             disabled={u.id === currentUserId}
                             onChange={async (e) => {
-                              setError(null);
+                              setActionError(null);
                               try {
-                                await opsApi.updateUser(u.id, { role: e.target.value });
-                                await loadConsole();
+                                await updateUserMut.mutateAsync({ id: u.id, patch: { role: e.target.value } });
                               } catch (err) {
-                                setError(getErrorMessage(err));
+                                setActionError(getErrorMessage(err));
                               }
                             }}
                           >
@@ -503,12 +489,11 @@ export const UsersView: FC<UsersViewProps> = ({ mcuId = '', currentUserId, say }
           onConfirm={async () => {
             const target = lockTarget;
             setLockTarget(null);
-            setError(null);
+            setActionError(null);
             try {
-              await opsApi.updateUser(target.id, { disabled: !target.disabled });
-              await loadConsole();
+              await updateUserMut.mutateAsync({ id: target.id, patch: { disabled: !target.disabled } });
             } catch (err) {
-              setError(getErrorMessage(err));
+              setActionError(getErrorMessage(err));
             }
           }}
         />
@@ -524,11 +509,11 @@ export const UsersView: FC<UsersViewProps> = ({ mcuId = '', currentUserId, say }
           onConfirm={async () => {
             const target = deleteTarget;
             setDeleteTarget(null);
+            setActionError(null);
             try {
-              await opsApi.deleteUser(target.id);
-              await loadConsole();
+              await deleteUserMut.mutateAsync(target.id);
             } catch (err) {
-              setError(getErrorMessage(err));
+              setActionError(getErrorMessage(err));
             }
           }}
         />
@@ -548,12 +533,11 @@ export const UsersView: FC<UsersViewProps> = ({ mcuId = '', currentUserId, say }
           onConfirm={async () => {
             const target = mcuLockTarget;
             setMcuLockTarget(null);
-            setError(null);
+            setActionError(null);
             try {
-              await opsApi.updateMcuUser(mcuId, target.id, { enabled: target.enabled === false });
-              await loadMcuUsers();
+              await updateMcuUserMut.mutateAsync({ id: target.id, patch: { enabled: target.enabled === false } });
             } catch (err) {
-              setError(getErrorMessage(err));
+              setActionError(getErrorMessage(err));
             }
           }}
         />
@@ -569,13 +553,12 @@ export const UsersView: FC<UsersViewProps> = ({ mcuId = '', currentUserId, say }
           onConfirm={async () => {
             const target = mcuDeleteTarget;
             setMcuDeleteTarget(null);
-            setError(null);
+            setActionError(null);
             try {
-              await opsApi.deleteMcuUser(mcuId, target.id);
+              await deleteMcuUserMut.mutateAsync(target.id);
               say(t('admin.users.mcuDeletedToast', { username: target.username }));
-              await loadMcuUsers();
             } catch (err) {
-              setError(getErrorMessage(err));
+              setActionError(getErrorMessage(err));
             }
           }}
         />

@@ -243,22 +243,101 @@ export class McuHub {
       const trimmedLayout = layout ? { mosaic: layout.layout, cells: layout.cells.slice(0, n), onScreen } : null;
       const cleanConf = strip(conference);
 
-      // Deduplicated payload: cuts SSE bandwidth & JSON.parse cost in half for >100 participants
+      const hashNonVolatile = (v: unknown) =>
+        JSON.stringify(v, (key, val) => (VOLATILE_DIFF_KEYS.has(key) ? undefined : val));
+
+      const confHash = hashNonVolatile(cleanConf);
+      const layoutHash = hashNonVolatile(trimmedLayout);
+      const partHashes = new Map<string, { item: any; hash: string }>();
+      const order: string[] = [];
+      for (const p of visibleParticipants) {
+        const pid = String(p.id);
+        order.push(pid);
+        partHashes.set(pid, { item: p, hash: hashNonVolatile(p) });
+      }
+      const hash = `${confHash}\n${layoutHash}\n${order.map((pid) => `${pid}:${partHashes.get(pid)!.hash}`).join('\n')}`;
+
+      const prev = m.confs.get(confId);
+      const now = Date.now();
+      const changed = !prev || prev.hash !== hash;
+      const periodicFullSync = !prev || now - prev.fullSyncAt >= 60_000;
+      const nextSeq = changed || periodicFullSync ? (prev?.seq ?? 0) + 1 : prev.seq;
+
       const data = {
         id: confId,
         mcu: mcuId,
         conf: confId,
+        seq: nextSeq,
         conference: cleanConf,
         participants: visibleParticipants,
         layout: trimmedLayout,
       };
-      const prev = m.confs.get(confId);
-      const hash = JSON.stringify(data, (k, v) => (VOLATILE_DIFF_KEYS.has(k) ? undefined : v));
-      const now = Date.now();
-      const periodicSync = !prev || now - prev.at >= 30_000;
-      const changed = !prev || prev.hash !== hash;
-      m.confs.set(confId, { data, hash, at: changed || periodicSync ? now : prev.at });
-      if (changed || periodicSync) this.sse.send('conference', data, (c: any) => c.hasPerm('console') && c.watch === key);
+
+      const nextFullSyncAt = periodicFullSync ? now : prev.fullSyncAt;
+      m.confs.set(confId, {
+        data,
+        hash,
+        confHash,
+        layoutHash,
+        seq: nextSeq,
+        partHashes,
+        order,
+        at: changed || periodicFullSync ? now : prev.at,
+        fullSyncAt: nextFullSyncAt,
+      });
+
+      if (changed || periodicFullSync) {
+        const filterWatchers = (c: any) => c.hasPerm('console') && c.watch === key;
+        if (!prev || periodicFullSync) {
+          this.sse.send('conference', data, filterWatchers);
+        } else {
+          const added: any[] = [];
+          const updated: any[] = [];
+          const removed: string[] = [];
+
+          for (const [pid, entry] of partHashes) {
+            const prevEntry = prev.partHashes?.get(pid);
+            if (!prevEntry) added.push(entry.item);
+            else if (prevEntry.hash !== entry.hash) updated.push(entry.item);
+          }
+          if (prev.partHashes) {
+            for (const pid of prev.partHashes.keys()) {
+              if (!partHashes.has(pid)) removed.push(pid);
+            }
+          }
+
+          const deltaCount = added.length + updated.length + removed.length;
+          const prevCount = prev.order?.length ?? 0;
+          const maxDeltaForIncremental = Math.max(1, Math.floor(prevCount * 0.4));
+
+          if (deltaCount > maxDeltaForIncremental) {
+            m.confs.get(confId).fullSyncAt = now;
+            this.sse.send('conference', data, filterWatchers);
+          } else {
+            const orderChanged =
+              !Array.isArray(prev.order) ||
+              order.length !== prev.order.length ||
+              order.some((pid, i) => prev.order[i] !== pid);
+            const confChanged = prev.confHash !== confHash;
+            const layoutChanged = prev.layoutHash !== layoutHash;
+
+            const delta: Record<string, any> = {
+              id: confId,
+              mcu: mcuId,
+              conf: confId,
+              seq: nextSeq,
+            };
+            if (added.length) delta.added = added;
+            if (updated.length) delta.updated = updated;
+            if (removed.length) delta.removed = removed;
+            if (orderChanged) delta.order = order;
+            if (confChanged) delta.conference = cleanConf;
+            if (layoutChanged) delta.layout = trimmedLayout;
+
+            this.sse.send('conferenceDelta', delta, filterWatchers);
+          }
+        }
+      }
 
       const row = m.conferences.find((c: any) => c.id === confId);
       if (row) {

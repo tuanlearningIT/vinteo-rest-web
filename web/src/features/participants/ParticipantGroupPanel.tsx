@@ -418,7 +418,12 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
           onCamera: (on) => onAction?.('camera', targetIds, on),
           onSetLecturer: (on) => onAction?.('lecturer', [targetIds[0]], on),
           onPresentation: (on) => onAction?.(on ? 'giveFloor' : 'stopPresentation', [targetIds[0]], on),
-          onSetRole: (role) => onAction?.('role', targetIds, role === 'chair'),
+          onSetRole: (role) => {
+            const roleIds = targetRows
+              .filter((r) => r.online && (role === 'chair' ? !(r.role === 'chair' || r.isModerator) : r.role === 'chair' || r.isModerator))
+              .map((r) => r.id);
+            onAction?.('role', roleIds.length ? roleIds : targetIds, role === 'chair');
+          },
           onPinToStage: () => {
             const curSlots = totalSlotsRef.current;
             const curPinned = pinnedCellsRef.current;

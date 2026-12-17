@@ -515,6 +515,38 @@ export class VinteoAdapter extends McuAdapter {
     return data ?? body;
   }
 
+  async setParticipantRole(confId: string, participantIds: string[], role: 'chair' | 'participant') {
+    const ids = participantIds.map(String).filter(Boolean);
+    if (ids.length === 0) return;
+    const cur = await this.getConferenceModerator(confId).catch(() => ({
+      conference: String(confId),
+      moderator: null as string | null,
+      moderators: [] as string[],
+    }));
+    const modSet = new Set<string>(
+      Array.isArray(cur?.moderators) ? cur.moderators.map(String) : []
+    );
+    if (cur?.moderator) modSet.add(String(cur.moderator));
+
+    if (role === 'chair') {
+      for (const id of ids) modSet.add(id);
+    } else {
+      for (const id of ids) modSet.delete(id);
+    }
+
+    const nextModerators = Array.from(modSet);
+    const curPrimary = cur?.moderator ? String(cur.moderator) : null;
+    const nextPrimary =
+      curPrimary && modSet.has(curPrimary)
+        ? curPrimary
+        : nextModerators[0] ?? null;
+
+    await this.setConferenceModerator(confId, {
+      moderator: nextPrimary,
+      moderators: nextModerators,
+    });
+  }
+
   async listChatMessages(confId: string, { limit = 100, offset = 0 } = {}) {
     const { data } = await this.client.v1('GET', `/messages/${enc(confId)}`, { query: { limit, offset } });
     return pickArray(data, 'messages');

@@ -1,12 +1,24 @@
 import type { FC } from 'react';
 import { Code2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { VirtualSpacerRow } from '@/components/VirtualSpacerRow';
+import { useListVirtualizer } from '@/hooks';
 import { getIntlLocale } from '@/i18n';
 import { useDeveloperLogsQuery } from '@/queries';
 
 export const DeveloperLogsView: FC = () => {
   const { t } = useTranslation();
   const { data = [] } = useDeveloperLogsQuery(150);
+
+  const {
+    containerRef: tableRef,
+    isVirtualized,
+    handleScroll,
+    visibleItems,
+    topSpacerHeight,
+    bottomSpacerHeight,
+    rowHeight,
+  } = useListVirtualizer(data, { rowHeight: 44, threshold: 30, resetKey: 'dev-logs' });
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1, minHeight: 0 }}>
@@ -16,8 +28,13 @@ export const DeveloperLogsView: FC = () => {
           {t('admin.developerLogs.title')}
         </span>
       </div>
-      <div className="rmx-table-wrap" style={{ flex: 1, minHeight: 180, overflow: 'auto' }}>
-        <table className="rmx-table rmx-grid">
+      <div
+        ref={tableRef}
+        className="rmx-table-wrap"
+        style={{ flex: 1, minHeight: 180, overflow: 'auto' }}
+        onScroll={isVirtualized ? handleScroll : undefined}
+      >
+        <table className="rmx-table rmx-grid rmx-table--vrow-44">
           <thead>
             <tr>
               <th style={{ width: 145 }}>{t('admin.developerLogs.colTime')}</th>
@@ -37,17 +54,21 @@ export const DeveloperLogsView: FC = () => {
                 </td>
               </tr>
             ) : (
-              data.map((row) => (
-                <tr key={row.id}>
-                  <td className="ops-mono" style={{ fontSize: 11 }}>{new Date(row.ts).toLocaleString(getIntlLocale())}</td>
-                  <td><span className="ops-badge ops-badge--sky">{row.source}</span></td>
-                  <td className="ops-mono" style={{ fontWeight: 700 }}>{row.method}</td>
-                  <td className="ops-mono" style={{ fontSize: 11 }}>{row.path}</td>
-                  <td className="ops-mono" style={{ color: row.status >= 400 ? 'var(--crit)' : 'var(--ok)', fontWeight: 700 }}>{row.status}</td>
-                  <td className="ops-mono">{row.durationMs}ms</td>
-                  <td style={{ color: 'var(--text-secondary)' }}>{row.message || '—'}</td>
-                </tr>
-              ))
+              <>
+                <VirtualSpacerRow height={topSpacerHeight} colSpan={7} rowHeight={rowHeight} />
+                {visibleItems.map((row) => (
+                  <tr key={row.id}>
+                    <td className="ops-mono" style={{ fontSize: 11 }}>{new Date(row.ts).toLocaleString(getIntlLocale())}</td>
+                    <td><span className="ops-badge ops-badge--sky">{row.source}</span></td>
+                    <td className="ops-mono" style={{ fontWeight: 700 }}>{row.method}</td>
+                    <td className="ops-mono" style={{ fontSize: 11 }}>{row.path}</td>
+                    <td className="ops-mono" style={{ color: row.status >= 400 ? 'var(--crit)' : 'var(--ok)', fontWeight: 700 }}>{row.status}</td>
+                    <td className="ops-mono">{row.durationMs}ms</td>
+                    <td style={{ color: 'var(--text-secondary)' }}>{row.message || '—'}</td>
+                  </tr>
+                ))}
+                <VirtualSpacerRow height={bottomSpacerHeight} colSpan={7} rowHeight={rowHeight} />
+              </>
             )}
           </tbody>
         </table>

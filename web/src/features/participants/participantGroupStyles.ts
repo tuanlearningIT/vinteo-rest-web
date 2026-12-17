@@ -74,7 +74,6 @@ export const participantGroupStyles: Record<string, CSSProperties> = {
     fontWeight: 700,
     color: 'var(--text-muted)',
   },
-  transferBar: { display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', flexWrap: 'wrap', flexShrink: 0 },
   rowActBtn: { width: 21, height: 21, padding: 0 },
   rowActOff: {
     backgroundColor: 'var(--badge-red-bg)',

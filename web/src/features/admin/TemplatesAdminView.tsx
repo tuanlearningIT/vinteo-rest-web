@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type FC, type FormEvent } from 'react';
+import { useDeferredValue, useMemo, useRef, useState, type FC, type FormEvent } from 'react';
 import { Download, FileText, Loader2, Pencil, Plus, Save, Search, Trash2, Upload, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -8,6 +8,7 @@ import { ContextMenu, useContextMenu } from '@/components/context-menu';
 import { buildTemplateMenuItems } from '@/components/context-menu/contextMenuActions';
 import { useListVirtualizer } from '@/hooks';
 import { translateMosaic } from '@/i18n';
+import { useDeleteTemplateMutation, useSaveTemplateMutation, useTemplatesQuery } from '@/queries';
 import { opsApi } from '@/services';
 import type { ConferenceSummary, TemplateItem } from '@/types/vinteo';
 import { getErrorMessage } from '@/utils/formatters';
@@ -20,18 +21,24 @@ export interface TemplatesAdminViewProps {
 
 export const TemplatesAdminView: FC<TemplatesAdminViewProps> = ({ mcuId, confs, onRefreshData }) => {
   const { t } = useTranslation();
-  const [templates, setTemplates] = useState<TemplateItem[]>([]);
+  const { data: templates = [], error: queryError } = useTemplatesQuery(true);
+  const saveMut = useSaveTemplateMutation();
+  const deleteMut = useDeleteTemplateMutation();
+
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({ name: '', conf: '', mosaic: '105', banner: '' });
-  const [saving, setSaving] = useState(false);
   const [importing, setImporting] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<TemplateItem | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const { menuState, openMenu, closeMenu } = useContextMenu();
+
+  const saving = saveMut.isPending;
+  const error =
+    actionError || (queryError ? getErrorMessage(queryError, t('admin.templates.loadError')) : null);
 
   const filtered = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
@@ -63,44 +70,24 @@ export const TemplatesAdminView: FC<TemplatesAdminViewProps> = ({ mcuId, confs, 
     URL.revokeObjectURL(url);
   };
 
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      setTemplates(await opsApi.templates());
-    } catch (err) {
-      setError(getErrorMessage(err, t('admin.templates.loadError')));
-    }
-  }, [t]);
-
   const importJson = async (file: File) => {
     if (importing) return;
     setImporting(true);
-    setError(null);
+    setActionError(null);
     try {
       const parsed = JSON.parse(await file.text());
       const arr: Array<Partial<TemplateItem>> = Array.isArray(parsed) ? parsed : [parsed];
       for (const item of arr) {
         if (!item?.name) continue;
-        await opsApi.createTemplate({ ...item, mcu: item.mcu || mcuId });
+        await saveMut.mutateAsync({ ...item, mcu: item.mcu || mcuId });
       }
       onRefreshData();
-      await load();
     } catch (err) {
-      setError(getErrorMessage(err, t('admin.templates.invalidJsonError')));
+      setActionError(getErrorMessage(err, t('admin.templates.invalidJsonError')));
     } finally {
       setImporting(false);
     }
   };
-
-  useEffect(() => {
-    let cancelled = false;
-    void Promise.resolve().then(() => {
-      if (!cancelled) void load();
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [load]);
 
   const resetForm = () => {
     setEditingId(null);
@@ -110,10 +97,9 @@ export const TemplatesAdminView: FC<TemplatesAdminViewProps> = ({ mcuId, confs, 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (saving || !form.name.trim()) return;
-    setError(null);
-    setSaving(true);
+    setActionError(null);
     try {
-      await opsApi.createTemplate({
+      await saveMut.mutateAsync({
         ...(editingId ? { id: editingId } : {}),
         ...form,
         name: form.name.trim(),
@@ -121,25 +107,21 @@ export const TemplatesAdminView: FC<TemplatesAdminViewProps> = ({ mcuId, confs, 
       });
       resetForm();
       onRefreshData();
-      await load();
     } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setSaving(false);
+      setActionError(getErrorMessage(err));
     }
   };
 
   const handleConfirmDelete = async (target: TemplateItem) => {
     if (deletingId) return;
     setDeletingId(target.id);
-    setError(null);
+    setActionError(null);
     try {
-      await opsApi.deleteTemplate(target.id);
+      await deleteMut.mutateAsync(target.id);
       if (editingId === target.id) resetForm();
       onRefreshData();
-      await load();
     } catch (err) {
-      setError(getErrorMessage(err));
+      setActionError(getErrorMessage(err));
     } finally {
       setDeletingId(null);
     }

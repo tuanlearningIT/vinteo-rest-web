@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState, type ComponentType, type CSSProperties, type FC } from 'react';
+import { Suspense, useEffect, useState, type ComponentType, type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Activity,
@@ -139,7 +139,11 @@ export const AdminModalShell: FC<AdminModalShellProps> = ({
       <button
         key={key}
         type="button"
-        style={{ ...styles.navItem, ...(active ? styles.navItemActive : {}) }}
+        className={`flex items-center gap-2 px-2.5 py-[7px] border text-xs cursor-pointer text-left ${
+          active
+            ? 'bg-[var(--surface-tab-active)] border-[var(--badge-sky-border)] text-[var(--text-primary)] font-bold'
+            : 'border-transparent bg-transparent text-[var(--text-secondary)] font-medium'
+        }`}
         title={t(labelKey)}
         onClick={() => {
           onSelectModule(key);
@@ -153,16 +157,22 @@ export const AdminModalShell: FC<AdminModalShellProps> = ({
   };
 
   const navContent = (
-    <nav style={styles.navList}>
+    <nav className="p-2 flex flex-col gap-0.5 overflow-y-auto">
       {mcuNav.length > 0 && (
         <>
-          <div style={styles.navSectionLabel}>{t('admin.shell.groupMcu')}</div>
+          <div className="text-[10px] font-extrabold uppercase tracking-[0.06em] text-[var(--text-dim)] px-2.5 pt-1 pb-[3px]">
+            {t('admin.shell.groupMcu')}
+          </div>
           {mcuNav.map(renderNavBtn)}
         </>
       )}
       {consoleNav.length > 0 && (
         <>
-          <div style={{ ...styles.navSectionLabel, marginTop: mcuNav.length > 0 ? 10 : 0 }}>
+          <div
+            className={`text-[10px] font-extrabold uppercase tracking-[0.06em] text-[var(--text-dim)] px-2.5 pt-1 pb-[3px] ${
+              mcuNav.length > 0 ? 'mt-2.5' : ''
+            }`}
+          >
             {t('admin.shell.groupConsole')}
           </div>
           {consoleNav.map(renderNavBtn)}
@@ -174,14 +184,15 @@ export const AdminModalShell: FC<AdminModalShellProps> = ({
   return (
     <div className="ops-modal-overlay" role="dialog" aria-modal="true" aria-label={t('admin.shell.modalTitle')} data-testid="admin-modal">
       <div
-        className="ops-panel"
-        style={{
-          ...styles.window,
-          ...(isNarrowViewport ? { height: 'calc(94vh / var(--ui-zoom, 1))' } : {}),
-        }}
+        className={`ops-panel w-full max-w-[1280px] flex flex-col overflow-hidden !shadow-[var(--shadow-popover)] ${
+          isNarrowViewport ? 'h-[calc(94vh/var(--ui-zoom,1))]' : 'h-[calc(88vh/var(--ui-zoom,1))]'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="rmx-pane-header rmx-modal-header" style={styles.mainHeader} data-modal-drag-handle="true">
+        <div
+          className="rmx-pane-header rmx-modal-header bg-[var(--surface-sub)] border-b border-[var(--border-default)] flex items-center justify-between gap-2 min-w-0 shrink-0"
+          data-modal-drag-handle="true"
+        >
           <div
             style={{
               display: 'flex',
@@ -237,7 +248,7 @@ export const AdminModalShell: FC<AdminModalShellProps> = ({
         </div>
 
         {isNarrowViewport && currentNav && (
-          <div style={styles.mobileBar}>
+          <div className="flex items-center py-1 px-2 bg-[var(--surface-sub)] border-b border-[var(--border-default)] shrink-0">
             <button
               type="button"
               className="ops-btn ops-btn--xs ops-btn--ghost"
@@ -273,26 +284,31 @@ export const AdminModalShell: FC<AdminModalShellProps> = ({
         )}
 
         <div
-          style={{
-            ...styles.contentGrid,
-            ...(isNarrowViewport ? { gridTemplateColumns: 'minmax(0, 1fr)', position: 'relative' } : {}),
-          }}
+          className={`flex-1 min-h-0 grid overflow-hidden ${
+            isNarrowViewport ? 'grid-cols-[minmax(0,1fr)] relative' : 'grid-cols-[236px_minmax(0,1fr)]'
+          }`}
         >
-          {!isNarrowViewport && <aside style={styles.sidebar}>{navContent}</aside>}
+          {!isNarrowViewport && (
+            <aside className="bg-[var(--surface-rail)] border-r border-[var(--border-default)] flex flex-col min-h-0">
+              {navContent}
+            </aside>
+          )}
 
           {isNarrowViewport && mobileNavOpen && (
             <>
               <div
                 aria-hidden="true"
-                style={styles.mobileBackdrop}
+                className="absolute inset-0 bg-[rgba(2,6,23,0.36)] z-20"
                 onClick={() => setMobileNavOpen(false)}
               />
-              <aside style={styles.mobileDrawer}>{navContent}</aside>
+              <aside className="absolute inset-y-0 left-0 w-[min(268px,86%)] bg-[var(--surface-rail)] border-r border-[var(--border-strong)] shadow-[var(--shadow-popover)] flex flex-col min-h-0 z-[25]">
+                {navContent}
+              </aside>
             </>
           )}
 
-          <div style={styles.main}>
-            <div className="ops-admin-body" style={{ ...styles.body, padding: isNarrowViewport ? 10 : 16 }}>
+          <div className="flex flex-col min-w-0 min-h-0 bg-[var(--surface-panel)]">
+            <div className={`ops-admin-body flex-1 min-h-0 min-w-0 overflow-y-auto flex flex-col ${isNarrowViewport ? 'p-2.5' : 'p-4'}`}>
               <Suspense fallback={fallback}>
                 {activeKey === 'schedule' && (
                   <SchedulerView mcuId={mcuId} confs={confs} say={say} onOpenCalendar={onOpenCalendar} onClose={onClose} />
@@ -330,99 +346,3 @@ export const AdminModalShell: FC<AdminModalShellProps> = ({
 };
 
 export default AdminModalShell;
-
-const styles: Record<string, CSSProperties> = {
-  window: {
-    width: '100%',
-    maxWidth: 1280,
-    height: 'calc(88vh / var(--ui-zoom, 1))',
-    display: 'flex',
-    flexDirection: 'column',
-    overflow: 'hidden',
-    boxShadow: 'var(--shadow-popover)',
-  },
-  contentGrid: {
-    flex: 1,
-    minHeight: 0,
-    display: 'grid',
-    gridTemplateColumns: '236px minmax(0, 1fr)',
-    overflow: 'hidden',
-  },
-  sidebar: {
-    backgroundColor: 'var(--surface-rail)',
-    borderRight: '1px solid var(--border-default)',
-    display: 'flex',
-    flexDirection: 'column',
-    minHeight: 0,
-  },
-  navList: { padding: 8, display: 'flex', flexDirection: 'column', gap: 2, overflowY: 'auto' },
-  navSectionLabel: {
-    fontSize: 10,
-    fontWeight: 800,
-    textTransform: 'uppercase',
-    letterSpacing: '0.06em',
-    color: 'var(--text-dim)',
-    padding: '4px 10px 3px',
-  },
-  navItem: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    padding: '7px 10px',
-    borderWidth: 1,
-    borderStyle: 'solid',
-    borderColor: 'transparent',
-    backgroundColor: 'transparent',
-    color: 'var(--text-secondary)',
-    fontSize: 12,
-    fontWeight: 500,
-    cursor: 'pointer',
-    textAlign: 'left',
-  },
-  navItemActive: {
-    backgroundColor: 'var(--surface-tab-active)',
-    borderColor: 'var(--badge-sky-border)',
-    color: 'var(--text-primary)',
-    fontWeight: 700,
-  },
-  main: { display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, backgroundColor: 'var(--surface-panel)' },
-  mainHeader: {
-    backgroundColor: 'var(--surface-sub)',
-    borderBottom: '1px solid var(--border-default)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    minWidth: 0,
-    flexShrink: 0,
-  },
-  mobileBar: {
-    display: 'flex',
-    alignItems: 'center',
-    padding: '4px 8px',
-    backgroundColor: 'var(--surface-sub)',
-    borderBottom: '1px solid var(--border-default)',
-    flexShrink: 0,
-  },
-  mobileBackdrop: {
-    position: 'absolute',
-    inset: 0,
-    backgroundColor: 'rgba(2, 6, 23, 0.36)',
-    zIndex: 20,
-  },
-  mobileDrawer: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    bottom: 0,
-    width: 'min(268px, 86%)',
-    backgroundColor: 'var(--surface-rail)',
-    borderRight: '1px solid var(--border-strong)',
-    boxShadow: 'var(--shadow-popover)',
-    display: 'flex',
-    flexDirection: 'column',
-    minHeight: 0,
-    zIndex: 25,
-  },
-  body: { flex: 1, minHeight: 0, minWidth: 0, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column' },
-};

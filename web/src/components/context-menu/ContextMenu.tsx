@@ -39,7 +39,9 @@ export function ContextMenu({ open, x, y, items, onClose }: Props) {
     const top =
       rawY + h <= vh - VIEWPORT_MARGIN
         ? Math.max(VIEWPORT_MARGIN, Math.round(rawY))
-        : Math.max(VIEWPORT_MARGIN, Math.round(Math.min(rawY - h, vh - h - VIEWPORT_MARGIN)));
+        : rawY - h >= VIEWPORT_MARGIN
+          ? Math.round(rawY - h)
+          : Math.max(VIEWPORT_MARGIN, Math.round(vh - h - VIEWPORT_MARGIN));
 
     setPos({ left, top });
   }, [open, x, y, items.length]);

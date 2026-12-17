@@ -86,7 +86,12 @@ export async function createApp(config: ServerConfig, { logger = console }: { lo
   const store = await createStore(config.store);
   const jsonStore = await createJsonStore(dataDir);
   const userStore = await createUserStore(dataDir, config.auth?.users || []);
-  const authService = createAuthService({ userStore, jsonStore, authEnabled: config.auth?.enabled !== false });
+  const authService = createAuthService({
+    userStore,
+    jsonStore,
+    authEnabled: config.auth?.enabled !== false,
+    trustProxy: config.trustProxy === true,
+  });
   const auditLogger = await createAuditLogger(dataDir);
 
   let lastWatched = new Set<string>();
@@ -103,7 +108,16 @@ export async function createApp(config: ServerConfig, { logger = console }: { lo
     if (hasNew) hub.refreshWatched().catch(() => {});
   };
 
-  const sse = createSseHub({ onWatchChange: handleWatchChange });
+  const sse = createSseHub({
+    onWatchChange: handleWatchChange,
+    onClientConnect: (c) => {
+      if (!c.watch) return;
+      const [mcuId, confId] = c.watch.split(':');
+      if (!mcuId || !confId || !hub.mcus.has(mcuId)) return;
+      const snap = hub.snapshotConference(mcuId, confId);
+      if (snap) sse.sendTo(c.id, 'conference', snap);
+    },
+  });
   const auditService = createAuditService({
     auditLogger,
     store,
@@ -141,6 +155,7 @@ export async function createApp(config: ServerConfig, { logger = console }: { lo
     authService,
     auditService,
     scheduler,
+    allowPrivateWebhooks: config.allowPrivateWebhooks === true,
   });
 
   const hooks = new Map<string, (req: any, res: any) => any>();
@@ -155,6 +170,16 @@ export async function createApp(config: ServerConfig, { logger = console }: { lo
 
   const expressApp = express();
   expressApp.disable('x-powered-by');
+  expressApp.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self'; frame-src 'self' http: https:; object-src 'none'; base-uri 'self'; form-action 'self'"
+    );
+    next();
+  });
   expressApp.use(async (req, res) => {
     try {
       const areq = req as unknown as AuthedRequest;

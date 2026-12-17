@@ -188,12 +188,38 @@ test('groups: org tree from LDAP OUs, manual subgroup, move guard, invite a whol
   assert.equal((await api('DELETE', `/api/groups/${qa.id}`)).status, 200);
 });
 
-test('SSE pushes the watched conference after an action', async () => {
-  const got = waitEvent('/api/events?watch=hn1:1000', 'conference', (d) => d.participants.some((p) => p.id === '102' && !p.media.camera));
+test('SSE pushes initial baseline, compact conferenceDelta on small edits, and full snapshot on >40% edits', async () => {
+  await api('GET', '/api/mcus/hn1/conferences/1000');
+  const baseline = await waitEvent('/api/events?watch=hn1:1000', 'conference', (d) => d.conf === '1000');
+  assert.equal(baseline.conference.id, '1000');
+  assert.ok(typeof baseline.seq === 'number');
+
+  const gotDelta = waitEvent(
+    '/api/events?watch=hn1:1000',
+    'conferenceDelta',
+    (d) => Array.isArray(d.updated) && d.updated.some((p) => p.id === '102' && !p.media.camera)
+  );
   await new Promise((r) => setTimeout(r, 150));
   await api('POST', '/api/mcus/hn1/conferences/1000/participants/action', { action: 'camera', ids: ['102'], on: false });
-  const d = await got;
-  assert.equal(d.conference.id, '1000');
+  const delta = await gotDelta;
+  assert.equal(delta.conf, '1000');
+  assert.ok(delta.seq > baseline.seq);
+
+  // >40% participant change falls back to full conference snapshot (toggle all online participants' camera on)
+  const targetIds = baseline.participants.filter((p) => p.online).map((p) => p.id);
+  // Ensure everyone has camera off first, then flip ALL online participants on in one shot (>40% changed)
+  await api('POST', '/api/mcus/hn1/conferences/1000/participants/action', { action: 'camera', ids: targetIds, on: false });
+  await new Promise((r) => setTimeout(r, 250));
+  const gotFull = waitEvent(
+    '/api/events?watch=hn1:1000',
+    'conference',
+    (d) => d.seq > delta.seq && targetIds.every((id) => d.participants.some((p) => p.id === id && p.media.camera))
+  );
+  await new Promise((r) => setTimeout(r, 150));
+  await api('POST', '/api/mcus/hn1/conferences/1000/participants/action', { action: 'camera', ids: targetIds, on: true });
+  const full = await gotFull;
+  assert.equal(full.conference.id, '1000');
+  assert.ok(full.seq > delta.seq);
 });
 
 test('webhook: token required, event forwarded to consoles', async () => {
@@ -321,24 +347,41 @@ test('security hardening: webhook URL validation & branding logo magic-byte / SV
   assert.equal((await api('POST', '/api/mcus/hn1/webhooks', { name: 'LoopbackV4', url: 'http://127.0.0.1/hook' })).status, 400);
   assert.equal((await api('POST', '/api/mcus/hn1/webhooks', { name: 'Localhost', url: 'http://localhost:8080/hook' })).status, 400);
   assert.equal((await api('POST', '/api/mcus/hn1/webhooks', { name: 'LoopbackV6', url: 'http://[::1]/hook' })).status, 400);
+  assert.equal((await api('POST', '/api/mcus/hn1/webhooks', { name: 'Private10', url: 'http://10.0.0.5/hook' })).status, 400);
+  assert.equal((await api('POST', '/api/mcus/hn1/webhooks', { name: 'Private172', url: 'http://172.16.5.4/hook' })).status, 400);
+  assert.equal((await api('POST', '/api/mcus/hn1/webhooks', { name: 'Private192', url: 'http://192.168.1.50/hook' })).status, 400);
+  assert.equal((await api('POST', '/api/mcus/hn1/webhooks', { name: 'PrivateULA', url: 'http://[fd00::1]/hook' })).status, 400);
+  assert.equal((await api('POST', '/api/mcus/hn1/webhooks', { name: 'PrivateMapped', url: 'http://[::ffff:192.168.1.1]/hook' })).status, 400);
   assert.equal((await api('POST', '/api/mcus/hn1/webhooks', { name: 'MetadataIP', url: 'http://169.254.169.254/latest/meta-data/' })).status, 400);
   assert.equal((await api('POST', '/api/mcus/hn1/webhooks', { name: 'MetadataHost', url: 'http://metadata.google.internal/computeMetadata/v1/' })).status, 400);
   assert.equal((await api('POST', '/api/mcus/hn1/webhooks', { name: 'CredsInUrl', url: 'https://user:pass@siem.example.local/hook' })).status, 400);
   const goodWh = await api('POST', '/api/mcus/hn1/webhooks', { name: 'SIEM', url: 'https://siem.example.local/hook' });
   assert.equal(goodWh.status, 200);
 
+  // Security headers present globally & strict branding extensions enforced
+  const healthRes = await fetch(`${base}/api/health`);
+  assert.equal(healthRes.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(healthRes.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+  assert.match(healthRes.headers.get('content-security-policy') || '', /default-src 'self'/);
+
+  const validPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]).toString('base64');
+  assert.equal((await api('POST', '/api/branding/logo', { data: validPng, ext: '.exe' })).status, 400);
+  assert.equal((await api('POST', '/api/branding/background', { data: `data:image/bmp;base64,${validPng}` })).status, 400);
+  assert.equal((await api('POST', '/api/branding/background', { data: validPng, ext: '.svg' })).status, 400);
+
   // Fake PNG payload rejected
   const fakePng = Buffer.from('not a real png file').toString('base64');
   assert.equal((await api('POST', '/api/branding/logo', { data: `data:image/png;base64,${fakePng}` })).status, 400);
 
-  // Malicious SVG with <script> or onload= rejected
+  // Malicious SVG with <script>, <embed>, <!ENTITY>, or onload= rejected
   const xssSvg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>').toString('base64');
   assert.equal((await api('POST', '/api/branding/logo', { data: `data:image/svg+xml;base64,${xssSvg}` })).status, 400);
+  const embedSvg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><embed src="evil"/></svg>').toString('base64');
+  assert.equal((await api('POST', '/api/branding/logo', { data: `data:image/svg+xml;base64,${embedSvg}` })).status, 400);
   const onloadSvg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>').toString('base64');
   assert.equal((await api('POST', '/api/branding/logo', { data: `data:image/svg+xml;base64,${onloadSvg}` })).status, 400);
 
   // Valid PNG header accepted
-  const validPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]).toString('base64');
   assert.equal((await api('POST', '/api/branding/logo', { data: `data:image/png;base64,${validPng}` })).status, 200);
 });
 
@@ -673,5 +716,93 @@ test('Vinteo 2.42.4 Part 1/2/3: lock/PIN, per-participant controls, MCU admin CR
   assert.equal((await api('GET', '/api/mcus/hn1/recordings/rec_1000_01/protocols')).status, 200);
 });
 
+test('security hardening: trustProxy gating on X-Forwarded-For lockout & allowPrivateWebhooks override', async () => {
+  const { scryptSync } = await import('node:crypto');
+  const hash = `scrypt$tp4lt$${scryptSync('Adm1nPass!', 'tp4lt', 32).toString('hex')}`;
+  const tpDir = await mkdtemp(path.join(os.tmpdir(), 'vinteo-ops-tp-'));
+  const secured = await createApp({
+    dataDir: tpDir,
+    mcus: [{ id: 'hn1', name: 'HN1', baseUrl: mock.baseUrl, username: 'admin', password: 'pw' }],
+    store: { type: 'memory' },
+    trustProxy: false,
+    allowPrivateWebhooks: true,
+    auth: { enabled: true, users: [{ user: 'admin', password: hash, role: 'admin' }] },
+  }, { logger: { warn() {}, error() {} } });
+  const addr = await secured.start(0, '127.0.0.1');
+  const sbase = `http://127.0.0.1:${addr.port}`;
 
+  try {
+    // allowPrivateWebhooks: true allows private RFC1918 LAN webhooks while still rejecting loopback
+    const priv = await fetch(`${sbase}/api/mcus/hn1/webhooks`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Basic ${Buffer.from('admin:Adm1nPass!').toString('base64')}`,
+      },
+      body: JSON.stringify({ name: 'LanHook', url: 'https://192.168.1.50/hook' }),
+    });
+    assert.equal(priv.status, 200);
+    const loop = await fetch(`${sbase}/api/mcus/hn1/webhooks`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Basic ${Buffer.from('admin:Adm1nPass!').toString('base64')}`,
+      },
+      body: JSON.stringify({ name: 'LoopHook', url: 'http://127.0.0.1/hook' }),
+    });
+    assert.equal(loop.status, 400);
 
+    // 5 bad logins with varying X-Forwarded-For headers should still lock out socket IP when trustProxy=false
+    for (let i = 0; i < 5; i++) {
+      const r = await fetch(`${sbase}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': `203.0.113.${10 + i}` },
+        body: JSON.stringify({ username: 'admin', password: 'wrong' }),
+      });
+      assert.equal(r.status, 401);
+    }
+    const locked = await fetch(`${sbase}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.99' },
+      body: JSON.stringify({ username: 'admin', password: 'wrong' }),
+    });
+    assert.equal(locked.status, 429);
+  } finally {
+    await secured.stop();
+    await rm(tpDir, { recursive: true, force: true });
+  }
+});
+
+test('participant role action promotes/demotes moderator without changing lecturer', async () => {
+  const before = (await api('GET', '/api/mcus/hn1/conferences/1000')).body.participants;
+  const p102Before = before.find((p) => p.id === '102');
+  const p103Before = before.find((p) => p.id === '103');
+  assert.equal(p102Before.isLecturer, true);
+  assert.equal(p103Before.isModerator, false);
+
+  const promote = await api('POST', '/api/mcus/hn1/conferences/1000/participants/action', {
+    action: 'role',
+    ids: ['103'],
+    on: true,
+  });
+  assert.equal(promote.status, 200);
+
+  const afterPromote = (await api('GET', '/api/mcus/hn1/conferences/1000')).body.participants;
+  const p102Mid = afterPromote.find((p) => p.id === '102');
+  const p103Mid = afterPromote.find((p) => p.id === '103');
+  assert.equal(p103Mid.isModerator, true);
+  assert.equal(p103Mid.isLecturer, false);
+  assert.equal(p102Mid.isLecturer, true);
+
+  const demote = await api('POST', '/api/mcus/hn1/conferences/1000/participants/action', {
+    action: 'role',
+    ids: ['103'],
+    on: false,
+  });
+  assert.equal(demote.status, 200);
+
+  const afterDemote = (await api('GET', '/api/mcus/hn1/conferences/1000')).body.participants;
+  const p103After = afterDemote.find((p) => p.id === '103');
+  assert.equal(p103After.isModerator, false);
+  assert.equal(afterDemote.find((p) => p.id === '102').isLecturer, true);
+});

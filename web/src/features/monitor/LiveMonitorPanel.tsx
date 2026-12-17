@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type CSSProperties, type FC } from 'react';
+import { memo, useEffect, useRef, useState, type FC } from 'react';
 import { Maximize2, MonitorPlay, Play, RefreshCw, Square } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { opsApi } from '@/services';
@@ -131,8 +131,8 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
           <div
             ref={videoBoxRef}
             data-testid="live-monitor-backdrop"
+            className="w-full bg-[var(--surface-media)] flex items-center justify-center overflow-hidden"
             style={{
-              ...styles.videoBox,
               height: videoHeight ?? (isLive ? 210 : 156),
               ...(!isLive && backgroundUrl
                 ? {
@@ -148,12 +148,12 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
                 key={monKey}
                 src={mon.url}
                 title={t('monitor.iframeTitle', { conf: mon.conf || '' })}
-                style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
+                className="w-full h-full border-0 block"
                 allow="camera; microphone; autoplay; fullscreen; display-capture"
                 referrerPolicy="no-referrer"
               />
             ) : (
-              <div style={styles.standby}>
+              <div className="text-center py-2.5 px-3 flex flex-col items-center">
                 <MonitorPlay size={20} color="var(--text-accent)" />
                 <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-on-media)', marginTop: 4 }}>
                   {t('monitor.standbyTitle')}
@@ -167,7 +167,7 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
             )}
           </div>
 
-          <div style={styles.monControls}>
+          <div className="min-h-8 py-1 px-2 flex items-center justify-between gap-2 overflow-x-auto bg-[var(--surface-sub)] border-t border-[var(--border-subtle)]">
             <span
               style={{ fontSize: 11, color: isLive ? 'var(--text-success)' : 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}
               title={isLive ? t('monitor.watchingState', { conf: mon.conf || '' }) : t('monitor.readyState')}
@@ -216,19 +216,3 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
 };
 
 export const LiveMonitorPanel = memo(LiveMonitorPanelComponent);
-
-const styles: Record<string, CSSProperties> = {
-  videoBox: { width: '100%', backgroundColor: 'var(--surface-media)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  standby: { textAlign: 'center', padding: '10px 12px', display: 'flex', flexDirection: 'column', alignItems: 'center' },
-  monControls: {
-    minHeight: 32,
-    padding: '4px 8px',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    overflowX: 'auto',
-    backgroundColor: 'var(--surface-sub)',
-    borderTop: '1px solid var(--border-subtle)',
-  },
-};

@@ -270,8 +270,10 @@ export function registerConferenceRoutes(r: ApiRouter, { hub, userOf }: ApiDeps)
         }
         case 'lecturer':
           return a.setLecturer(c, list[0], on);
-        case 'role':
-          return a.setLecturer(c, list[0], body?.role === 'chair' || on);
+        case 'role': {
+          const role = body?.role === 'chair' || (body?.role !== 'participant' && on) ? 'chair' : 'participant';
+          return a.setParticipantRole(c, list, role);
+        }
         case 'giveFloor':
           await a.setMic(c, [list[0]], true);
           return a.setLecturer(c, list[0], true);

@@ -1,6 +1,19 @@
 import { HttpError, need, type ApiRouter } from '../router.ts';
 import type { ApiDeps } from './types.ts';
 
+const ALLOWED_LOGO_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.svg']);
+const ALLOWED_BG_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
+
+function normalizeUploadExt(raw: unknown, allowed: Set<string>, label: string): string {
+  const s = String(raw || '').trim().toLowerCase();
+  if (!s) throw new Error(`Thiếu phần mở rộng tệp cho ${label}`);
+  const ext = s.startsWith('.') ? s : `.${s}`;
+  if (!allowed.has(ext)) {
+    throw new Error(`Định dạng ${label} không được hỗ trợ (${[...allowed].join(', ')})`);
+  }
+  return ext;
+}
+
 export function registerBrandingRoutes(r: ApiRouter, { jsonStore, auditService, userOf }: ApiDeps) {
   r.get('/api/branding', () => jsonStore.getBranding());
 
@@ -18,11 +31,13 @@ export function registerBrandingRoutes(r: ApiRouter, { jsonStore, auditService, 
       let ext = '.png';
       if (m) {
         const sub = m[1].toLowerCase();
-        if (sub.includes('svg')) ext = '.svg';
-        else if (sub.includes('jpeg') || sub.includes('jpg')) ext = '.jpg';
-        else if (sub.includes('webp')) ext = '.webp';
+        if (sub === 'svg+xml' || sub === 'svg') ext = '.svg';
+        else if (sub === 'jpeg' || sub === 'jpg') ext = '.jpg';
+        else if (sub === 'webp') ext = '.webp';
+        else if (sub === 'png') ext = '.png';
+        else throw new Error('Chỉ hỗ trợ định dạng PNG, JPG, WEBP hoặc SVG cho logo');
       } else if (body.ext) {
-        ext = body.ext;
+        ext = normalizeUploadExt(body.ext, ALLOWED_LOGO_EXTS, 'logo');
       }
       const out = await jsonStore.saveLogo(base64, ext);
       await auditService.write(userOf(req), 'branding.logoUpload', { ext });
@@ -63,12 +78,12 @@ export function registerBrandingRoutes(r: ApiRouter, { jsonStore, auditService, 
       let ext = '.jpg';
       if (m) {
         const sub = m[1].toLowerCase();
-        if (sub.includes('png')) ext = '.png';
-        else if (sub.includes('webp')) ext = '.webp';
-        else if (sub.includes('jpeg') || sub.includes('jpg')) ext = '.jpg';
+        if (sub === 'png') ext = '.png';
+        else if (sub === 'webp') ext = '.webp';
+        else if (sub === 'jpeg' || sub === 'jpg') ext = '.jpg';
         else throw new Error('Chỉ hỗ trợ định dạng JPG, PNG hoặc WEBP cho hình nền');
       } else if (body.ext) {
-        ext = body.ext;
+        ext = normalizeUploadExt(body.ext, ALLOWED_BG_EXTS, 'hình nền');
       }
       const out = await jsonStore.saveBackground(base64, ext);
       await auditService.write(userOf(req), 'branding.backgroundUpload', { ext });

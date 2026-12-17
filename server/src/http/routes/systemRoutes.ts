@@ -9,7 +9,7 @@ const DEFAULT_SIP_PORT = 5060;
 const DEFAULT_GW_MAX_CALLS = 60;
 const DEFAULT_WEBHOOK_EVENTS = ['conference.started', 'conference.stopped'] as const;
 
-function isRestrictedWebhookHost(rawHost: string): boolean {
+function isRestrictedWebhookHost(rawHost: string, allowPrivate = false): boolean {
   const host = rawHost.replace(/^\[|\]$/g, '').toLowerCase();
   if (!host) return true;
   if (
@@ -29,16 +29,32 @@ function isRestrictedWebhookHost(rawHost: string): boolean {
   if (/^fe[89ab][0-9a-f]:/i.test(host)) {
     return true;
   }
-  // IPv4-mapped IPv6 (both dotted-quad and URL-normalized hex forms)
+  // IPv4-mapped IPv6 loopback / link-local / unspecified
   if (
     /^::ffff:(127\.|169\.254\.|0\.|7f[0-9a-f]{2}:|a9fe:|0{1,4}:0{1,4}$)/i.test(host)
   ) {
     return true;
   }
+  if (!allowPrivate) {
+    // RFC1918 private IPv4 ranges
+    if (/^10\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host) || /^192\.168\./.test(host)) {
+      return true;
+    }
+    // IPv6 ULA fc00::/7
+    if (/^f[cd][0-9a-f]{2}:/i.test(host)) {
+      return true;
+    }
+    // IPv4-mapped IPv6 RFC1918 (dotted-quad and URL-normalized hex forms)
+    if (
+      /^::ffff:(?:10\.|172\.(?:1[6-9]|2\d|3[01])\.|192\.168\.|a[0-9a-f]{2}:|ac1[0-9a-f]:|c0a8:)/i.test(host)
+    ) {
+      return true;
+    }
+  }
   return false;
 }
 
-function validateWebhookUrl(rawUrl: string): string {
+function validateWebhookUrl(rawUrl: string, allowPrivateWebhooks = false): string {
   const trimmed = String(rawUrl || '').trim();
   let parsed: URL;
   try {
@@ -52,13 +68,16 @@ function validateWebhookUrl(rawUrl: string): string {
   if (parsed.username || parsed.password) {
     throw new HttpError(400, 'Webhook URL không được chứa thông tin đăng nhập trực tiếp trong địa chỉ');
   }
-  if (isRestrictedWebhookHost(parsed.hostname)) {
-    throw new HttpError(400, 'Webhook URL không được trỏ tới địa chỉ nội bộ máy chủ (loopback / metadata)');
+  if (isRestrictedWebhookHost(parsed.hostname, allowPrivateWebhooks)) {
+    throw new HttpError(400, 'Webhook URL không được trỏ tới địa chỉ nội bộ hoặc mạng riêng (loopback / metadata / LAN)');
   }
   return parsed.toString();
 }
 
-export function registerSystemRoutes(r: ApiRouter, { hub, jsonStore, auditService, userOf, hashPassword }: ApiDeps) {
+export function registerSystemRoutes(
+  r: ApiRouter,
+  { hub, jsonStore, authService, auditService, userOf, hashPassword, allowPrivateWebhooks = false }: ApiDeps
+) {
   // ---------- System Status (Console Host CPU/RAM + MCU Nodes & Live MCU Gateways) ----------
   r.get('/api/mcus/:mcu/system/status', { perm: 'console' }, async ({ params }) => {
     const entry = mcuOf(hub, params);
@@ -195,7 +214,7 @@ export function registerSystemRoutes(r: ApiRouter, { hub, jsonStore, auditServic
   r.post('/api/mcus/:mcu/webhooks', { perm: 'admin' }, async ({ req, params, body }) => {
     mcuOf(hub, params);
     need(body, 'name', 'url');
-    const safeUrl = validateWebhookUrl(body.url);
+    const safeUrl = validateWebhookUrl(body.url, allowPrivateWebhooks);
     const payload = {
       name: String(body.name).trim(),
       url: safeUrl,
@@ -213,7 +232,7 @@ export function registerSystemRoutes(r: ApiRouter, { hub, jsonStore, auditServic
   r.patch('/api/mcus/:mcu/webhooks/:id', { perm: 'admin' }, async ({ req, params, body }) => {
     mcuOf(hub, params);
     const patch: Record<string, unknown> = { ...(body || {}) };
-    if (patch.url !== undefined) patch.url = validateWebhookUrl(String(patch.url));
+    if (patch.url !== undefined) patch.url = validateWebhookUrl(String(patch.url), allowPrivateWebhooks);
     return hub.act(
       { mcu: params.mcu, action: 'webhook.update', detail: { id: params.id }, user: userOf(req) },
       (a) => a.updateWebhook(params.id, patch)
@@ -259,11 +278,13 @@ export function registerSystemRoutes(r: ApiRouter, { hub, jsonStore, auditServic
       ? (type === 'apikey' ? `vtk_${randomBytes(24).toString('hex')}` : randomBytes(24).toString('hex'))
       : undefined;
     const secretHash = rawSecret ? await hashPassword(rawSecret) : undefined;
+    const keyPrefix = rawSecret && rawSecret.length >= 10 ? rawSecret.slice(0, 10) : undefined;
     const entry = await jsonStore.upsertOAuthKey({
       id: body.id || `key_${Date.now()}`,
       name: String(body.name).trim(),
       type,
       clientId: body.clientId || `vinteo_${randomBytes(6).toString('hex')}`,
+      keyPrefix,
       prefix: type === 'apikey' && rawSecret ? `${rawSecret.slice(0, 10)}...` : body.prefix,
       scopes: Array.isArray(body.scopes) ? body.scopes.map(String) : ['console:read', 'conference:control'],
       enabled: body.enabled !== false,
@@ -271,7 +292,7 @@ export function registerSystemRoutes(r: ApiRouter, { hub, jsonStore, auditServic
       lastUsedAt: body.lastUsedAt ?? null,
       secretHash,
     });
-    const clientIp = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || '127.0.0.1';
+    const clientIp = authService.getClientIp(req);
     await jsonStore.appendSecurityLog({
       id: `sec_${Date.now()}`,
       ts: Date.now(),

@@ -6,6 +6,7 @@ import type {
   ConferenceSummary,
   McuStatus,
   ParticipantInfo,
+  SseConferenceDeltaEvent,
 } from '@/types/vinteo';
 
 export interface SseConferencesEvent {
@@ -17,11 +18,14 @@ export interface SseConferenceEvent {
   id?: string;
   mcu: string;
   conf: string;
+  seq?: number;
   conference?: ConferenceSummary;
   participants?: ParticipantInfo[];
   layout?: ConferenceLayout | null;
   detail?: ConferenceDetail;
 }
+
+export type { SseConferenceDeltaEvent };
 
 export interface SseMcuStatusEvent {
   mcu: string;
@@ -38,6 +42,7 @@ export interface SseMcuErrorEvent {
 export interface SseHandlers {
   conferences?: (data: SseConferencesEvent) => void;
   conference?: (data: SseConferenceEvent) => void;
+  conferenceDelta?: (data: SseConferenceDeltaEvent) => void;
   mcuStatus?: (data: SseMcuStatusEvent) => void;
   audit?: (data: unknown) => void;
   groups?: (data: ConferenceGroupNode[]) => void;
@@ -52,6 +57,7 @@ export function openEvents(watch: string | null, handlers: SseHandlers): () => v
   const events: Array<keyof Omit<SseHandlers, 'online'>> = [
     'conferences',
     'conference',
+    'conferenceDelta',
     'mcuStatus',
     'audit',
     'groups',

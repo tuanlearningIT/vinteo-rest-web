@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type FC, type FormEvent } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type FC, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   BookOpen,
@@ -24,7 +24,22 @@ import { ContextMenu, useContextMenu } from '@/components/context-menu';
 import { buildAddressBookEntryMenuItems, buildAddressBookGroupMenuItems } from '@/components/context-menu/contextMenuActions';
 import { useListVirtualizer } from '@/hooks';
 import { useViewportTier } from '@/hooks/useViewportTier';
-import { opsApi } from '@/services';
+import {
+  useAddressbookQuery,
+  useDeleteAddressEntryMutation,
+  useDeleteAddressGroupMutation,
+  useDeleteMcuAccountGroupMutation,
+  useDeleteMcuAccountsMutation,
+  useDeleteMcuAddressBookContactMutation,
+  useMcuAccountGroupsQuery,
+  useMcuAccountsQuery,
+  useMcuAddressBookQuery,
+  useSaveAddressEntryMutation,
+  useSaveAddressGroupMutation,
+  useSaveMcuAccountGroupMutation,
+  useSaveMcuAccountMutation,
+  useSaveMcuAddressBookContactMutation,
+} from '@/queries';
 import type {
   AddressEntry,
   AddressGroup,
@@ -66,45 +81,68 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
   const { t } = useTranslation();
   const { isNarrowViewport } = useViewportTier();
   const [subTab, setSubTab] = useState<SubTab>(mcuId ? 'mcu-accounts' : 'console-shared');
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // --- MCU Native Accounts ---
-  const [accounts, setAccounts] = useState<VinteoAccountItem[]>([]);
+  const {
+    data: accounts = [],
+    isLoading: accLoading,
+    error: accQueryError,
+  } = useMcuAccountsQuery(mcuId, subTab === 'mcu-accounts' && !!mcuId);
+  const saveAccMut = useSaveMcuAccountMutation(mcuId);
+  const deleteAccsMut = useDeleteMcuAccountsMutation(mcuId);
   const [accQuery, setAccQuery] = useState('');
   const deferredAccQuery = useDeferredValue(accQuery);
-  const [accSelected, setAccSelected] = useState<Set<string>>(new Set());
+  const [accSelectedRaw, setAccSelected] = useState<Set<string>>(new Set());
   const [accEditNum, setAccEditNum] = useState<string | null>(null);
   const [accForm, setAccForm] = useState({ number: '', description: '', type: 'sip', email: '', bandwidth: 2048 });
-  const [accLoading, setAccLoading] = useState(false);
-  const [accSaving, setAccSaving] = useState(false);
+  const accSaving = saveAccMut.isPending;
   const [deleteAccTargets, setDeleteAccTargets] = useState<string[] | null>(null);
   const headCheckRef = useRef<HTMLInputElement | null>(null);
 
   // --- MCU Account Groups ---
-  const [accGroups, setAccGroups] = useState<VinteoAccountGroupItem[]>([]);
+  const {
+    data: accGroups = [],
+    isLoading: grpLoading,
+    error: grpQueryError,
+  } = useMcuAccountGroupsQuery(mcuId, subTab === 'mcu-groups' && !!mcuId);
+  const saveGrpMut = useSaveMcuAccountGroupMutation(mcuId);
+  const deleteGrpMut = useDeleteMcuAccountGroupMutation(mcuId);
   const [grpQuery, setGrpQuery] = useState('');
   const deferredGrpQuery = useDeferredValue(grpQuery);
-  const [grpLoading, setGrpLoading] = useState(false);
-  const [grpSaving, setGrpSaving] = useState(false);
+  const grpSaving = saveGrpMut.isPending;
   const [grpEditId, setGrpEditId] = useState<string | null>(null);
   const [grpForm, setGrpForm] = useState({ name: '', description: '', accounts: '' });
   const [deleteGrpTarget, setDeleteGrpTarget] = useState<VinteoAccountGroupItem | null>(null);
 
   // --- MCU Address Book ---
-  const [mcuAb, setMcuAb] = useState<VinteoAddressBookItem[]>([]);
+  const {
+    data: mcuAb = [],
+    isLoading: mcuAbLoading,
+    error: mcuAbQueryError,
+  } = useMcuAddressBookQuery(mcuId, subTab === 'mcu-addressbook' && !!mcuId);
+  const saveMcuAbMut = useSaveMcuAddressBookContactMutation(mcuId);
+  const deleteMcuAbMut = useDeleteMcuAddressBookContactMutation(mcuId);
   const [mcuAbQuery, setMcuAbQuery] = useState('');
   const deferredMcuAbQuery = useDeferredValue(mcuAbQuery);
-  const [mcuAbLoading, setMcuAbLoading] = useState(false);
-  const [mcuAbSaving, setMcuAbSaving] = useState(false);
+  const mcuAbSaving = saveMcuAbMut.isPending;
   const [mcuAbEditId, setMcuAbEditId] = useState<string | null>(null);
   const [mcuAbForm, setMcuAbForm] = useState({ name: '', number: '', protocol: 'SIP', description: '', group: '' });
   const [deleteMcuAbTarget, setDeleteMcuAbTarget] = useState<VinteoAddressBookItem | null>(null);
 
   // --- Console Shared Addressbook ---
-  const [ab, setAb] = useState<SharedAddressbook>({ groups: [], entries: [] });
+  const {
+    data: abData,
+    isLoading: sharedLoading,
+    error: sharedQueryError,
+  } = useAddressbookQuery(subTab === 'console-shared');
+  const ab: SharedAddressbook = useMemo(() => abData ?? { groups: [], entries: [] }, [abData]);
+  const saveSharedGroupMut = useSaveAddressGroupMutation();
+  const deleteSharedGroupMut = useDeleteAddressGroupMutation();
+  const saveSharedEntryMut = useSaveAddressEntryMutation();
+  const deleteSharedEntryMut = useDeleteAddressEntryMutation();
   const [sharedQuery, setSharedQuery] = useState('');
   const deferredSharedQuery = useDeferredValue(sharedQuery);
-  const [sharedLoading, setSharedLoading] = useState(false);
   const [groupName, setGroupName] = useState('');
   const [groupParentId, setGroupParentId] = useState('');
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
@@ -112,83 +150,34 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [entry, setEntry] = useState({ name: '', address: '', protocol: 'SIP' as 'SIP' | 'H323', groupId: '' });
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
-  const [savingGroup, setSavingGroup] = useState(false);
-  const [savingEntry, setSavingEntry] = useState(false);
+  const savingGroup = saveSharedGroupMut.isPending;
+  const savingEntry = saveSharedEntryMut.isPending;
   const [deletingEntryId, setDeletingEntryId] = useState<string | null>(null);
   const [deleteSharedGroupTarget, setDeleteSharedGroupTarget] = useState<AddressGroup | null>(null);
   const [deleteSharedEntryTarget, setDeleteSharedEntryTarget] = useState<AddressEntry | null>(null);
   const { menuState, openMenu, closeMenu } = useContextMenu();
 
-  const loadConsoleAb = useCallback(async () => {
-    setSharedLoading(true);
-    setError(null);
-    try {
-      setAb(await opsApi.addressbook());
-    } catch (err) {
-      setError(getErrorMessage(err, t('admin.addressbook.loadSharedError')));
-    } finally {
-      setSharedLoading(false);
-    }
-  }, [t]);
+  const error =
+    actionError ||
+    (subTab === 'mcu-accounts' && accQueryError
+      ? `${t('admin.addressbook.loadAccountsError')}: ${getErrorMessage(accQueryError)}`
+      : null) ||
+    (subTab === 'mcu-groups' && grpQueryError
+      ? `${t('admin.addressbook.loadGroupsError')}: ${getErrorMessage(grpQueryError)}`
+      : null) ||
+    (subTab === 'mcu-addressbook' && mcuAbQueryError
+      ? `${t('admin.addressbook.loadContactsError')}: ${getErrorMessage(mcuAbQueryError)}`
+      : null) ||
+    (subTab === 'console-shared' && sharedQueryError
+      ? getErrorMessage(sharedQueryError, t('admin.addressbook.loadSharedError'))
+      : null);
 
-  const loadMcuAccounts = useCallback(async () => {
-    if (!mcuId) return;
-    setAccLoading(true);
-    setError(null);
-    try {
-      const list = await opsApi.mcuAccounts(mcuId);
-      const next = Array.isArray(list) ? list : [];
-      setAccounts(next);
-      const validNums = new Set(next.map((a) => a.number));
-      setAccSelected((prev) => {
-        if (prev.size === 0) return prev;
-        const pruned = new Set(Array.from(prev).filter((n) => validNums.has(n)));
-        return pruned.size === prev.size ? prev : pruned;
-      });
-    } catch (err) {
-      setError(`${t('admin.addressbook.loadAccountsError')}: ${getErrorMessage(err)}`);
-    } finally {
-      setAccLoading(false);
-    }
-  }, [mcuId, t]);
-
-  const loadMcuGroups = useCallback(async () => {
-    if (!mcuId) return;
-    setGrpLoading(true);
-    setError(null);
-    try {
-      const list = await opsApi.mcuAccountGroups(mcuId);
-      setAccGroups(Array.isArray(list) ? list : []);
-    } catch (err) {
-      setError(`${t('admin.addressbook.loadGroupsError')}: ${getErrorMessage(err)}`);
-    } finally {
-      setGrpLoading(false);
-    }
-  }, [mcuId, t]);
-
-  const loadMcuAb = useCallback(async () => {
-    if (!mcuId) return;
-    setMcuAbLoading(true);
-    setError(null);
-    try {
-      const list = await opsApi.mcuAddressBook(mcuId);
-      setMcuAb(Array.isArray(list) ? list : []);
-    } catch (err) {
-      setError(`${t('admin.addressbook.loadContactsError')}: ${getErrorMessage(err)}`);
-    } finally {
-      setMcuAbLoading(false);
-    }
-  }, [mcuId, t]);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      if (subTab === 'console-shared') void loadConsoleAb();
-      else if (subTab === 'mcu-accounts') void loadMcuAccounts();
-      else if (subTab === 'mcu-groups') void loadMcuGroups();
-      else if (subTab === 'mcu-addressbook') void loadMcuAb();
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [subTab, loadConsoleAb, loadMcuAccounts, loadMcuGroups, loadMcuAb]);
+  const validAccNumbers = useMemo(() => new Set(accounts.map((a) => a.number)), [accounts]);
+  const accSelected = useMemo(() => {
+    if (accSelectedRaw.size === 0) return accSelectedRaw;
+    const pruned = new Set(Array.from(accSelectedRaw).filter((n) => validAccNumbers.has(n)));
+    return pruned.size === accSelectedRaw.size ? accSelectedRaw : pruned;
+  }, [accSelectedRaw, validAccNumbers]);
 
   const filteredAccounts = useMemo(() => {
     const q = deferredAccQuery.trim().toLowerCase();
@@ -247,8 +236,7 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
   const saveMcuAccount = async (e: FormEvent) => {
     e.preventDefault();
     if (!mcuId || accSaving || !accForm.number.trim()) return;
-    setAccSaving(true);
-    setError(null);
+    setActionError(null);
     try {
       const body: Partial<VinteoAccountItem> = {
         number: accForm.number.trim(),
@@ -258,29 +246,25 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
         email: accForm.email.trim() || undefined,
         bandwidth: Number(accForm.bandwidth) || 2048,
       };
+      await saveAccMut.mutateAsync({ editNumber: accEditNum, body });
       if (accEditNum) {
-        await opsApi.updateMcuAccount(mcuId, accEditNum, body);
         say?.(t('admin.addressbook.accUpdated', { number: accEditNum }));
       } else {
-        await opsApi.createMcuAccount(mcuId, body);
         say?.(t('admin.addressbook.accCreated', { number: body.number }));
       }
       setAccEditNum(null);
       setAccForm({ number: '', description: '', type: 'sip', email: '', bandwidth: 2048 });
-      await loadMcuAccounts();
       onRefreshData();
     } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setAccSaving(false);
+      setActionError(getErrorMessage(err));
     }
   };
 
   const bulkDeleteAccounts = async (numbers: string[]) => {
     if (!mcuId || numbers.length === 0) return;
-    setError(null);
+    setActionError(null);
     try {
-      await opsApi.deleteMcuAccounts(mcuId, numbers);
+      await deleteAccsMut.mutateAsync(numbers);
       setAccSelected((prev) => {
         const next = new Set(prev);
         for (const n of numbers) next.delete(n);
@@ -291,10 +275,9 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
         setAccForm({ number: '', description: '', type: 'sip', email: '', bandwidth: 2048 });
       }
       say?.(t('admin.addressbook.accBulkDeleted', { count: numbers.length }));
-      await loadMcuAccounts();
       onRefreshData();
     } catch (err) {
-      setError(getErrorMessage(err));
+      setActionError(getErrorMessage(err));
     }
   };
 
@@ -302,8 +285,7 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
   const saveMcuGroup = async (e: FormEvent) => {
     e.preventDefault();
     if (!mcuId || grpSaving || !grpForm.name.trim()) return;
-    setGrpSaving(true);
-    setError(null);
+    setActionError(null);
     try {
       const uniqueAccounts = Array.from(
         new Set(
@@ -318,20 +300,12 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
         description: grpForm.description.trim() || undefined,
         accounts: uniqueAccounts,
       };
-      if (grpEditId) {
-        await opsApi.updateMcuAccountGroup(mcuId, grpEditId, payload);
-        say?.(t('admin.addressbook.grpUpdated', { name: payload.name }));
-      } else {
-        await opsApi.createMcuAccountGroup(mcuId, payload);
-        say?.(t('admin.addressbook.grpCreated', { name: payload.name }));
-      }
+      await saveGrpMut.mutateAsync({ editId: grpEditId, body: payload });
+      say?.(grpEditId ? t('admin.addressbook.grpUpdated', { name: payload.name }) : t('admin.addressbook.grpCreated', { name: payload.name }));
       setGrpEditId(null);
       setGrpForm({ name: '', description: '', accounts: '' });
-      await loadMcuGroups();
     } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setGrpSaving(false);
+      setActionError(getErrorMessage(err));
     }
   };
 
@@ -339,8 +313,7 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
   const saveMcuContact = async (e: FormEvent) => {
     e.preventDefault();
     if (!mcuId || mcuAbSaving || !mcuAbForm.name.trim() || !mcuAbForm.number.trim()) return;
-    setMcuAbSaving(true);
-    setError(null);
+    setActionError(null);
     try {
       const payload: Partial<VinteoAddressBookItem> = {
         name: mcuAbForm.name.trim(),
@@ -349,20 +322,12 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
         description: mcuAbForm.description.trim() || undefined,
         group: mcuAbForm.group.trim() || undefined,
       };
-      if (mcuAbEditId) {
-        await opsApi.updateMcuAddressBookContact(mcuId, mcuAbEditId, payload);
-        say?.(t('admin.addressbook.ctUpdated', { name: payload.name }));
-      } else {
-        await opsApi.createMcuAddressBookContact(mcuId, payload);
-        say?.(t('admin.addressbook.ctCreated', { name: payload.name }));
-      }
+      await saveMcuAbMut.mutateAsync({ editId: mcuAbEditId, body: payload });
+      say?.(mcuAbEditId ? t('admin.addressbook.ctUpdated', { name: payload.name }) : t('admin.addressbook.ctCreated', { name: payload.name }));
       setMcuAbEditId(null);
       setMcuAbForm({ name: '', number: '', protocol: 'SIP', description: '', group: '' });
-      await loadMcuAb();
     } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setMcuAbSaving(false);
+      setActionError(getErrorMessage(err));
     }
   };
 
@@ -448,10 +413,9 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
   const handleSaveGroup = async (e: FormEvent) => {
     e.preventDefault();
     if (savingGroup || !groupName.trim()) return;
-    setError(null);
-    setSavingGroup(true);
+    setActionError(null);
     try {
-      await opsApi.saveAddressGroup({
+      await saveSharedGroupMut.mutateAsync({
         ...(editingGroupId ? { id: editingGroupId } : {}),
         name: groupName.trim(),
         parentId: groupParentId || null,
@@ -460,34 +424,29 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
       setGroupParentId('');
       setEditingGroupId(null);
       onRefreshData();
-      await loadConsoleAb();
     } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setSavingGroup(false);
+      setActionError(getErrorMessage(err));
     }
   };
 
   const handleDeleteGroup = async (g: AddressGroup) => {
-    setError(null);
+    setActionError(null);
     try {
-      await opsApi.deleteAddressGroup(g.id);
+      await deleteSharedGroupMut.mutateAsync(g.id);
       if (selectedGroupId === g.id) setSelectedGroupId(null);
       if (entry.groupId === g.id) setEntry((cur) => ({ ...cur, groupId: '' }));
       onRefreshData();
-      await loadConsoleAb();
     } catch (err) {
-      setError(getErrorMessage(err));
+      setActionError(getErrorMessage(err));
     }
   };
 
   const handleSaveEntry = async (e: FormEvent) => {
     e.preventDefault();
     if (savingEntry || !entry.name.trim() || !entry.address.trim()) return;
-    setError(null);
-    setSavingEntry(true);
+    setActionError(null);
     try {
-      await opsApi.saveAddressEntry(
+      await saveSharedEntryMut.mutateAsync(
         editingEntryId
           ? { id: editingEntryId, ...entry, groupId: entry.groupId || null }
           : { ...entry, groupId: entry.groupId || null }
@@ -495,28 +454,24 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
       setEntry({ name: '', address: '', protocol: 'SIP', groupId: selectedGroupId || '' });
       setEditingEntryId(null);
       onRefreshData();
-      await loadConsoleAb();
     } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setSavingEntry(false);
+      setActionError(getErrorMessage(err));
     }
   };
 
   const handleDeleteEntry = async (item: AddressEntry) => {
     if (deletingEntryId) return;
     setDeletingEntryId(item.id);
-    setError(null);
+    setActionError(null);
     try {
-      await opsApi.deleteAddressEntry(item.id);
+      await deleteSharedEntryMut.mutateAsync(item.id);
       if (editingEntryId === item.id) {
         setEditingEntryId(null);
         setEntry({ name: '', address: '', protocol: 'SIP', groupId: selectedGroupId || '' });
       }
       onRefreshData();
-      await loadConsoleAb();
     } catch (err) {
-      setError(getErrorMessage(err));
+      setActionError(getErrorMessage(err));
     } finally {
       setDeletingEntryId(null);
     }
@@ -1365,16 +1320,16 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
           onConfirm={async () => {
             const target = deleteGrpTarget;
             setDeleteGrpTarget(null);
+            setActionError(null);
             try {
-              await opsApi.deleteMcuAccountGroup(mcuId, target.id);
+              await deleteGrpMut.mutateAsync(target.id);
               if (grpEditId === target.id) {
                 setGrpEditId(null);
                 setGrpForm({ name: '', description: '', accounts: '' });
               }
               say?.(t('admin.addressbook.grpDeleted', { name: target.name }));
-              await loadMcuGroups();
             } catch (err) {
-              setError(getErrorMessage(err));
+              setActionError(getErrorMessage(err));
             }
           }}
         />
@@ -1390,16 +1345,16 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
           onConfirm={async () => {
             const target = deleteMcuAbTarget;
             setDeleteMcuAbTarget(null);
+            setActionError(null);
             try {
-              await opsApi.deleteMcuAddressBookContact(mcuId, target.id);
+              await deleteMcuAbMut.mutateAsync(target.id);
               if (mcuAbEditId === target.id) {
                 setMcuAbEditId(null);
                 setMcuAbForm({ name: '', number: '', protocol: 'SIP', description: '', group: '' });
               }
               say?.(t('admin.addressbook.ctDeleted', { name: target.name }));
-              await loadMcuAb();
             } catch (err) {
-              setError(getErrorMessage(err));
+              setActionError(getErrorMessage(err));
             }
           }}
         />

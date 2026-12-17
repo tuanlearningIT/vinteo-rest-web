@@ -1,10 +1,18 @@
-import { useCallback, useEffect, useState, type FC, type FormEvent } from 'react';
+import { useState, type FC, type FormEvent } from 'react';
 import { Copy, KeyRound, Plus, Power, Server, Shield, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { VirtualSpacerRow } from '@/components/VirtualSpacerRow';
+import { useListVirtualizer } from '@/hooks';
 import { getIntlLocale } from '@/i18n';
-import { useDeleteOAuthKeyMutation, useOAuthKeysQuery, useSaveOAuthKeyMutation } from '@/queries';
-import { opsApi } from '@/services';
-import type { VinteoApiKeyItem } from '@/types/vinteo';
+import {
+  useCreateMcuApiKeyMutation,
+  useDeleteMcuApiKeyMutation,
+  useDeleteOAuthKeyMutation,
+  useMcuApiKeysQuery,
+  useOAuthKeysQuery,
+  useSaveOAuthKeyMutation,
+  useUpdateMcuApiKeyMutation,
+} from '@/queries';
 import { getErrorMessage } from '@/utils/formatters';
 
 export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' | 'warn' | 'error') => void }> = ({
@@ -23,32 +31,34 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
   const [createdSecret, setCreatedSecret] = useState<string | null>(null);
 
   // --- MCU Vinteo API Keys (/api/v2/apiKeys) ---
-  const [mcuKeys, setMcuKeys] = useState<VinteoApiKeyItem[]>([]);
-  const [mcuLoading, setMcuLoading] = useState(false);
+  const { data: mcuKeys = [], isLoading: mcuLoading } = useMcuApiKeysQuery(mcuId, tab === 'mcu' && !!mcuId);
+  const createMcuKeyMut = useCreateMcuApiKeyMutation(mcuId);
+  const updateMcuKeyMut = useUpdateMcuApiKeyMutation(mcuId);
+  const deleteMcuKeyMut = useDeleteMcuApiKeyMutation(mcuId);
+
   const [mcuKeyName, setMcuKeyName] = useState('');
   const [mcuKeyDesc, setMcuKeyDesc] = useState('');
   const [createdMcuToken, setCreatedMcuToken] = useState<string | null>(null);
 
-  const loadMcuKeys = useCallback(async () => {
-    if (!mcuId) return;
-    setMcuLoading(true);
-    try {
-      const list = await opsApi.mcuApiKeys(mcuId);
-      setMcuKeys(Array.isArray(list) ? list : []);
-    } catch (err) {
-      say(getErrorMessage(err, t('admin.oauthKeys.mcuLoadError')), 'error');
-    } finally {
-      setMcuLoading(false);
-    }
-  }, [mcuId, say, t]);
+  const {
+    containerRef: consoleTableRef,
+    isVirtualized: consoleIsVirtualized,
+    handleScroll: consoleHandleScroll,
+    visibleItems: consoleVisibleItems,
+    topSpacerHeight: consoleTopSpacerHeight,
+    bottomSpacerHeight: consoleBottomSpacerHeight,
+    rowHeight: consoleRowHeight,
+  } = useListVirtualizer(keys, { rowHeight: 44, threshold: 30, resetKey: 'console-keys' });
 
-  useEffect(() => {
-    if (tab !== 'mcu' || !mcuId) return;
-    const timer = window.setTimeout(() => {
-      void loadMcuKeys();
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [tab, mcuId, loadMcuKeys]);
+  const {
+    containerRef: mcuTableRef,
+    isVirtualized: mcuIsVirtualized,
+    handleScroll: mcuHandleScroll,
+    visibleItems: mcuVisibleItems,
+    topSpacerHeight: mcuTopSpacerHeight,
+    bottomSpacerHeight: mcuBottomSpacerHeight,
+    rowHeight: mcuRowHeight,
+  } = useListVirtualizer(mcuKeys, { rowHeight: 44, threshold: 30, resetKey: `mcu-keys:${mcuId}` });
 
   const submitConsole = async (e: FormEvent) => {
     e.preventDefault();
@@ -76,7 +86,7 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
     e.preventDefault();
     if (!mcuId || !mcuKeyName.trim()) return;
     try {
-      const created = await opsApi.createMcuApiKey(mcuId, {
+      const created = await createMcuKeyMut.mutateAsync({
         name: mcuKeyName.trim(),
         description: mcuKeyDesc.trim() || undefined,
       });
@@ -84,7 +94,6 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
       setMcuKeyDesc('');
       if (created?.token) setCreatedMcuToken(created.token);
       say(t('admin.oauthKeys.mcuCreated'));
-      await loadMcuKeys();
     } catch (err) {
       say(getErrorMessage(err, t('admin.oauthKeys.mcuCreateError')), 'error');
     }
@@ -167,8 +176,13 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
             </div>
           )}
 
-          <div className="rmx-table-wrap" style={{ flex: 1, minHeight: 180, overflow: 'auto' }}>
-            <table className="rmx-table rmx-grid">
+          <div
+            ref={consoleTableRef}
+            className="rmx-table-wrap"
+            style={{ flex: 1, minHeight: 180, overflow: 'auto' }}
+            onScroll={consoleIsVirtualized ? consoleHandleScroll : undefined}
+          >
+            <table className="rmx-table rmx-grid rmx-table--vrow-44">
               <thead>
                 <tr>
                   <th>{t('admin.oauthKeys.colName')}</th>
@@ -187,29 +201,33 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
                     </td>
                   </tr>
                 ) : (
-                  keys.map((k) => (
-                    <tr key={k.id}>
-                      <td style={{ fontWeight: 700 }}>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                          <KeyRound size={12} color="var(--text-accent)" /> {k.name}
-                        </span>
-                      </td>
-                      <td><span className="ops-badge ops-badge--sky">{k.type.toUpperCase()}</span></td>
-                      <td className="ops-mono" style={{ fontSize: 11 }}>{k.clientId}</td>
-                      <td className="ops-mono" style={{ fontSize: 10.5 }}>{k.scopes.join(', ')}</td>
-                      <td className="ops-mono" style={{ fontSize: 11 }}>{new Date(k.createdAt).toLocaleDateString(getIntlLocale())}</td>
-                      <td style={{ textAlign: 'right' }}>
-                        <button
-                          type="button"
-                          aria-label={t('admin.oauthKeys.revokeAria', { name: k.name })}
-                          className="ops-btn ops-btn--xs ops-btn--red-soft"
-                          onClick={() => void handleDeleteConsole(k.id)}
-                        >
-                          <Trash2 size={11} />
-                        </button>
-                      </td>
-                    </tr>
-                  ))
+                  <>
+                    <VirtualSpacerRow height={consoleTopSpacerHeight} colSpan={6} rowHeight={consoleRowHeight} />
+                    {consoleVisibleItems.map((k) => (
+                      <tr key={k.id}>
+                        <td style={{ fontWeight: 700 }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            <KeyRound size={12} color="var(--text-accent)" /> {k.name}
+                          </span>
+                        </td>
+                        <td><span className="ops-badge ops-badge--sky">{k.type.toUpperCase()}</span></td>
+                        <td className="ops-mono" style={{ fontSize: 11 }}>{k.clientId}</td>
+                        <td className="ops-mono" style={{ fontSize: 10.5 }}>{k.scopes.join(', ')}</td>
+                        <td className="ops-mono" style={{ fontSize: 11 }}>{new Date(k.createdAt).toLocaleDateString(getIntlLocale())}</td>
+                        <td style={{ textAlign: 'right' }}>
+                          <button
+                            type="button"
+                            aria-label={t('admin.oauthKeys.revokeAria', { name: k.name })}
+                            className="ops-btn ops-btn--xs ops-btn--red-soft"
+                            onClick={() => void handleDeleteConsole(k.id)}
+                          >
+                            <Trash2 size={11} />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    <VirtualSpacerRow height={consoleBottomSpacerHeight} colSpan={6} rowHeight={consoleRowHeight} />
+                  </>
                 )}
               </tbody>
             </table>
@@ -244,7 +262,7 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
                 placeholder={t('admin.oauthKeys.mcuDescPlaceholder')}
               />
             </label>
-            <button type="submit" className="ops-btn ops-btn--sm ops-btn--primary">
+            <button type="submit" className="ops-btn ops-btn--sm ops-btn--primary" disabled={createMcuKeyMut.isPending}>
               <Plus size={12} /> {t('admin.oauthKeys.mcuCreateBtn')}
             </button>
           </form>
@@ -271,8 +289,13 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
             </div>
           )}
 
-          <div className="rmx-table-wrap" style={{ flex: 1, minHeight: 180, overflow: 'auto' }}>
-            <table className="rmx-table rmx-grid">
+          <div
+            ref={mcuTableRef}
+            className="rmx-table-wrap"
+            style={{ flex: 1, minHeight: 180, overflow: 'auto' }}
+            onScroll={mcuIsVirtualized ? mcuHandleScroll : undefined}
+          >
+            <table className="rmx-table rmx-grid rmx-table--vrow-44">
               <thead>
                 <tr>
                   <th>{t('admin.oauthKeys.colKeyName')}</th>
@@ -290,57 +313,59 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
                     </td>
                   </tr>
                 ) : (
-                  mcuKeys.map((k) => (
-                    <tr key={k.id}>
-                      <td style={{ fontWeight: 700 }}>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                          <KeyRound size={12} color="var(--text-accent)" /> {k.name}
-                        </span>
-                      </td>
-                      <td>{k.description || '—'}</td>
-                      <td className="ops-mono" style={{ fontSize: 11 }}>{k.prefix || k.id}</td>
-                      <td>
-                        <span className={`ops-badge ${k.enabled !== false ? 'ops-badge--emerald' : 'ops-badge--red'}`}>
-                          {k.enabled !== false ? t('admin.oauthKeys.keyEnabledOn') : t('admin.oauthKeys.keyEnabledOff')}
-                        </span>
-                      </td>
-                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                        <div style={{ display: 'inline-flex', gap: 4 }}>
-                          <button
-                            type="button"
-                            className="ops-btn ops-btn--xs"
-                            title={k.enabled !== false ? t('admin.oauthKeys.toggleOffTitle') : t('admin.oauthKeys.toggleOnTitle')}
-                            onClick={async () => {
-                              try {
-                                await opsApi.updateMcuApiKey(mcuId, k.id, { enabled: k.enabled === false });
-                                await loadMcuKeys();
-                              } catch (err) {
-                                say(getErrorMessage(err), 'error');
-                              }
-                            }}
-                          >
-                            <Power size={11} />
-                          </button>
-                          <button
-                            type="button"
-                            className="ops-btn ops-btn--xs ops-btn--red-soft"
-                            title={t('admin.oauthKeys.revokeMcuTitle')}
-                            onClick={async () => {
-                              try {
-                                await opsApi.deleteMcuApiKey(mcuId, k.id);
-                                say(t('admin.oauthKeys.mcuRevoked', { name: k.name }));
-                                await loadMcuKeys();
-                              } catch (err) {
-                                say(getErrorMessage(err), 'error');
-                              }
-                            }}
-                          >
-                            <Trash2 size={11} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
+                  <>
+                    <VirtualSpacerRow height={mcuTopSpacerHeight} colSpan={5} rowHeight={mcuRowHeight} />
+                    {mcuVisibleItems.map((k) => (
+                      <tr key={k.id}>
+                        <td style={{ fontWeight: 700 }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            <KeyRound size={12} color="var(--text-accent)" /> {k.name}
+                          </span>
+                        </td>
+                        <td>{k.description || '—'}</td>
+                        <td className="ops-mono" style={{ fontSize: 11 }}>{k.prefix || k.id}</td>
+                        <td>
+                          <span className={`ops-badge ${k.enabled !== false ? 'ops-badge--emerald' : 'ops-badge--red'}`}>
+                            {k.enabled !== false ? t('admin.oauthKeys.keyEnabledOn') : t('admin.oauthKeys.keyEnabledOff')}
+                          </span>
+                        </td>
+                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          <div style={{ display: 'inline-flex', gap: 4 }}>
+                            <button
+                              type="button"
+                              className="ops-btn ops-btn--xs"
+                              title={k.enabled !== false ? t('admin.oauthKeys.toggleOffTitle') : t('admin.oauthKeys.toggleOnTitle')}
+                              onClick={async () => {
+                                try {
+                                  await updateMcuKeyMut.mutateAsync({ id: k.id, patch: { enabled: k.enabled === false } });
+                                } catch (err) {
+                                  say(getErrorMessage(err), 'error');
+                                }
+                              }}
+                            >
+                              <Power size={11} />
+                            </button>
+                            <button
+                              type="button"
+                              className="ops-btn ops-btn--xs ops-btn--red-soft"
+                              title={t('admin.oauthKeys.revokeMcuTitle')}
+                              onClick={async () => {
+                                try {
+                                  await deleteMcuKeyMut.mutateAsync(k.id);
+                                  say(t('admin.oauthKeys.mcuRevoked', { name: k.name }));
+                                } catch (err) {
+                                  say(getErrorMessage(err), 'error');
+                                }
+                              }}
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                    <VirtualSpacerRow height={mcuBottomSpacerHeight} colSpan={5} rowHeight={mcuRowHeight} />
+                  </>
                 )}
               </tbody>
             </table>

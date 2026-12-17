@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type CSSProperties, type FC } from 'react';
+import { memo, useEffect, useRef, useState, type FC } from 'react';
 import {
   Activity,
   Bell,
@@ -33,7 +33,6 @@ import { useTranslation } from 'react-i18next';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { useViewportTier } from '@/hooks/useViewportTier';
 import { translateRole } from '@/i18n';
-import { Z_INDEX } from '@/styles/zIndex';
 import { STORAGE_KEYS, type AdminModuleKey, type AlertItem, type AuthUser, type BrandingConfig, type Permission, type ThemeMode } from '@/types/vinteo';
 import { formatTimeVi, readStorage, writeStorage } from '@/utils/formatters';
 
@@ -141,32 +140,33 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
   };
 
   const brandEl = (
-    <div style={styles.brand}>
+    <div className="flex items-center gap-[7px] min-w-[22px] overflow-hidden">
       {branding?.logoUrl ? (
-        <img src={branding.logoUrl} alt="" referrerPolicy="no-referrer" style={styles.brandLogo} />
+        <img src={branding.logoUrl} alt="" referrerPolicy="no-referrer" className="w-[22px] h-[22px] object-contain shrink-0" />
       ) : (
-        <div style={styles.brandEmblem}>
+        <div className="w-[22px] h-[22px] bg-[var(--rmx-brandbar-emblem-bg)] border border-[var(--rmx-brandbar-emblem-border)] inline-flex items-center justify-center shrink-0">
           <Radio size={13} color="var(--rmx-brandbar-emblem-fg)" />
         </div>
       )}
-      <span style={styles.brandTitle} title={appName}>{appName}</span>
+      <span
+        className="text-xs font-extrabold tracking-[-0.02em] text-[var(--rmx-brandbar-fg)] whitespace-nowrap overflow-hidden text-ellipsis"
+        title={appName}
+      >
+        {appName}
+      </span>
     </div>
   );
 
-  const menuDropdownStyle: CSSProperties = isNarrowViewport
-    ? {
-        ...styles.dropdown,
-        left: 6,
-        minWidth: 0,
-        width: 'min(300px, calc(100vw / var(--ui-zoom, 1) - 12px))',
-        maxWidth: 'calc(100vw / var(--ui-zoom, 1) - 12px)',
-        maxHeight: 'calc(72vh / var(--ui-zoom, 1))',
-        overflowY: 'auto',
-      }
-    : styles.dropdown;
+  const menuDropdownCls = isNarrowViewport
+    ? 'ops-popover !absolute top-[calc(100%+4px)] left-1.5 min-w-0 w-[min(300px,calc(100vw/var(--ui-zoom,1)-12px))] max-w-[calc(100vw/var(--ui-zoom,1)-12px)] max-h-[calc(72vh/var(--ui-zoom,1))] overflow-y-auto !p-1 z-[var(--z-popover)] flex flex-col gap-px'
+    : 'ops-popover !absolute top-[calc(100%+4px)] left-0 min-w-[248px] !p-1 z-[var(--z-popover)] flex flex-col gap-px';
+
+  const dropItemCls =
+    'ops-menu-item !flex !items-center !gap-2 !px-[9px] !py-1.5 !border-0 !bg-transparent text-[var(--text-primary)] !text-xs !font-medium cursor-pointer text-left w-full';
+  const menuWrapCls = isNarrowViewport ? 'static shrink-0' : 'relative shrink-0';
 
   const viewMenuEl = (
-    <div style={isNarrowViewport ? styles.menuWrapStatic : styles.menuWrap} data-header-menu="view">
+    <div className={menuWrapCls} data-header-menu="view">
           <button
             type="button"
             aria-haspopup="menu"
@@ -177,8 +177,8 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
             {t('header.viewMenu')}
           </button>
           {openMenu === 'view' && (
-            <div className="ops-popover" style={menuDropdownStyle}>
-              <div style={styles.zoomRow}>
+            <div className={menuDropdownCls}>
+              <div className="flex items-center justify-between gap-2 px-[9px] py-[5px] text-xs font-medium text-[var(--text-primary)]">
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                   <ZoomIn size={13} color="var(--text-accent)" /> {t('header.zoomScale')}
                 </span>
@@ -188,11 +188,10 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
                   ))}
                 </select>
               </div>
-              <div style={styles.dropDivider} />
+              <div className="h-px bg-[var(--border-subtle)] my-1 mx-[5px]" />
               <button
                 type="button"
-                className="ops-menu-item"
-                style={styles.dropItem}
+                className={dropItemCls}
                 onClick={() => {
                   setZoom('100%');
                   onResetLayout?.();
@@ -208,7 +207,7 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
   );
 
   const adminMenuEl = (
-    <div style={isNarrowViewport ? styles.menuWrapStatic : styles.menuWrap} data-header-menu="admin">
+    <div className={menuWrapCls} data-header-menu="admin">
           <button
             type="button"
             aria-haspopup="menu"
@@ -219,83 +218,82 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
             {t('header.adminMenu')}
           </button>
           {openMenu === 'admin' && (
-            <div className="ops-popover" style={menuDropdownStyle}>
+            <div className={menuDropdownCls}>
               {hasPerm('console') && (
-                <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('schedule')}>
+                <button type="button" className={dropItemCls} onClick={() => openAdmin('schedule')}>
                   <CalendarClock size={13} color="var(--text-accent)" /> {t('header.adminItems.schedule')}
                 </button>
               )}
               {hasPerm('console') && (
-                <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('addressbook')}>
+                <button type="button" className={dropItemCls} onClick={() => openAdmin('addressbook')}>
                   <BookUser size={13} color="var(--text-accent)" /> {t('header.adminItems.addressbook')}
                 </button>
               )}
               {hasPerm('console') && (
-                <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('templates')}>
+                <button type="button" className={dropItemCls} onClick={() => openAdmin('templates')}>
                   <FileText size={13} color="var(--text-accent)" /> {t('header.adminItems.templates')}
                 </button>
               )}
               {hasPerm('console') && (
-                <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('conferences')}>
+                <button type="button" className={dropItemCls} onClick={() => openAdmin('conferences')}>
                   <Server size={13} color="var(--text-accent)" /> {t('header.adminItems.conferences')}
                 </button>
               )}
-              <div style={styles.dropDivider} />
+              <div className="h-px bg-[var(--border-subtle)] my-1 mx-[5px]" />
               {hasPerm('audit.view') && (
-                <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('audit')}>
+                <button type="button" className={dropItemCls} onClick={() => openAdmin('audit')}>
                   <FileClock size={13} color="var(--text-muted)" /> {t('header.adminItems.audit')}
                 </button>
               )}
               {hasPerm('audit.view') && (
-                <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('cdr')}>
+                <button type="button" className={dropItemCls} onClick={() => openAdmin('cdr')}>
                   <History size={13} color="var(--text-muted)" /> {t('header.adminItems.cdr')}
                 </button>
               )}
               {hasPerm('audit.view') && (
                 <>
-                  <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('security-logs')}>
+                  <button type="button" className={dropItemCls} onClick={() => openAdmin('security-logs')}>
                     <ShieldAlert size={13} color="var(--text-muted)" /> {t('header.adminItems.securityLogs')}
                   </button>
-                  <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('developer-logs')}>
+                  <button type="button" className={dropItemCls} onClick={() => openAdmin('developer-logs')}>
                     <Code2 size={13} color="var(--text-muted)" /> {t('header.adminItems.developerLogs')}
                   </button>
                 </>
               )}
               {hasPerm('admin') && (
                 <>
-                  <div style={styles.dropDivider} />
-                  <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('system-status')}>
+                  <div className="h-px bg-[var(--border-subtle)] my-1 mx-[5px]" />
+                  <button type="button" className={dropItemCls} onClick={() => openAdmin('system-status')}>
                     <Activity size={13} color="var(--text-accent)" /> {t('header.adminItems.systemStatus')}
                   </button>
-                  <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('gateways')}>
+                  <button type="button" className={dropItemCls} onClick={() => openAdmin('gateways')}>
                     <Network size={13} color="var(--text-accent)" /> {t('header.adminItems.gateways')}
                   </button>
-                  <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('licenses')}>
+                  <button type="button" className={dropItemCls} onClick={() => openAdmin('licenses')}>
                     <Key size={13} color="var(--text-accent)" /> {t('header.adminItems.licenses')}
                   </button>
-                  <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('settings')}>
+                  <button type="button" className={dropItemCls} onClick={() => openAdmin('settings')}>
                     <Settings size={13} color="var(--text-muted)" /> {t('header.adminItems.settings')}
                   </button>
-                  <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('webhooks')}>
+                  <button type="button" className={dropItemCls} onClick={() => openAdmin('webhooks')}>
                     <Webhook size={13} color="var(--text-muted)" /> {t('header.adminItems.webhooks')}
                   </button>
-                  <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('oauth-keys')}>
+                  <button type="button" className={dropItemCls} onClick={() => openAdmin('oauth-keys')}>
                     <KeyRound size={13} color="var(--text-muted)" /> {t('header.adminItems.oauthKeys')}
                   </button>
-                  <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('users')}>
+                  <button type="button" className={dropItemCls} onClick={() => openAdmin('users')}>
                     <Shield size={13} color="var(--status-warning-end)" /> {t('header.adminItems.users')}
                   </button>
-                  <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('branding')}>
+                  <button type="button" className={dropItemCls} onClick={() => openAdmin('branding')}>
                     <Palette size={13} color="var(--status-pinned)" /> {t('header.adminItems.branding')}
                   </button>
                 </>
               )}
               {hasPerm('console') && (activeMcuBaseUrl || activeMcuHost) && (
                 <>
-                  <div style={styles.dropDivider} />
+                  <div className="h-px bg-[var(--border-subtle)] my-1 mx-[5px]" />
                   <a
-                    className="ops-menu-item"
-                    style={{ ...styles.dropItem, textDecoration: 'none', color: 'var(--text-accent)' }}
+                    className={`${dropItemCls} !no-underline !text-[var(--text-accent)]`}
                     href={activeMcuBaseUrl || `https://${activeMcuHost}`}
                     target="_blank"
                     rel="noopener noreferrer"
@@ -311,7 +309,7 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
   );
 
   const helpMenuEl = (
-    <div style={isNarrowViewport ? styles.menuWrapStatic : styles.menuWrap} data-header-menu="help">
+    <div className={menuWrapCls} data-header-menu="help">
           <button
             type="button"
             aria-haspopup="menu"
@@ -322,37 +320,33 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
             {t('header.helpMenu')}
           </button>
           {openMenu === 'help' && (
-            <div
-              className="ops-popover"
-              style={{
-                ...menuDropdownStyle,
-                minWidth: isNarrowViewport ? 0 : 270,
-                padding: 10,
-              }}
-            >
-              <div style={styles.helpTitle}>
+            <div className={`${menuDropdownCls} ${isNarrowViewport ? '!p-2.5' : '!min-w-[270px] !p-2.5'}`}>
+              <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--text-primary)] pb-1.5 mb-1.5 border-b border-[var(--border-subtle)]">
                 <HelpCircle size={13} color="var(--text-accent)" /> {t('header.shortcutsTitle')}
               </div>
-              <div style={styles.shortcutList}>
-                <div style={styles.shortcutRow}><span>{t('header.shortcuts.searchParticipants')}</span><kbd style={styles.kbd}>Ctrl+F</kbd></div>
-                <div style={styles.shortcutRow}><span>{t('header.shortcuts.quickInvite')}</span><kbd style={styles.kbd}>Ctrl+I</kbd></div>
-                <div style={styles.shortcutRow}><span>{t('header.shortcuts.pinToSlot')}</span><kbd style={styles.kbd}>{t('header.shortcuts.pinToSlotKey')}</kbd></div>
-                <div style={styles.shortcutRow}><span>{t('header.shortcuts.swapSlots')}</span><kbd style={styles.kbd}>{t('header.shortcuts.swapSlotsKey')}</kbd></div>
-                <div style={styles.shortcutRow}><span>{t('header.shortcuts.closeDialog')}</span><kbd style={styles.kbd}>Esc</kbd></div>
+              <div className="flex flex-col gap-[5px] text-[11.5px] text-[var(--text-secondary)]">
+                <div className="flex items-center justify-between gap-2.5"><span>{t('header.shortcuts.searchParticipants')}</span><kbd className="font-mono text-[10.5px] px-[5px] py-px bg-[var(--surface-sub)] border border-[var(--border-default)] text-[var(--text-primary)]">Ctrl+F</kbd></div>
+                <div className="flex items-center justify-between gap-2.5"><span>{t('header.shortcuts.quickInvite')}</span><kbd className="font-mono text-[10.5px] px-[5px] py-px bg-[var(--surface-sub)] border border-[var(--border-default)] text-[var(--text-primary)]">Ctrl+I</kbd></div>
+                <div className="flex items-center justify-between gap-2.5"><span>{t('header.shortcuts.pinToSlot')}</span><kbd className="font-mono text-[10.5px] px-[5px] py-px bg-[var(--surface-sub)] border border-[var(--border-default)] text-[var(--text-primary)]">{t('header.shortcuts.pinToSlotKey')}</kbd></div>
+                <div className="flex items-center justify-between gap-2.5"><span>{t('header.shortcuts.swapSlots')}</span><kbd className="font-mono text-[10.5px] px-[5px] py-px bg-[var(--surface-sub)] border border-[var(--border-default)] text-[var(--text-primary)]">{t('header.shortcuts.swapSlotsKey')}</kbd></div>
+                <div className="flex items-center justify-between gap-2.5"><span>{t('header.shortcuts.closeDialog')}</span><kbd className="font-mono text-[10.5px] px-[5px] py-px bg-[var(--surface-sub)] border border-[var(--border-default)] text-[var(--text-primary)]">Esc</kbd></div>
               </div>
             </div>
           )}
     </div>
   );
 
+  const iconTriggerCls =
+    'w-[26px] h-[26px] p-0 border border-[var(--rmx-brandbar-btn-border)] bg-[var(--rmx-brandbar-btn-bg)] text-[var(--rmx-brandbar-fg)] inline-flex items-center justify-center cursor-pointer shrink-0';
+
   const utilityZoneEl = (
-    <div style={isNarrowViewport ? styles.utilityZoneNarrow : styles.utilityZone}>
-        <div style={isNarrowViewport ? styles.menuWrapStatic : styles.menuWrap} data-header-menu="alerts">
+    <div className={isNarrowViewport ? 'flex items-center gap-1 shrink-0' : 'flex items-center gap-1.5 shrink-0'}>
+        <div className={menuWrapCls} data-header-menu="alerts">
           <button
             type="button"
             aria-label={t('header.alertsAria')}
             aria-expanded={openMenu === 'alerts'}
-            style={{ ...styles.iconTrigger, position: 'relative' }}
+            className={`${iconTriggerCls} relative`}
             onClick={() => {
               const next = openMenu === 'alerts' ? null : 'alerts';
               setOpenMenu(next);
@@ -368,20 +362,7 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
             )}
           </button>
           {openMenu === 'alerts' && (
-            <div
-              className="ops-popover"
-              style={{
-                ...styles.dropdown,
-                right: 0,
-                left: 'auto',
-                width: 440,
-                maxWidth: 'calc(100vw / var(--ui-zoom, 1) - 24px)',
-                padding: 12,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 8,
-              }}
-            >
+            <div className="ops-popover !absolute top-[calc(100%+4px)] right-0 left-auto !w-[440px] max-w-[calc(100vw/var(--ui-zoom,1)-24px)] !p-3 z-[var(--z-popover)] flex flex-col gap-2">
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 6, borderBottom: '1px solid var(--border-subtle)' }}>
                 <span style={{ fontSize: 12, fontWeight: 700 }}>{t('header.alertsPanelTitle', { count: alerts.length })}</span>
                 <div style={{ display: 'flex', gap: 4 }}>
@@ -437,7 +418,7 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
           <button
             type="button"
             aria-label={t('header.openCalendarTitle')}
-            style={styles.iconTrigger}
+            className={iconTriggerCls}
             onClick={() => (onOpenCalendar ? onOpenCalendar() : openAdmin('schedule'))}
             title={t('header.openCalendarTitle')}
           >
@@ -445,30 +426,34 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
           </button>
         )}
 
-        {!isNarrowViewport && <span style={styles.divider} />}
+        {!isNarrowViewport && <span className="w-px h-4 bg-[var(--rmx-brandbar-divider)] shrink-0 mx-0.5" />}
 
         <LanguageSwitcher variant="brandbar" compact={isCompactViewport} />
 
         <button
           type="button"
           aria-label={theme === 'dark' ? t('header.switchToLight') : t('header.switchToDark')}
-          style={styles.iconTrigger}
+          className={iconTriggerCls}
           onClick={onToggleTheme}
           title={theme === 'dark' ? t('header.switchToLight') : t('header.switchToDark')}
         >
           {theme === 'dark' ? <Sun size={14} color="var(--icon-sun)" /> : <Moon size={14} color="var(--icon-moon)" />}
         </button>
 
-        <div style={styles.menuWrap} data-header-menu="user">
+        <div className="relative shrink-0" data-header-menu="user">
           <button
             type="button"
             aria-haspopup="menu"
             aria-expanded={openMenu === 'user'}
-            style={isNarrowViewport ? styles.userTriggerCompact : styles.userTrigger}
+            className={`h-[26px] border border-[var(--rmx-brandbar-btn-border)] bg-[var(--rmx-brandbar-btn-bg)] text-[var(--rmx-brandbar-fg)] inline-flex items-center text-[11.5px] font-semibold cursor-pointer ${
+              isNarrowViewport ? 'pl-1 pr-[5px] gap-1' : 'pl-1 pr-[7px] gap-1.5'
+            }`}
             onClick={() => setOpenMenu((m) => (m === 'user' ? null : 'user'))}
             title={displayName}
           >
-            <span style={styles.avatar}>{initials}</span>
+            <span className="w-[18px] h-[18px] text-[9.5px] font-extrabold bg-[var(--rmx-brandbar-avatar-bg)] border border-[var(--rmx-brandbar-avatar-border)] text-[var(--rmx-brandbar-avatar-fg)] inline-flex items-center justify-center">
+              {initials}
+            </span>
             {!isNarrowViewport && (
               <span style={{ maxWidth: isCompactViewport ? 80 : 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {displayName}
@@ -477,17 +462,8 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
             <ChevronDown size={12} color="var(--rmx-brandbar-muted)" />
           </button>
           {openMenu === 'user' && (
-            <div
-              className="ops-popover"
-              style={{
-                ...styles.dropdown,
-                right: 0,
-                left: 'auto',
-                minWidth: 210,
-                maxWidth: 'calc(100vw / var(--ui-zoom, 1) - 16px)',
-              }}
-            >
-              <div style={styles.userHeader}>
+            <div className="ops-popover !absolute top-[calc(100%+4px)] right-0 left-auto min-w-[210px] max-w-[calc(100vw/var(--ui-zoom,1)-16px)] !p-1 z-[var(--z-popover)] flex flex-col gap-px">
+              <div className="px-[9px] pt-1.5 pb-2 border-b border-[var(--border-subtle)] mb-1">
                 <div style={{ fontWeight: 700, fontSize: 12, color: 'var(--text-primary)' }}>{displayName}</div>
                 <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
                   @{user?.username || 'admin'} · <span className="ops-badge ops-badge--sky">{translateRole(user?.role, user?.roleLabel || 'Admin')}</span>
@@ -495,8 +471,7 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
               </div>
               <button
                 type="button"
-                className="ops-menu-item"
-                style={styles.dropItem}
+                className={dropItemCls}
                 onClick={() => {
                   setOpenMenu(null);
                   onOpenChangePassword?.();
@@ -506,8 +481,7 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
               </button>
               <button
                 type="button"
-                className="ops-menu-item"
-                style={{ ...styles.dropItem, color: 'var(--badge-red-text)' }}
+                className={`${dropItemCls} !text-[var(--badge-red-text)]`}
                 onClick={() => {
                   setOpenMenu(null);
                   onLogout?.();
@@ -523,12 +497,18 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
 
   if (isNarrowViewport) {
     return (
-      <header ref={barRef} style={styles.barNarrow}>
-        <div style={styles.narrowTopRow}>
+      <header
+        ref={barRef}
+        className="bg-[var(--rmx-brandbar-bg)] border-b border-[var(--rmx-brandbar-border)] flex flex-col relative z-[var(--z-topbar)] select-none"
+      >
+        <div className="min-h-[var(--topbar-h)] py-1 px-2 flex items-center justify-between gap-2 relative">
           {brandEl}
           {utilityZoneEl}
         </div>
-        <nav aria-label={t('header.adminMenu')} style={styles.narrowMenuRow}>
+        <nav
+          aria-label={t('header.adminMenu')}
+          className="h-7 px-1.5 border-t border-[var(--rmx-brandbar-border)] flex items-center gap-1 relative"
+        >
           {viewMenuEl}
           {adminMenuEl}
           {helpMenuEl}
@@ -538,10 +518,13 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
   }
 
   return (
-    <header ref={barRef} style={styles.bar}>
-      <div style={styles.leftZone}>
+    <header
+      ref={barRef}
+      className="h-[var(--topbar-h)] bg-[var(--rmx-brandbar-bg)] border-b border-[var(--rmx-brandbar-border)] px-2 flex items-center justify-between gap-2 relative z-[var(--z-topbar)] select-none"
+    >
+      <div className="flex items-center gap-1.5 flex-[1_1_auto] min-w-[22px]">
         {brandEl}
-        <span style={styles.divider} />
+        <span className="w-px h-4 bg-[var(--rmx-brandbar-divider)] shrink-0 mx-0.5" />
         {viewMenuEl}
         {adminMenuEl}
         {helpMenuEl}
@@ -552,182 +535,3 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
 };
 
 export const AppHeader = memo(AppHeaderComponent);
-
-const styles: Record<string, CSSProperties> = {
-  bar: {
-    height: 'var(--topbar-h)',
-    background: 'var(--rmx-brandbar-bg)',
-    borderBottom: '1px solid var(--rmx-brandbar-border)',
-    padding: '0 8px',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    position: 'relative',
-    zIndex: Z_INDEX.topbar,
-    userSelect: 'none',
-  },
-  barNarrow: {
-    background: 'var(--rmx-brandbar-bg)',
-    borderBottom: '1px solid var(--rmx-brandbar-border)',
-    display: 'flex',
-    flexDirection: 'column',
-    position: 'relative',
-    zIndex: Z_INDEX.topbar,
-    userSelect: 'none',
-  },
-  narrowTopRow: {
-    minHeight: 'var(--topbar-h)',
-    padding: '4px 8px',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    position: 'relative',
-  },
-  narrowMenuRow: {
-    height: 28,
-    padding: '0 6px',
-    borderTop: '1px solid var(--rmx-brandbar-border)',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 4,
-    position: 'relative',
-  },
-  leftZone: { display: 'flex', alignItems: 'center', gap: 6, flex: '1 1 auto', minWidth: 22 },
-  utilityZone: { display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 },
-  utilityZoneNarrow: { display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 },
-  iconTrigger: {
-    width: 26,
-    height: 26,
-    padding: 0,
-    border: '1px solid var(--rmx-brandbar-btn-border)',
-    backgroundColor: 'var(--rmx-brandbar-btn-bg)',
-    color: 'var(--rmx-brandbar-fg)',
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    cursor: 'pointer',
-    flexShrink: 0,
-  },
-  brand: { display: 'flex', alignItems: 'center', gap: 7, minWidth: 22, overflow: 'hidden' },
-  brandLogo: { width: 22, height: 22, objectFit: 'contain', flexShrink: 0 },
-  brandEmblem: {
-    width: 22,
-    height: 22,
-    backgroundColor: 'var(--rmx-brandbar-emblem-bg)',
-    border: '1px solid var(--rmx-brandbar-emblem-border)',
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  brandTitle: {
-    fontSize: 12,
-    fontWeight: 800,
-    letterSpacing: '-0.02em',
-    color: 'var(--rmx-brandbar-fg)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  divider: { width: 1, height: 16, backgroundColor: 'var(--rmx-brandbar-divider)', flexShrink: 0, margin: '0 2px' },
-  menuWrap: { position: 'relative', flexShrink: 0 },
-  menuWrapStatic: { position: 'static', flexShrink: 0 },
-  dropdown: {
-    position: 'absolute',
-    top: 'calc(100% + 4px)',
-    left: 0,
-    minWidth: 248,
-    padding: 4,
-    zIndex: Z_INDEX.popover,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1,
-  },
-  dropItem: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    padding: '6px 9px',
-    border: 'none',
-    background: 'transparent',
-    color: 'var(--text-primary)',
-    fontSize: 12,
-    fontWeight: 500,
-    cursor: 'pointer',
-    textAlign: 'left',
-    width: '100%',
-  },
-  dropDivider: { height: 1, backgroundColor: 'var(--border-subtle)', margin: '4px 5px' },
-  zoomRow: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    padding: '5px 9px',
-    fontSize: 12,
-    fontWeight: 500,
-    color: 'var(--text-primary)',
-  },
-  userTrigger: {
-    height: 26,
-    padding: '0 7px 0 4px',
-    border: '1px solid var(--rmx-brandbar-btn-border)',
-    backgroundColor: 'var(--rmx-brandbar-btn-bg)',
-    color: 'var(--rmx-brandbar-fg)',
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    fontSize: 11.5,
-    fontWeight: 600,
-    cursor: 'pointer',
-  },
-  userTriggerCompact: {
-    height: 26,
-    padding: '0 5px 0 4px',
-    border: '1px solid var(--rmx-brandbar-btn-border)',
-    backgroundColor: 'var(--rmx-brandbar-btn-bg)',
-    color: 'var(--rmx-brandbar-fg)',
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 4,
-    fontSize: 11.5,
-    fontWeight: 600,
-    cursor: 'pointer',
-  },
-  avatar: {
-    width: 18,
-    height: 18,
-    fontSize: 9.5,
-    fontWeight: 800,
-    backgroundColor: 'var(--rmx-brandbar-avatar-bg)',
-    border: '1px solid var(--rmx-brandbar-avatar-border)',
-    color: 'var(--rmx-brandbar-avatar-fg)',
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  userHeader: { padding: '6px 9px 8px', borderBottom: '1px solid var(--border-subtle)', marginBottom: 4 },
-  helpTitle: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    fontSize: 12,
-    fontWeight: 700,
-    color: 'var(--text-primary)',
-    paddingBottom: 6,
-    marginBottom: 6,
-    borderBottom: '1px solid var(--border-subtle)',
-  },
-  shortcutList: { display: 'flex', flexDirection: 'column', gap: 5, fontSize: 11.5, color: 'var(--text-secondary)' },
-  shortcutRow: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  kbd: {
-    fontFamily: 'var(--font-mono)',
-    fontSize: 10.5,
-    padding: '1px 5px',
-    backgroundColor: 'var(--surface-sub)',
-    border: '1px solid var(--border-default)',
-    color: 'var(--text-primary)',
-  },
-};

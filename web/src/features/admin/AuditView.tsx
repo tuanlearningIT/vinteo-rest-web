@@ -1,20 +1,31 @@
-import { useCallback, useEffect, useRef, useState, type FC } from 'react';
+import { useEffect, useState, type FC } from 'react';
 import { Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { VirtualSpacerRow } from '@/components/VirtualSpacerRow';
 import { useListVirtualizer } from '@/hooks';
-import { opsApi } from '@/services';
-import type { AuditEntry } from '@/types/vinteo';
+import { useAuditQuery } from '@/queries';
 import { formatDateTimeVi, getErrorMessage } from '@/utils/formatters';
 
 export const AuditView: FC = () => {
   const { t } = useTranslation();
-  const [auditList, setAuditList] = useState<AuditEntry[]>([]);
   const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const reqSeqRef = useRef(0);
+  const [appliedSearch, setAppliedSearch] = useState('');
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setAppliedSearch(search.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  const {
+    data: auditList = [],
+    isLoading,
+    isFetching,
+    error: queryError,
+    refetch,
+  } = useAuditQuery(200, appliedSearch, true);
+
+  const error = queryError ? getErrorMessage(queryError, t('admin.audit.loadError')) : null;
+  const loading = isLoading || isFetching;
 
   const {
     containerRef: tableRef,
@@ -24,38 +35,16 @@ export const AuditView: FC = () => {
     topSpacerHeight,
     bottomSpacerHeight,
     rowHeight,
-  } = useListVirtualizer(auditList, { rowHeight: 44, threshold: 80, resetKey: debouncedSearch });
+  } = useListVirtualizer(auditList, { rowHeight: 44, threshold: 80, resetKey: appliedSearch });
 
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(search), 300);
-    return () => clearTimeout(timer);
-  }, [search]);
-
-  const load = useCallback(async (q = debouncedSearch) => {
-    const seq = ++reqSeqRef.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await opsApi.audit(200, q);
-      if (seq !== reqSeqRef.current) return;
-      setAuditList(data);
-    } catch (err) {
-      if (seq !== reqSeqRef.current) return;
-      setError(getErrorMessage(err, t('admin.audit.loadError')));
-    } finally {
-      if (seq === reqSeqRef.current) setLoading(false);
+  const triggerImmediateSearch = () => {
+    const trimmed = search.trim();
+    if (trimmed !== appliedSearch) {
+      setAppliedSearch(trimmed);
+    } else {
+      void refetch();
     }
-  }, [debouncedSearch, t]);
-
-  useEffect(() => {
-    let cancelled = false;
-    void Promise.resolve().then(() => {
-      if (!cancelled) void load();
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [load]);
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1, minHeight: 0 }}>
@@ -68,10 +57,15 @@ export const AuditView: FC = () => {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') void load(search);
+            if (e.key === 'Enter') triggerImmediateSearch();
           }}
         />
-        <button type="button" className="ops-btn ops-btn--sm" onClick={() => void load()} disabled={loading}>
+        <button
+          type="button"
+          className="ops-btn ops-btn--sm"
+          onClick={triggerImmediateSearch}
+          disabled={loading}
+        >
           <Search size={11} /> {t('admin.audit.searchBtn')}
         </button>
       </div>
@@ -101,21 +95,21 @@ export const AuditView: FC = () => {
               </tr>
             ) : (
               <>
-              <VirtualSpacerRow height={topSpacerHeight} colSpan={5} rowHeight={rowHeight} />
-              {visibleItems.map((a, idx) => (
-                <tr key={`${a.ts}_${idx}`}>
-                  <td className="ops-mono" style={{ whiteSpace: 'nowrap' }}>{formatDateTimeVi(a.ts)}</td>
-                  <td style={{ fontWeight: 600 }}>{a.user || t('common.system')}</td>
-                  <td className="ops-mono">{a.action}</td>
-                  <td className="ops-mono" style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
-                    {a.mcu ? `${a.mcu}${a.conf ? ` / ${a.conf}` : ''}` : '—'}
-                  </td>
-                  <td className="ops-mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                    {a.detail ? JSON.stringify(a.detail) : '—'}
-                  </td>
-                </tr>
-              ))}
-              <VirtualSpacerRow height={bottomSpacerHeight} colSpan={5} rowHeight={rowHeight} />
+                <VirtualSpacerRow height={topSpacerHeight} colSpan={5} rowHeight={rowHeight} />
+                {visibleItems.map((a, idx) => (
+                  <tr key={`${a.ts}_${idx}`}>
+                    <td className="ops-mono" style={{ whiteSpace: 'nowrap' }}>{formatDateTimeVi(a.ts)}</td>
+                    <td style={{ fontWeight: 600 }}>{a.user || t('common.system')}</td>
+                    <td className="ops-mono">{a.action}</td>
+                    <td className="ops-mono" style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
+                      {a.mcu ? `${a.mcu}${a.conf ? ` / ${a.conf}` : ''}` : '—'}
+                    </td>
+                    <td className="ops-mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                      {a.detail ? JSON.stringify(a.detail) : '—'}
+                    </td>
+                  </tr>
+                ))}
+                <VirtualSpacerRow height={bottomSpacerHeight} colSpan={5} rowHeight={rowHeight} />
               </>
             )}
           </tbody>

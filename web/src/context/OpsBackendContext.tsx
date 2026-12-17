@@ -8,6 +8,7 @@ import {
   type BrandingConfig,
   type ConferenceDetail,
   type ConferenceGroupNode,
+  type ConferenceLayout,
   type ConferenceSummary,
   type DirectoryEntry,
   type McuInfo,
@@ -19,7 +20,7 @@ import {
 } from '@/types/vinteo';
 import { getErrorMessage } from '@/utils/formatters';
 import { i18n, translateLicenseBucket } from '@/i18n';
-import { mergeParticipantsWithStructuralSharing } from '@/utils/participantList';
+import { applyParticipantsDelta, mergeParticipantsWithStructuralSharing } from '@/utils/participantList';
 import {
   OpsAlertsContext,
   OpsAuthContext,
@@ -67,6 +68,58 @@ function parseVinteoLicenses(
   };
 }
 
+function shallowEqualNullableArr(
+  a: readonly (string | null | undefined)[] | null | undefined,
+  b: readonly (string | null | undefined)[] | null | undefined
+): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function shallowEqualLayout(a: ConferenceLayout | null | undefined, b: ConferenceLayout | null | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.mosaic === b.mosaic &&
+    shallowEqualNullableArr(a.cells, b.cells) &&
+    shallowEqualNullableArr(a.positions, b.positions) &&
+    shallowEqualNullableArr(a.onScreen, b.onScreen)
+  );
+}
+
+function shallowEqualConfSummary(a: ConferenceSummary | undefined, b: ConferenceSummary | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const aKeys = Object.keys(a) as Array<keyof ConferenceSummary>;
+  const bKeys = Object.keys(b) as Array<keyof ConferenceSummary>;
+  if (aKeys.length !== bKeys.length) return false;
+  for (const k of aKeys) {
+    if (k === 'imageOverlay') {
+      const ia = a.imageOverlay;
+      const ib = b.imageOverlay;
+      if (ia !== ib) {
+        if (!ia || !ib) return false;
+        if (
+          ia.enabled !== ib.enabled ||
+          ia.text !== ib.text ||
+          ia.position !== ib.position ||
+          ia.bgColor !== ib.bgColor ||
+          ia.textColor !== ib.textColor
+        ) {
+          return false;
+        }
+      }
+    } else if (a[k] !== b[k]) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function OpsBackendProvider({ children }: { children: ReactNode }) {
   // 1. Auth & Branding
   const [booting, setBooting] = useState(true);
@@ -82,6 +135,7 @@ export function OpsBackendProvider({ children }: { children: ReactNode }) {
   const mcuReqSeqRef = useRef(0);
   const licReqSeqRef = useRef(0);
   const detailReqSeqRef = useRef<Record<string, number>>({});
+  const lastSeqByKeyRef = useRef<Record<string, number>>({});
   const optimisticGuardUntilRef = useRef<Record<string, number>>({});
   const [busy, setBusy] = useState(false);
   const [portUsed, setPortUsed] = useState(0);
@@ -234,6 +288,7 @@ export function OpsBackendProvider({ children }: { children: ReactNode }) {
     for (const t of Object.values(refreshTimersRef.current)) clearTimeout(t);
     refreshTimersRef.current = {};
     optimisticGuardUntilRef.current = {};
+    lastSeqByKeyRef.current = {};
     roomSnapRef.current = { confsByMcu: {}, detailByKey: {} };
     flushEmit();
   }, [flushEmit]);
@@ -391,6 +446,7 @@ export function OpsBackendProvider({ children }: { children: ReactNode }) {
         const data = await opsApi.conference(mcuId, confId);
         if (!userRef.current || detailReqSeqRef.current[key] !== seq) return;
         optimisticGuardUntilRef.current[key] = 0;
+        delete lastSeqByKeyRef.current[key];
         const prevDetail = roomSnapRef.current.detailByKey[key];
         const mergedParts = mergeParticipantsWithStructuralSharing(prevDetail?.participants, data.participants || []);
         setDetailForKey(key, { ...data, participants: mergedParts }, true);
@@ -495,6 +551,7 @@ export function OpsBackendProvider({ children }: { children: ReactNode }) {
       conference: (msg) => {
         if (!msg?.mcu || !msg?.conf) return;
         const key = `${msg.mcu}:${msg.conf}`;
+        if (typeof msg.seq === 'number') lastSeqByKeyRef.current[key] = msg.seq;
         if (Date.now() < (optimisticGuardUntilRef.current[key] ?? 0)) return;
         const prevDetail = roomSnapRef.current.detailByKey[key];
         const incomingParts = Array.isArray(msg.participants)
@@ -508,8 +565,8 @@ export function OpsBackendProvider({ children }: { children: ReactNode }) {
         if (
           prevDetail &&
           mergedParts === prevDetail.participants &&
-          JSON.stringify(nextLayout) === JSON.stringify(prevDetail.layout) &&
-          JSON.stringify(nextConf) === JSON.stringify(prevDetail.conference)
+          shallowEqualLayout(nextLayout, prevDetail.layout) &&
+          shallowEqualConfSummary(nextConf, prevDetail.conference)
         ) {
           return;
         }
@@ -521,6 +578,36 @@ export function OpsBackendProvider({ children }: { children: ReactNode }) {
           layout: nextLayout,
         };
         setDetailForKey(key, nextDetail);
+      },
+      conferenceDelta: (msg) => {
+        if (!msg?.mcu || !msg?.conf) return;
+        const key = `${msg.mcu}:${msg.conf}`;
+        if (Date.now() < (optimisticGuardUntilRef.current[key] ?? 0)) return;
+        const prevDetail = roomSnapRef.current.detailByKey[key];
+        const lastSeq = lastSeqByKeyRef.current[key];
+        if (!prevDetail || (typeof lastSeq === 'number' && msg.seq !== lastSeq + 1)) {
+          if (typeof lastSeq === 'number' && msg.seq <= lastSeq) return;
+          void refreshDetail(msg.mcu, msg.conf);
+          return;
+        }
+        lastSeqByKeyRef.current[key] = msg.seq;
+        const prevParts = prevDetail.participants ?? [];
+        const nextParts = applyParticipantsDelta(prevParts, msg);
+        const nextLayout = msg.layout !== undefined ? msg.layout : prevDetail.layout;
+        const nextConf = msg.conference !== undefined ? msg.conference : prevDetail.conference;
+        if (
+          nextParts === prevParts &&
+          shallowEqualLayout(nextLayout, prevDetail.layout) &&
+          shallowEqualConfSummary(nextConf, prevDetail.conference)
+        ) {
+          return;
+        }
+        setDetailForKey(key, {
+          ...prevDetail,
+          conference: nextConf,
+          participants: nextParts,
+          layout: nextLayout,
+        });
       },
       mcuStatus: (msg) => {
         if (msg?.mcu) {

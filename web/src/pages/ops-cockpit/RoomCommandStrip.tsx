@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type CSSProperties, type FC } from 'react';
+import { memo, useEffect, useRef, useState, type FC } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Check,
@@ -16,8 +16,8 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { SmartLayoutPicker } from '@/components/SmartLayoutPicker';
 import { getCurrentUiZoom } from '@/constants/layout';
-import { SmartLayoutPicker } from '@/features/workspace';
 import { Z_INDEX } from '@/styles/zIndex';
 import type { ConferenceDetail, ConferenceSummary } from '@/types/vinteo';
 
@@ -141,8 +141,8 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
         : t('room.workspaceModes.balancedLabel');
 
   return (
-    <div className="ops-cmd-strip" style={styles.cmdStrip}>
-      <div style={styles.actionsZone}>
+    <div className="ops-cmd-strip min-h-[var(--cmdbar-h)] bg-[var(--surface-sub)] border-b border-[var(--border-default)] px-2 py-[3px] flex items-center justify-end gap-1.5 flex-wrap shrink-0 overflow-visible">
+      <div className="flex items-center justify-end gap-1 flex-wrap w-full min-w-0">
         {effectiveConf?.active && (
           <>
             <button
@@ -333,28 +333,3 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
 };
 
 export const RoomCommandStrip = memo(RoomCommandStripComponent);
-
-const styles: Record<string, CSSProperties> = {
-  cmdStrip: {
-    minHeight: 'var(--cmdbar-h)',
-    backgroundColor: 'var(--surface-sub)',
-    borderBottom: '1px solid var(--border-default)',
-    padding: '3px 8px',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: 6,
-    flexWrap: 'wrap',
-    flexShrink: 0,
-    overflow: 'visible',
-  },
-  actionsZone: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: 4,
-    flexWrap: 'wrap',
-    width: '100%',
-    minWidth: 0,
-  },
-};

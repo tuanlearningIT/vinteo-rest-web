@@ -5,7 +5,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type Dispatch,
   type DragEvent,
   type FC,
@@ -14,7 +13,6 @@ import {
 import { Hand, PhoneOutgoing, SlidersHorizontal, Users, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { opsApi, type LockConferenceOptions } from '@/services/opsApi';
-import { Z_INDEX } from '@/styles/zIndex';
 import { usePaneHeight } from '@/hooks';
 import { BannerPanel, RaiseHandBar } from '@/features/operations';
 import { ParticipantGroupPanel } from '@/features/participants';
@@ -551,9 +549,14 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
       />
 
       <div className={`cockpit-room-grid${rightOpen ? '' : ' cockpit-room-grid--solo'}`}>
-        {dropKind && effectiveConf?.active && <div style={styles.dropOverlay} aria-hidden="true" />}
         {dropKind && effectiveConf?.active && (
-          <div style={styles.dropBanner}>
+          <div
+            className="absolute inset-[3px] border-2 border-dashed border-[var(--accent-primary)] bg-[color-mix(in_srgb,var(--accent-primary)_4%,transparent)] pointer-events-none z-[var(--z-popover)]"
+            aria-hidden="true"
+          />
+        )}
+        {dropKind && effectiveConf?.active && (
+          <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-[var(--z-popover)] pointer-events-none flex items-center justify-center gap-2 px-3.5 py-[7px] rounded-none bg-[color-mix(in_srgb,var(--surface-panel)_84%,transparent)] backdrop-blur-[4px] border-[1.5px] border-dashed border-[var(--accent-primary)] text-[var(--text-accent)] text-xs font-semibold shadow-[var(--shadow-popover)] whitespace-nowrap max-w-[calc(100%-24px)] overflow-hidden text-ellipsis">
             <PhoneOutgoing size={14} />
             <span>
               {dropKind === 'group'
@@ -600,7 +603,7 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
         >
 
           {touchMode && touchPick && (
-            <div style={styles.touchBanner}>
+            <div className="flex items-center justify-between gap-2 px-2.5 py-[7px] bg-[var(--badge-amber-bg)] border border-[var(--badge-amber-border)] text-[var(--badge-amber-text)] text-xs font-semibold shrink-0">
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 <Hand size={14} color="var(--status-warning-end)" />
                 {touchPick.kind === 'cell'
@@ -614,7 +617,7 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
           )}
 
           {!effectiveConf ? (
-            <div style={styles.emptyStageWrap}>
+            <div className="relative flex-1 min-h-0 flex items-center justify-center p-4 overflow-hidden">
               {hasBg && (
                 <div
                   data-testid="empty-room-backdrop"
@@ -710,14 +713,7 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
               )}
 
               {workspaceMode !== 'stage' && (
-                <section
-                  className="ops-panel"
-                  style={{
-                    ...styles.workbench,
-                    border: 'none',
-                    boxShadow: 'none',
-                  }}
-                >
+                <section className="ops-panel !border-0 !shadow-none flex-[1_1_0%] min-h-[260px] flex flex-col min-w-0 overflow-hidden">
                   <div className="ops-workbench-tabs">
                     <button
                       type="button"
@@ -744,7 +740,7 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
                     </button>
                   </div>
 
-                  <div style={styles.workbenchBody}>
+                  <div className="p-0 flex-1 min-h-0 flex flex-col overflow-hidden">
                     {workbenchTab === 'participants' ? (
                       <ParticipantGroupPanel
                         conf={effectiveConf}
@@ -836,64 +832,3 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
 };
 
 export const RoomWorkspace = memo(RoomWorkspaceComponent);
-
-const styles: Record<string, CSSProperties> = {
-  emptyStageWrap: {
-    position: 'relative',
-    flex: 1,
-    minHeight: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 16,
-    overflow: 'hidden',
-  },
-  workbench: { flex: '1 1 0%', minHeight: 260, display: 'flex', flexDirection: 'column', minWidth: 0, overflow: 'hidden' },
-  workbenchBody: { padding: 0, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' },
-  dropOverlay: {
-    position: 'absolute',
-    inset: 3,
-    border: '2px dashed var(--accent-primary)',
-    backgroundColor: 'color-mix(in srgb, var(--accent-primary) 4%, transparent)',
-    pointerEvents: 'none',
-    zIndex: Z_INDEX.popover,
-  },
-  dropBanner: {
-    position: 'absolute',
-    bottom: 10,
-    left: '50%',
-    transform: 'translateX(-50%)',
-    zIndex: Z_INDEX.popover,
-    pointerEvents: 'none',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    padding: '7px 14px',
-    borderRadius: 0,
-    backgroundColor: 'color-mix(in srgb, var(--surface-panel) 84%, transparent)',
-    backdropFilter: 'blur(4px)',
-    border: '1.5px dashed var(--accent-primary)',
-    color: 'var(--text-accent)',
-    fontSize: 12,
-    fontWeight: 600,
-    boxShadow: 'var(--shadow-popover)',
-    whiteSpace: 'nowrap',
-    maxWidth: 'calc(100% - 24px)',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  touchBanner: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    padding: '7px 10px',
-    backgroundColor: 'var(--badge-amber-bg)',
-    border: '1px solid var(--badge-amber-border)',
-    color: 'var(--badge-amber-text)',
-    fontSize: 12,
-    fontWeight: 600,
-    flexShrink: 0,
-  },
-};

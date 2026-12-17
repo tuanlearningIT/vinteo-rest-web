@@ -1,8 +1,14 @@
 import { useState, type FC, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Network, Pencil, Plus, Power, Save, Trash2, X } from 'lucide-react';
-import { useDeleteGatewayMutation, useGatewaysQuery, useSaveGatewayMutation } from '@/queries';
-import { opsApi } from '@/services';
+import { VirtualSpacerRow } from '@/components/VirtualSpacerRow';
+import { useListVirtualizer } from '@/hooks';
+import {
+  useDeleteGatewayMutation,
+  useGatewaysQuery,
+  useSaveGatewayMutation,
+  useUpdateGatewayMutation,
+} from '@/queries';
 import type { VinteoGateway } from '@/types/vinteo';
 import { getErrorMessage } from '@/utils/formatters';
 
@@ -33,12 +39,23 @@ export const GatewaysView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
   say,
 }) => {
   const { t } = useTranslation();
-  const { data: gateways = [], refetch } = useGatewaysQuery(mcuId, !!mcuId);
+  const { data: gateways = [] } = useGatewaysQuery(mcuId, !!mcuId);
   const saveMut = useSaveGatewayMutation(mcuId);
+  const updateMut = useUpdateGatewayMutation(mcuId);
   const delMut = useDeleteGatewayMutation(mcuId);
   const [form, setForm] = useState<GwFormState>(EMPTY_FORM);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+
+  const {
+    containerRef: tableRef,
+    isVirtualized,
+    handleScroll,
+    visibleItems,
+    topSpacerHeight,
+    bottomSpacerHeight,
+    rowHeight,
+  } = useListVirtualizer(gateways, { rowHeight: 44, threshold: 30, resetKey: mcuId });
 
   const resetForm = () => {
     setForm(EMPTY_FORM);
@@ -75,8 +92,7 @@ export const GatewaysView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
     try {
       if (editingId) {
         setBusyId(editingId);
-        await opsApi.updateGateway(mcuId, editingId, payload);
-        await refetch();
+        await updateMut.mutateAsync({ id: editingId, patch: payload });
         say(t('admin.gateways.savedUpdate', { name: payload.name }));
       } else {
         await saveMut.mutateAsync({ ...payload, status: 'active', enabled: true });
@@ -94,11 +110,13 @@ export const GatewaysView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
     const nextEnabled = g.enabled !== undefined ? !g.enabled : g.status !== 'active';
     setBusyId(g.id);
     try {
-      await opsApi.updateGateway(mcuId, g.id, {
-        enabled: nextEnabled,
-        status: nextEnabled ? 'active' : 'inactive',
+      await updateMut.mutateAsync({
+        id: g.id,
+        patch: {
+          enabled: nextEnabled,
+          status: nextEnabled ? 'active' : 'inactive',
+        },
       });
-      await refetch();
       say(t(nextEnabled ? 'admin.gateways.toggledOn' : 'admin.gateways.toggledOff', { name: g.name }));
     } catch (err) {
       say(t('admin.gateways.toggleError', { err: getErrorMessage(err) }), 'error');
@@ -191,7 +209,7 @@ export const GatewaysView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
           <input type="checkbox" checked={form.tls} onChange={(e) => setForm((f) => ({ ...f, tls: e.target.checked }))} />
           {t('admin.gateways.tlsLabel')}
         </label>
-        <button type="submit" className="ops-btn ops-btn--sm ops-btn--primary" disabled={saveMut.isPending || !!busyId}>
+        <button type="submit" className="ops-btn ops-btn--sm ops-btn--primary" disabled={saveMut.isPending || updateMut.isPending || !!busyId}>
           {editingId ? <Save size={12} /> : <Plus size={12} />} {editingId ? t('admin.gateways.saveBtn') : t('admin.gateways.addBtn')}
         </button>
         {editingId && (
@@ -201,8 +219,13 @@ export const GatewaysView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
         )}
       </form>
 
-      <div className="rmx-table-wrap" style={{ flex: 1, minHeight: 180, overflow: 'auto' }}>
-        <table className="rmx-table rmx-grid">
+      <div
+        ref={tableRef}
+        className="rmx-table-wrap"
+        style={{ flex: 1, minHeight: 180, overflow: 'auto' }}
+        onScroll={isVirtualized ? handleScroll : undefined}
+      >
+        <table className="rmx-table rmx-grid rmx-table--vrow-44">
           <thead>
             <tr>
               <th>{t('admin.gateways.colName')}</th>
@@ -222,68 +245,72 @@ export const GatewaysView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
                 </td>
               </tr>
             ) : (
-              gateways.map((g) => {
-                const isOn = g.enabled !== undefined ? g.enabled : g.status === 'active';
-                return (
-                  <tr key={g.id}>
-                    <td style={{ fontWeight: 700 }}>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                        <Network size={12} color="var(--text-accent)" /> {g.name}
-                        {g.tls && <span className="ops-badge ops-badge--amber">TLS</span>}
-                      </span>
-                    </td>
-                    <td>
-                      <span className="ops-badge ops-badge--sky">{g.protocol}</span>
-                    </td>
-                    <td className="ops-mono">
-                      {g.address}:{g.port}
-                    </td>
-                    <td className="ops-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                      {g.prefix ? `${g.prefix} · ` : ''}
-                      {g.bandwidth ? `${g.bandwidth} kbps` : '—'}
-                    </td>
-                    <td>
-                      <span className={`ops-badge ${isOn ? 'ops-badge--emerald' : 'ops-badge--red'}`}>
-                        {isOn ? t('admin.gateways.statusOn') : t('admin.gateways.statusOff')}
-                      </span>
-                    </td>
-                    <td className="ops-mono">
-                      {g.activeCalls}/{g.maxCalls}
-                    </td>
-                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'inline-flex', gap: 4 }}>
-                        <button
-                          type="button"
-                          className={`ops-btn ops-btn--xs ${isOn ? 'ops-btn--amber' : 'ops-btn--emerald-soft'}`}
-                          disabled={busyId === g.id}
-                          title={isOn ? t('admin.gateways.turnOffTitle') : t('admin.gateways.turnOnTitle')}
-                          onClick={() => void toggleEnabled(g)}
-                        >
-                          <Power size={11} />
-                        </button>
-                        <button
-                          type="button"
-                          className="ops-btn ops-btn--xs"
-                          disabled={busyId === g.id}
-                          title={t('admin.gateways.editTitle', { name: g.name })}
-                          onClick={() => startEdit(g)}
-                        >
-                          <Pencil size={11} />
-                        </button>
-                        <button
-                          type="button"
-                          className="ops-btn ops-btn--xs ops-btn--red-soft"
-                          disabled={busyId === g.id}
-                          title={t('admin.gateways.deleteTitleAttr', { name: g.name })}
-                          onClick={() => void remove(g)}
-                        >
-                          <Trash2 size={11} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })
+              <>
+                <VirtualSpacerRow height={topSpacerHeight} colSpan={7} rowHeight={rowHeight} />
+                {visibleItems.map((g) => {
+                  const isOn = g.enabled !== undefined ? g.enabled : g.status === 'active';
+                  return (
+                    <tr key={g.id}>
+                      <td style={{ fontWeight: 700 }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                          <Network size={12} color="var(--text-accent)" /> {g.name}
+                          {g.tls && <span className="ops-badge ops-badge--amber">TLS</span>}
+                        </span>
+                      </td>
+                      <td>
+                        <span className="ops-badge ops-badge--sky">{g.protocol}</span>
+                      </td>
+                      <td className="ops-mono">
+                        {g.address}:{g.port}
+                      </td>
+                      <td className="ops-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                        {g.prefix ? `${g.prefix} · ` : ''}
+                        {g.bandwidth ? `${g.bandwidth} kbps` : '—'}
+                      </td>
+                      <td>
+                        <span className={`ops-badge ${isOn ? 'ops-badge--emerald' : 'ops-badge--red'}`}>
+                          {isOn ? t('admin.gateways.statusOn') : t('admin.gateways.statusOff')}
+                        </span>
+                      </td>
+                      <td className="ops-mono">
+                        {g.activeCalls}/{g.maxCalls}
+                      </td>
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <div style={{ display: 'inline-flex', gap: 4 }}>
+                          <button
+                            type="button"
+                            className={`ops-btn ops-btn--xs ${isOn ? 'ops-btn--amber' : 'ops-btn--emerald-soft'}`}
+                            disabled={busyId === g.id}
+                            title={isOn ? t('admin.gateways.turnOffTitle') : t('admin.gateways.turnOnTitle')}
+                            onClick={() => void toggleEnabled(g)}
+                          >
+                            <Power size={11} />
+                          </button>
+                          <button
+                            type="button"
+                            className="ops-btn ops-btn--xs"
+                            disabled={busyId === g.id}
+                            title={t('admin.gateways.editTitle', { name: g.name })}
+                            onClick={() => startEdit(g)}
+                          >
+                            <Pencil size={11} />
+                          </button>
+                          <button
+                            type="button"
+                            className="ops-btn ops-btn--xs ops-btn--red-soft"
+                            disabled={busyId === g.id}
+                            title={t('admin.gateways.deleteTitleAttr', { name: g.name })}
+                            onClick={() => void remove(g)}
+                          >
+                            <Trash2 size={11} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+                <VirtualSpacerRow height={bottomSpacerHeight} colSpan={7} rowHeight={rowHeight} />
+              </>
             )}
           </tbody>
         </table>

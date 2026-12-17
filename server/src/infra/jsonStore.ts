@@ -83,6 +83,14 @@ const DANGEROUS_SVG_PATTERNS = [
   /\bon[a-z]+\s*=/i,
   /javascript\s*:/i,
   /<foreignObject\b/i,
+  /<embed\b/i,
+  /<object\b/i,
+  /<iframe\b/i,
+  /<meta\b/i,
+  /<link\b/i,
+  /<!ENTITY\b/i,
+  /<!DOCTYPE\b/i,
+  /xlink:href\s*=\s*["']?\s*(?:javascript:|data\s*:\s*text\/html)/i,
   /data\s*:\s*text\/html/i,
 ];
 
@@ -116,8 +124,18 @@ function validateLogoBuffer(buf: Buffer, ext: string): void {
 }
 
 function sanitizeOAuthKey(entry: StoredOAuthApiKeyEntry): OAuthApiKeyEntry {
-  const { secretHash: _secretHash, ...pub } = entry;
+  const { secretHash: _secretHash, keyPrefix: _keyPrefix, ...pub } = entry;
   return pub;
+}
+
+function deriveKeyPrefix(entry: StoredOAuthApiKeyEntry): string | null {
+  if (typeof entry.keyPrefix === 'string' && entry.keyPrefix.length >= 10) {
+    return entry.keyPrefix.slice(0, 10);
+  }
+  if (typeof entry.prefix === 'string' && entry.prefix.startsWith('vtk_') && entry.prefix.length >= 10) {
+    return entry.prefix.slice(0, 10);
+  }
+  return null;
 }
 
 export async function atomicWriteJson(filePath: string, obj: unknown): Promise<void> {
@@ -158,6 +176,20 @@ export async function createJsonStore(dataDir: string) {
     await atomicWriteJson(storePath, data);
   }
 
+  const oauthKeysByPrefix = new Map<string, StoredOAuthApiKeyEntry[]>();
+  const rebuildOAuthKeyIndex = () => {
+    oauthKeysByPrefix.clear();
+    for (const k of data.oauthKeys || []) {
+      const pfx = deriveKeyPrefix(k);
+      if (!pfx) continue;
+      if (!k.keyPrefix) k.keyPrefix = pfx;
+      const bucket = oauthKeysByPrefix.get(pfx);
+      if (bucket) bucket.push(k);
+      else oauthKeysByPrefix.set(pfx, [k]);
+    }
+  };
+  rebuildOAuthKeyIndex();
+
   let writeChain = Promise.resolve();
   const persist = () => {
     const snap = structuredClone(data);
@@ -189,7 +221,11 @@ export async function createJsonStore(dataDir: string) {
       return data.branding;
     },
     async saveLogo(base64Data: string, extHint = '.png'): Promise<BrandingConfig> {
-      const ext = LOGO_MIMES[extHint.toLowerCase()] ? extHint.toLowerCase() : '.png';
+      const normalized = extHint.toLowerCase();
+      if (!LOGO_MIMES[normalized]) {
+        throw new Error('Định dạng logo không được hỗ trợ (chỉ PNG, JPG, WEBP, SVG)');
+      }
+      const ext = normalized;
       const cleanedB64 = String(base64Data || '').replace(/\s+/g, '');
       if (!cleanedB64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleanedB64)) {
         throw new Error('Dữ liệu ảnh base64 không hợp lệ');
@@ -226,7 +262,10 @@ export async function createJsonStore(dataDir: string) {
     },
     async saveBackground(base64Data: string, extHint = '.jpg'): Promise<BrandingConfig> {
       const normalized = extHint.toLowerCase();
-      const ext = BG_MIMES[normalized] ? normalized : '.jpg';
+      if (!BG_MIMES[normalized]) {
+        throw new Error('Định dạng hình nền không được hỗ trợ (chỉ PNG, JPG, WEBP)');
+      }
+      const ext = normalized;
       const cleanedB64 = String(base64Data || '').replace(/\s+/g, '');
       if (!cleanedB64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleanedB64)) {
         throw new Error('Dữ liệu hình nền base64 không hợp lệ');
@@ -375,15 +414,23 @@ export async function createJsonStore(dataDir: string) {
 
     listOAuthKeys: (): OAuthApiKeyEntry[] => (data.oauthKeys || []).map(sanitizeOAuthKey),
     listOAuthKeysInternal: (): StoredOAuthApiKeyEntry[] => data.oauthKeys || [],
+    findOAuthKeysByPrefix: (prefix: string): StoredOAuthApiKeyEntry[] =>
+      (oauthKeysByPrefix.get(prefix) || []).filter((k) => k.enabled && k.secretHash),
     async upsertOAuthKey(entry: StoredOAuthApiKeyEntry): Promise<OAuthApiKeyEntry> {
       if (!Array.isArray(data.oauthKeys)) data.oauthKeys = [];
       const idx = data.oauthKeys.findIndex((k) => k.id === entry.id);
       if (idx >= 0) {
-        const prevHash = data.oauthKeys[idx].secretHash;
-        data.oauthKeys[idx] = { ...data.oauthKeys[idx], ...entry, secretHash: entry.secretHash ?? prevHash };
+        const prev = data.oauthKeys[idx];
+        data.oauthKeys[idx] = {
+          ...prev,
+          ...entry,
+          keyPrefix: entry.keyPrefix ?? prev.keyPrefix,
+          secretHash: entry.secretHash ?? prev.secretHash,
+        };
       } else {
         data.oauthKeys.push(entry);
       }
+      rebuildOAuthKeyIndex();
       await persist();
       return sanitizeOAuthKey(idx >= 0 ? data.oauthKeys[idx] : data.oauthKeys[data.oauthKeys.length - 1]);
     },
@@ -395,6 +442,7 @@ export async function createJsonStore(dataDir: string) {
     },
     async deleteOAuthKey(id: string): Promise<void> {
       data.oauthKeys = (data.oauthKeys || []).filter((k) => k.id !== id);
+      rebuildOAuthKeyIndex();
       await persist();
     },
 

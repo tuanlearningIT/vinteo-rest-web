@@ -1,28 +1,25 @@
-import { useCallback, useEffect, useRef, useState, type FC } from 'react';
+import { useEffect, useMemo, useState, type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Download, FileSpreadsheet, FileText, History, Plus, Search, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { RmxModal } from '@/components/RmxModal';
 import { VirtualSpacerRow } from '@/components/VirtualSpacerRow';
 import { useListVirtualizer } from '@/hooks';
+import {
+  queryClient,
+  queryKeys,
+  useCdrQuery,
+  useCdrReportsQuery,
+  useCreateCdrReportMutation,
+  useDeleteCdrReportMutation,
+} from '@/queries';
 import { opsApi } from '@/services';
-import type { CdrRecord, CdrReportItem } from '@/types/vinteo';
+import type { CdrReportItem } from '@/types/vinteo';
 import { formatDateTimeVi, formatDuration, getErrorMessage } from '@/utils/formatters';
 
 export interface CdrHistoryViewProps {
   mcuId: string;
   say?: (msg: string, level?: 'info' | 'warn' | 'error') => void;
-}
-
-function extractCdr(res: unknown): CdrRecord[] {
-  if (Array.isArray(res)) return res as CdrRecord[];
-  if (res && typeof res === 'object') {
-    const o = res as Record<string, unknown>;
-    if (Array.isArray(o.list)) return o.list as CdrRecord[];
-    if (Array.isArray(o.records)) return o.records as CdrRecord[];
-    if (Array.isArray(o.data)) return o.data as CdrRecord[];
-  }
-  return [];
 }
 
 const defaultTo = () => new Date().toISOString().slice(0, 10);
@@ -31,25 +28,55 @@ const defaultFrom = () => new Date(Date.now() - 7 * 86400e3).toISOString().slice
 export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say }) => {
   const { t } = useTranslation();
   const [tab, setTab] = useState<'records' | 'reports'>('records');
-  const [cdrList, setCdrList] = useState<CdrRecord[]>([]);
   const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
   const [from, setFrom] = useState(defaultFrom);
   const [to, setTo] = useState(defaultTo);
   const [limit, setLimit] = useState('200');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // SIP BYE Packet modal
   const [byeModal, setByeModal] = useState<{ id: string; packet: string } | null>(null);
   const [byeLoading, setByeLoading] = useState(false);
 
   // Server CDR Reports tab
-  const [reports, setReports] = useState<CdrReportItem[]>([]);
-  const [reportsLoading, setReportsLoading] = useState(false);
   const [reportFormat, setReportFormat] = useState('csv');
   const [deleteReportTarget, setDeleteReportTarget] = useState<CdrReportItem | null>(null);
-  const reqSeqRef = useRef(0);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setAppliedSearch(search.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  const invalidDates = !!(from && to && from > to);
+  const cdrParams = useMemo(
+    () => ({ from, to, search: appliedSearch, limit }),
+    [from, to, appliedSearch, limit]
+  );
+
+  const {
+    data: cdrList = [],
+    isLoading,
+    isFetching,
+    error: cdrError,
+    refetch: refetchRecords,
+  } = useCdrQuery(mcuId, cdrParams, tab === 'records' && !!mcuId && !invalidDates);
+
+  const {
+    data: reports = [],
+    isLoading: reportsLoading,
+    error: reportsError,
+  } = useCdrReportsQuery(mcuId, tab === 'reports' && !!mcuId);
+
+  const createReportMut = useCreateCdrReportMutation(mcuId);
+  const deleteReportMut = useDeleteCdrReportMutation(mcuId);
+
+  const loading = isLoading || isFetching;
+  const error =
+    actionError ||
+    (invalidDates ? t('admin.cdr.invalidDatesErr') : null) ||
+    (tab === 'records' && cdrError ? getErrorMessage(cdrError, t('admin.cdr.loadLogsErr')) : null) ||
+    (tab === 'reports' && reportsError ? getErrorMessage(reportsError, t('admin.cdr.loadReportsErr')) : null);
 
   const {
     containerRef: tableRef,
@@ -62,7 +89,7 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say }) => {
   } = useListVirtualizer(cdrList, {
     rowHeight: 56,
     threshold: 30,
-    resetKey: `${mcuId}:${from}:${to}:${limit}:${debouncedSearch}`,
+    resetKey: `${mcuId}:${from}:${to}:${limit}:${appliedSearch}`,
   });
 
   const {
@@ -79,62 +106,24 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say }) => {
     resetKey: `rep:${mcuId}`,
   });
 
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedSearch(search), 300);
-    return () => clearTimeout(t);
-  }, [search]);
-
-  const loadRecords = useCallback(
-    async (q = debouncedSearch) => {
-      if (!mcuId) return;
-      if (from && to && from > to) {
-        setError(t('admin.cdr.invalidDatesErr'));
-        return;
-      }
-      const seq = ++reqSeqRef.current;
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await opsApi.cdr(mcuId, { from, to, search: q.trim(), limit });
-        if (seq !== reqSeqRef.current) return;
-        setCdrList(extractCdr(res));
-      } catch (err) {
-        if (seq !== reqSeqRef.current) return;
-        setError(getErrorMessage(err, t('admin.cdr.loadLogsErr')));
-      } finally {
-        if (seq === reqSeqRef.current) setLoading(false);
-      }
-    },
-    [mcuId, from, to, limit, debouncedSearch, t]
-  );
-
-  const loadReports = useCallback(async () => {
-    if (!mcuId) return;
-    setReportsLoading(true);
-    setError(null);
-    try {
-      const list = await opsApi.listCdrReports(mcuId);
-      setReports(Array.isArray(list) ? list : []);
-    } catch (err) {
-      setError(getErrorMessage(err, t('admin.cdr.loadReportsErr')));
-    } finally {
-      setReportsLoading(false);
+  const triggerLookup = () => {
+    setActionError(null);
+    const trimmed = search.trim();
+    if (trimmed !== appliedSearch) {
+      setAppliedSearch(trimmed);
+    } else if (!invalidDates) {
+      void refetchRecords();
     }
-  }, [mcuId, t]);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      if (tab === 'records') void loadRecords();
-      else void loadReports();
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [tab, loadRecords, loadReports]);
+  };
 
   const openByePacket = async (id: string) => {
     setByeLoading(true);
     setByeModal({ id, packet: t('admin.cdr.byeLoadingText') });
     try {
-      const res = await opsApi.getCdrByePacket(mcuId, id);
+      const res = await queryClient.fetchQuery({
+        queryKey: queryKeys.cdrByePacket(mcuId, id),
+        queryFn: () => opsApi.getCdrByePacket(mcuId, id),
+      });
       setByeModal({ id, packet: res?.packet || t('admin.cdr.byeEmptyText') });
     } catch (err) {
       setByeModal({ id, packet: t('admin.cdr.byeErrorText', { err: getErrorMessage(err) }) });
@@ -144,17 +133,16 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say }) => {
   };
 
   const createServerReport = async () => {
-    if (from && to && from > to) {
-      setError(t('admin.cdr.invalidDatesErr'));
+    if (invalidDates) {
+      setActionError(t('admin.cdr.invalidDatesErr'));
       return;
     }
-    setError(null);
+    setActionError(null);
     try {
-      await opsApi.createCdrReport(mcuId, { from, to, format: reportFormat });
+      await createReportMut.mutateAsync({ from, to, format: reportFormat });
       say?.(t('admin.cdr.reportCreatedToast', { format: reportFormat.toUpperCase() }));
-      await loadReports();
     } catch (err) {
-      setError(getErrorMessage(err));
+      setActionError(getErrorMessage(err));
     }
   };
 
@@ -239,7 +227,7 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say }) => {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') void loadRecords(search);
+                  if (e.key === 'Enter') triggerLookup();
                 }}
               />
             </div>
@@ -255,7 +243,7 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say }) => {
               <option value="500">{t('admin.cdr.limitRowsOption', { count: 500 })}</option>
               <option value="1000">{t('admin.cdr.limitRowsOption', { count: 1000 })}</option>
             </select>
-            <button type="button" className="ops-btn ops-btn--sm ops-btn--primary" onClick={() => void loadRecords()} disabled={loading}>
+            <button type="button" className="ops-btn ops-btn--sm ops-btn--primary" onClick={triggerLookup} disabled={loading}>
               <Search size={12} /> {t('admin.cdr.lookupBtn')}
             </button>
             <button type="button" className="ops-btn ops-btn--sm" onClick={exportCsv} disabled={cdrList.length === 0}>
@@ -367,7 +355,12 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say }) => {
               <option value="xlsx">{t('admin.cdr.repExcelOption')}</option>
               <option value="pdf">PDF</option>
             </select>
-            <button type="button" className="ops-btn ops-btn--sm ops-btn--primary" onClick={() => void createServerReport()}>
+            <button
+              type="button"
+              className="ops-btn ops-btn--sm ops-btn--primary"
+              disabled={createReportMut.isPending}
+              onClick={() => void createServerReport()}
+            >
               <Plus size={12} /> {t('admin.cdr.repCreateBtn')}
             </button>
           </div>
@@ -478,12 +471,12 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say }) => {
           onConfirm={async () => {
             const target = deleteReportTarget;
             setDeleteReportTarget(null);
+            setActionError(null);
             try {
-              await opsApi.deleteCdrReport(mcuId, target.id);
+              await deleteReportMut.mutateAsync(target.id);
               say?.(t('admin.cdr.repDeletedToast', { name: target.name || target.id }));
-              await loadReports();
             } catch (err) {
-              setError(getErrorMessage(err));
+              setActionError(getErrorMessage(err));
             }
           }}
         />

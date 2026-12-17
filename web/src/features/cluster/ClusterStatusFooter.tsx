@@ -1,8 +1,7 @@
-import { memo, useEffect, useRef, useState, type CSSProperties, type FC } from 'react';
+import { memo, useEffect, useRef, useState, type FC } from 'react';
 import { AlertTriangle, CheckCircle2, Wifi, WifiOff, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { translateLicenseBucket } from '@/i18n';
-import { Z_INDEX } from '@/styles/zIndex';
 import type { VinteoLicenseSummary } from '@/types/vinteo';
 import { formatTimeVi } from '@/utils/formatters';
 
@@ -69,10 +68,10 @@ const ClusterStatusFooterComponent: FC<ClusterStatusFooterProps> = ({
     : t('cluster.footerLicenseFallbackTitle');
 
   return (
-    <footer style={styles.footer}>
-      <div style={styles.zone}>
+    <footer className="h-[var(--footer-h)] bg-[var(--surface-sub)] border-t border-[var(--border-default)] px-2 flex items-center justify-between gap-2.5 text-[11px] relative z-[var(--z-footer)] select-none whitespace-nowrap">
+      <div className="flex items-center gap-2.5 min-w-0">
         <span
-          style={styles.connBadge}
+          className="inline-flex items-center gap-1 whitespace-nowrap"
           title={online ? t('cluster.footerBackendOk') : t('cluster.footerBackendDown')}
           aria-label={online ? t('cluster.footerBackendOk') : t('cluster.footerBackendDown')}
         >
@@ -80,7 +79,7 @@ const ClusterStatusFooterComponent: FC<ClusterStatusFooterProps> = ({
         </span>
       </div>
 
-      <div style={styles.zone}>
+      <div className="flex items-center gap-2.5 min-w-0">
         {cpuPct != null && (
           <span
             className="ops-mono ops-tabular"
@@ -97,35 +96,41 @@ const ClusterStatusFooterComponent: FC<ClusterStatusFooterProps> = ({
           </span>
         )}
 
-        <div ref={licenseWrapRef} style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+        <div ref={licenseWrapRef} className="relative inline-flex items-center">
           <button
             type="button"
-            style={styles.portBtn}
+            className="inline-flex items-center gap-[5px] whitespace-nowrap border-0 bg-transparent px-0.5 cursor-pointer text-inherit"
             title={licenseTooltip}
             onClick={() => setShowLicense((v) => !v)}
           >
-            <span style={{ color: 'var(--text-muted)', fontSize: 10.5, fontWeight: 600 }}>{primaryLabel}</span>
+            <span className="text-[var(--text-muted)] text-[10.5px] font-semibold">{primaryLabel}</span>
             {activeBuckets.length > 1 ? (
-              <span className="ops-mono ops-tabular" style={{ display: 'inline-flex', gap: 6, fontSize: 10, fontWeight: 700, color: 'var(--text-primary)' }}>
+              <span className="ops-mono ops-tabular inline-flex gap-1.5 text-[10px] font-bold text-[var(--text-primary)]">
                 {activeBuckets.map((b) => (
-                  <span key={b.key} style={styles.bucketChip}>
+                  <span
+                    key={b.key}
+                    className="px-[5px] h-[15px] leading-[14px] border border-[var(--border-default)] bg-[var(--surface-panel)] rounded-[2px]"
+                  >
                     {translateLicenseBucket(b.key, b.label)} {b.used}/{b.total}
                   </span>
                 ))}
               </span>
             ) : (
-              <div style={styles.portGaugeBox}>
-                <div style={{ ...styles.portGaugeFill, width: `${pct}%`, backgroundColor: gaugeColor }} />
-                <span className="ops-mono ops-tabular" style={styles.portGaugeLabel}>
+              <div className="relative w-[72px] h-[15px] border border-[var(--border-default)] bg-[var(--surface-panel)] overflow-hidden flex items-center justify-center">
+                <div
+                  className="absolute left-0 top-0 bottom-0 opacity-[0.28]"
+                  style={{ width: `${pct}%`, backgroundColor: gaugeColor }}
+                />
+                <span className="ops-mono ops-tabular relative z-[1] text-[10px] font-bold text-[var(--text-primary)]">
                   {effUsed} / {effTotal || '—'}
                 </span>
               </div>
             )}
           </button>
           {showLicense && (
-            <div className="ops-popover" style={styles.licensePopover}>
-              <div style={styles.alertsHeader}>
-                <span style={{ fontWeight: 700, fontSize: 12 }}>
+            <div className="ops-popover !absolute right-0 bottom-[calc(100%+8px)] w-[310px] max-w-[calc(100vw/var(--ui-zoom,1)-24px)] !p-3 flex flex-col gap-2 z-[var(--z-popover)]">
+              <div className="flex items-center justify-between pb-1.5 border-b border-[var(--border-subtle)]">
+                <span className="font-bold text-xs">
                   {t('cluster.footerLicensePopoverTitle')}
                 </span>
                 <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" onClick={() => setShowLicense(false)} aria-label={t('common.close')}>
@@ -184,8 +189,8 @@ const ClusterStatusFooterComponent: FC<ClusterStatusFooterProps> = ({
         </div>
 
         <span
+          className="inline-flex items-center gap-1 font-bold whitespace-nowrap"
           style={{
-            ...styles.healthBadge,
             color: !online || !mcuOk ? 'var(--badge-red-text)' : pct > 85 ? 'var(--badge-amber-text)' : 'var(--text-success)',
           }}
         >
@@ -205,69 +210,3 @@ const ClusterStatusFooterComponent: FC<ClusterStatusFooterProps> = ({
 };
 
 export const ClusterStatusFooter = memo(ClusterStatusFooterComponent);
-
-const styles: Record<string, CSSProperties> = {
-  footer: {
-    height: 'var(--footer-h)',
-    backgroundColor: 'var(--surface-sub)',
-    borderTop: '1px solid var(--border-default)',
-    padding: '0 8px',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    fontSize: 11,
-    position: 'relative',
-    zIndex: Z_INDEX.footer,
-    userSelect: 'none',
-    whiteSpace: 'nowrap',
-  },
-  zone: { display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 },
-  connBadge: { display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' },
-  portBtn: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 5,
-    whiteSpace: 'nowrap',
-    border: 'none',
-    background: 'transparent',
-    padding: '0 2px',
-    cursor: 'pointer',
-    color: 'inherit',
-  },
-  bucketChip: {
-    padding: '0 5px',
-    height: 15,
-    lineHeight: '14px',
-    border: '1px solid var(--border-default)',
-    backgroundColor: 'var(--surface-panel)',
-    borderRadius: 2,
-  },
-  licensePopover: {
-    position: 'absolute',
-    right: 0,
-    bottom: 'calc(100% + 8px)',
-    width: 310,
-    maxWidth: 'calc(100vw / var(--ui-zoom, 1) - 24px)',
-    padding: 12,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 8,
-    zIndex: Z_INDEX.popover,
-  },
-  portGaugeBox: {
-    position: 'relative',
-    width: 72,
-    height: 15,
-    border: '1px solid var(--border-default)',
-    backgroundColor: 'var(--surface-panel)',
-    overflow: 'hidden',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  portGaugeFill: { position: 'absolute', left: 0, top: 0, bottom: 0, opacity: 0.28 },
-  portGaugeLabel: { position: 'relative', zIndex: 1, fontSize: 10, fontWeight: 700, color: 'var(--text-primary)' },
-  healthBadge: { display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 700, whiteSpace: 'nowrap' },
-  alertsHeader: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 6, borderBottom: '1px solid var(--border-subtle)' },
-};

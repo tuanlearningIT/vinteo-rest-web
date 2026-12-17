@@ -184,6 +184,7 @@ const RoomModalsComponent: FC<RoomModalsProps> = ({
       {advancedPart && mcuId && activeConfId && (
         <Suspense fallback={null}>
           <ParticipantAdvancedModal
+            key={`${mcuId}:${activeConfId}:${advancedPart.id}`}
             mcuId={mcuId}
             confId={activeConfId}
             participant={advancedPart}

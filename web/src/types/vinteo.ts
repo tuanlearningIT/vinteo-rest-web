@@ -44,6 +44,7 @@ export type {
   ScheduleStatus,
   SecurityLogEntry,
   SharedAddressbook,
+  SseConferenceDeltaEvent,
   TemplateItem,
   TemplateParticipantTarget,
   ThemeMode,

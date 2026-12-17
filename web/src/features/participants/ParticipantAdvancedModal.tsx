@@ -1,5 +1,5 @@
 // Advanced Vinteo 2.42.4 Participant Control Modal: Settings/Watermark/Titer/StatusBar/Snapshot, Personal Layout, Interpreter Audio Channels.
-import { useCallback, useEffect, useMemo, useState, type FC } from 'react';
+import { useEffect, useMemo, useRef, useState, type FC } from 'react';
 import {
   Camera,
   Eye,
@@ -15,10 +15,21 @@ import {
 import { useTranslation } from 'react-i18next';
 import { RmxModal } from '@/components/RmxModal';
 import { SmartLayoutPicker } from '@/components/SmartLayoutPicker';
+import {
+  useConferenceAudioChannelsQuery,
+  useParticipantAudioChannelsQuery,
+  useParticipantSettingsQuery,
+  usePersonalLayoutQuery,
+  useSavePersonalLayoutMutation,
+  useShowParticipantStatusBarMutation,
+  useShowParticipantTiterMutation,
+  useUpdateParticipantAudioChannelsMutation,
+  useUpdateParticipantSettingsMutation,
+  useUpdateParticipantWatermarkMutation,
+} from '@/queries';
 import { opsApi } from '@/services';
 import {
   MOSAICS,
-  type ConferenceAudioChannels,
   type ParticipantAudioChannels,
   type ParticipantInfo,
   type ParticipantSettings,
@@ -48,111 +59,132 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
   say,
 }) => {
   const { t } = useTranslation();
+  const pid = String(participant.id);
   const [tab, setTab] = useState<ModalTab>('settings');
-  const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
   const personalAutoOption = useMemo(
     () => ({ code: 'auto', label: t('participants.advPersonalAutoLabel') }),
     [t]
   );
 
-  // Settings tab (Vinteo 2.42.4 ParticipantSettings)
-  const [settings, setSettings] = useState<ParticipantSettings>({
-    txBandwidth: participant.stats?.txBitrate || 1024,
-    rxBandwidth: participant.stats?.rxBitrate || 1024,
-    txResolution: participant.stats?.txResolution || '1280x720',
-    rxResolution: participant.stats?.rxResolution || '1280x720',
-    txFPS: participant.stats?.txFPS || 30,
-    rxFPS: participant.stats?.rxFPS || 30,
-    inVolume: 100,
-    outVolume: 100,
-    watermark: participant.watermark || '',
-  });
-  const [watermarkText, setWatermarkText] = useState(participant.watermark || '');
+  // React Query loaders
+  const settingsQuery = useParticipantSettingsQuery(mcuId, confId, pid, tab === 'settings');
+  const layoutQuery = usePersonalLayoutQuery(mcuId, confId, pid, tab === 'layout');
+  const roomChannelsQuery = useConferenceAudioChannelsQuery(mcuId, confId, tab === 'audio');
+  const partAudioQuery = useParticipantAudioChannelsQuery(mcuId, confId, pid, tab === 'audio');
+
+  // React Query mutations
+  const saveSettingsMut = useUpdateParticipantSettingsMutation(mcuId, confId, pid);
+  const saveWatermarkMut = useUpdateParticipantWatermarkMutation(mcuId, confId, pid);
+  const showTiterMut = useShowParticipantTiterMutation(mcuId, confId, pid);
+  const showStatusBarMut = useShowParticipantStatusBarMutation(mcuId, confId, pid);
+  const saveLayoutMut = useSavePersonalLayoutMutation(mcuId, confId, pid);
+  const saveAudioMut = useUpdateParticipantAudioChannelsMutation(mcuId, confId, pid);
+
+  // Warn once per query error
+  const warnedErrRef = useRef<{ settings?: unknown; layout?: unknown; audio?: unknown }>({});
+  useEffect(() => {
+    if (settingsQuery.error && warnedErrRef.current.settings !== settingsQuery.error) {
+      warnedErrRef.current.settings = settingsQuery.error;
+      say(t('participants.advLoadSettingsErr', { err: getErrorMessage(settingsQuery.error) }), 'warn');
+    }
+  }, [settingsQuery.error, say, t]);
+
+  useEffect(() => {
+    if (layoutQuery.error && warnedErrRef.current.layout !== layoutQuery.error) {
+      warnedErrRef.current.layout = layoutQuery.error;
+      say(t('participants.advLoadLayoutErr', { err: getErrorMessage(layoutQuery.error) }), 'warn');
+    }
+  }, [layoutQuery.error, say, t]);
+
+  useEffect(() => {
+    if (partAudioQuery.error && warnedErrRef.current.audio !== partAudioQuery.error) {
+      warnedErrRef.current.audio = partAudioQuery.error;
+      say(t('participants.advLoadAudioErr', { err: getErrorMessage(partAudioQuery.error) }), 'warn');
+    }
+  }, [partAudioQuery.error, say, t]);
+
+  // Derived baselines + local draft overrides
+  const baseSettings = useMemo<ParticipantSettings>(
+    () => ({
+      txBandwidth: participant.stats?.txBitrate || 1024,
+      rxBandwidth: participant.stats?.rxBitrate || 1024,
+      txResolution: participant.stats?.txResolution || '1280x720',
+      rxResolution: participant.stats?.rxResolution || '1280x720',
+      txFPS: participant.stats?.txFPS || 30,
+      rxFPS: participant.stats?.rxFPS || 30,
+      inVolume: 100,
+      outVolume: 100,
+      watermark: participant.watermark || '',
+      ...(settingsQuery.data && typeof settingsQuery.data === 'object' ? settingsQuery.data : {}),
+    }),
+    [participant, settingsQuery.data]
+  );
+  const [settingsDraft, setSettingsDraft] = useState<Partial<ParticipantSettings> | null>(null);
+  const settings = useMemo<ParticipantSettings>(
+    () => ({ ...baseSettings, ...settingsDraft }),
+    [baseSettings, settingsDraft]
+  );
+
+  const [watermarkDraft, setWatermarkDraft] = useState<string | null>(null);
+  const watermarkText = watermarkDraft ?? settingsQuery.data?.watermark ?? participant.watermark ?? '';
+
   const [titerText, setTiterText] = useState(participant.name || participant.id);
   const [titerDuration, setTiterDuration] = useState(5);
   const [statusBarText, setStatusBarText] = useState('');
   const [snapDir, setSnapDir] = useState<'in' | 'out'>('in');
   const [snapNonce, setSnapNonce] = useState(() => Date.now());
 
-  // Personal Layout tab (Vinteo 2.42.4 PersonalLayoutConfig)
-  const [personalLayout, setPersonalLayout] = useState<PersonalLayoutConfig>({
-    layout: 'auto',
-    mosaic: 'auto',
-    cells: [],
-    hideSelf: false,
-  });
-
-  // Audio Channels tab (Vinteo 2.42.4 ParticipantAudioChannels)
-  const [roomChannels, setRoomChannels] = useState<ConferenceAudioChannels>({ enabled: false, channels: [] });
-  const [partAudio, setPartAudio] = useState<ParticipantAudioChannels>({
-    listenChannel: '',
-    speakChannel: '',
-  });
-
-  const pid = String(participant.id);
-
-  const loadSettingsTab = useCallback(async () => {
-    setLoading(true);
-    try {
-      const s = await opsApi.getParticipantSettings(mcuId, confId, pid);
-      if (s && typeof s === 'object') {
-        setSettings((prev) => ({ ...prev, ...s }));
-        if (typeof s.watermark === 'string') setWatermarkText(s.watermark);
-      }
-    } catch (err) {
-      say(t('participants.advLoadSettingsErr', { err: getErrorMessage(err) }), 'warn');
-    } finally {
-      setLoading(false);
+  const basePersonalLayout = useMemo<PersonalLayoutConfig>(() => {
+    const l = layoutQuery.data;
+    if (!l || typeof l !== 'object') {
+      return { layout: 'auto', mosaic: 'auto', cells: [], hideSelf: false };
     }
-  }, [mcuId, confId, pid, say, t]);
+    const code = l.layout || l.mosaic || 'auto';
+    return {
+      layout: code,
+      mosaic: code,
+      cells: Array.isArray(l.cells) ? l.cells : Array.isArray(l.positions) ? l.positions : [],
+      hideSelf: !!l.hideSelf,
+    };
+  }, [layoutQuery.data]);
+  const [layoutDraft, setLayoutDraft] = useState<PersonalLayoutConfig | null>(null);
+  const personalLayout = layoutDraft ?? basePersonalLayout;
 
-  const loadLayoutTab = useCallback(async () => {
-    setLoading(true);
-    try {
-      const l = await opsApi.getPersonalLayout(mcuId, confId, pid);
-      if (l && typeof l === 'object') {
-        const code = l.layout || l.mosaic || 'auto';
-        setPersonalLayout({
-          layout: code,
-          mosaic: code,
-          cells: Array.isArray(l.cells) ? l.cells : Array.isArray(l.positions) ? l.positions : [],
-          hideSelf: !!l.hideSelf,
-        });
-      }
-    } catch (err) {
-      say(t('participants.advLoadLayoutErr', { err: getErrorMessage(err) }), 'warn');
-    } finally {
-      setLoading(false);
-    }
-  }, [mcuId, confId, pid, say, t]);
+  const roomChannels = roomChannelsQuery.data ?? { enabled: false, channels: [] };
+  const basePartAudio = useMemo<ParticipantAudioChannels>(
+    () => ({
+      listenChannel: '',
+      speakChannel: '',
+      ...(partAudioQuery.data && typeof partAudioQuery.data === 'object' ? partAudioQuery.data : {}),
+    }),
+    [partAudioQuery.data]
+  );
+  const [audioDraft, setAudioDraft] = useState<Partial<ParticipantAudioChannels> | null>(null);
+  const partAudio = useMemo<ParticipantAudioChannels>(
+    () => ({ ...basePartAudio, ...audioDraft }),
+    [basePartAudio, audioDraft]
+  );
 
-  const loadAudioTab = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [roomCh, partCh] = await Promise.all([
-        opsApi.getAudioChannels(mcuId, confId).catch(() => ({ enabled: false, channels: [] })),
-        opsApi.getParticipantAudioChannels(mcuId, confId, pid),
-      ]);
-      if (roomCh) setRoomChannels(roomCh);
-      if (partCh && typeof partCh === 'object') {
-        setPartAudio((prev) => ({ ...prev, ...partCh }));
-      }
-    } catch (err) {
-      say(t('participants.advLoadAudioErr', { err: getErrorMessage(err) }), 'warn');
-    } finally {
-      setLoading(false);
-    }
-  }, [mcuId, confId, pid, say, t]);
+  const loading =
+    (tab === 'settings' && settingsQuery.isLoading) ||
+    (tab === 'layout' && layoutQuery.isLoading) ||
+    (tab === 'audio' && (roomChannelsQuery.isLoading || partAudioQuery.isLoading));
+  const saving =
+    saveSettingsMut.isPending ||
+    saveWatermarkMut.isPending ||
+    showTiterMut.isPending ||
+    showStatusBarMut.isPending ||
+    saveLayoutMut.isPending ||
+    saveAudioMut.isPending;
 
-  useEffect(() => {
-    const t = window.setTimeout(() => {
-      if (tab === 'settings') void loadSettingsTab();
-      else if (tab === 'layout') void loadLayoutTab();
-      else void loadAudioTab();
-    }, 0);
-    return () => window.clearTimeout(t);
-  }, [tab, loadSettingsTab, loadLayoutTab, loadAudioTab]);
+  const sortedParticipants = useMemo(
+    () =>
+      [...participants].sort((a, b) => {
+        if (!!a.online !== !!b.online) return a.online ? -1 : 1;
+        return (a.name || a.id).localeCompare(b.name || b.id);
+      }),
+    [participants]
+  );
 
   const activeLayoutCode = personalLayout.layout || personalLayout.mosaic || 'auto';
   const selectedMosaicMeta = useMemo(
@@ -160,106 +192,104 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
     [activeLayoutCode]
   );
   const slotCount = selectedMosaicMeta && !selectedMosaicMeta.auto ? selectedMosaicMeta.cells.length : 0;
+  const [focusedSlotIdx, setFocusedSlotIdx] = useState<number | null>(null);
+  const slotSelectRefs = useRef<Array<HTMLSelectElement | null>>([]);
+
+  const participantNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of participants) map.set(String(p.id), p.name || String(p.id));
+    return map;
+  }, [participants]);
+
+  const slotIndexByPid = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!slotCount) return map;
+    for (let i = 0; i < slotCount; i++) {
+      const assigned = personalLayout.cells?.[i];
+      if (assigned && !map.has(assigned)) map.set(assigned, i);
+    }
+    return map;
+  }, [personalLayout.cells, slotCount]);
+
+  const hasPinnedPersonalSlot = useMemo(
+    () => slotCount > 0 && Array.from({ length: slotCount }, (_, i) => personalLayout.cells?.[i]).some(Boolean),
+    [personalLayout.cells, slotCount]
+  );
 
   const snapUrl = `${opsApi.participantSnapshotUrl(mcuId, confId, pid, snapDir)}&t=${snapNonce}`;
 
   const saveSettings = async () => {
-    setSaving(true);
     try {
-      const updated = await opsApi.updateParticipantSettings(mcuId, confId, pid, settings);
-      if (updated) setSettings((prev) => ({ ...prev, ...updated }));
+      await saveSettingsMut.mutateAsync(settings);
+      setSettingsDraft(null);
       say(t('participants.advSettingsSaved', { name: participant.name || pid }), 'info');
     } catch (err) {
       say(t('participants.advSettingsErr', { err: getErrorMessage(err) }), 'error');
-    } finally {
-      setSaving(false);
     }
   };
 
   const saveWatermark = async () => {
-    setSaving(true);
     try {
-      await opsApi.updateParticipantWatermark(mcuId, confId, pid, watermarkText.trim());
+      await saveWatermarkMut.mutateAsync(watermarkText.trim());
+      setWatermarkDraft(null);
       say(t('participants.advWatermarkSaved', { name: participant.name || pid }), 'info');
     } catch (err) {
       say(t('participants.advWatermarkErr', { err: getErrorMessage(err) }), 'error');
-    } finally {
-      setSaving(false);
     }
   };
 
   const triggerTiter = async () => {
-    setSaving(true);
     try {
-      await opsApi.showTiter(mcuId, confId, pid, {
+      await showTiterMut.mutateAsync({
         text: titerText.trim() || participant.name || pid,
         duration: Math.max(1, Math.min(120, Number(titerDuration) || 5)),
       });
       say(t('participants.advTiterSaved', { name: participant.name || pid }), 'info');
     } catch (err) {
       say(t('participants.advTiterErr', { err: getErrorMessage(err) }), 'error');
-    } finally {
-      setSaving(false);
     }
   };
 
   const triggerStatusBar = async () => {
-    setSaving(true);
     try {
-      await opsApi.showStatusBar(mcuId, confId, pid, {
+      await showStatusBarMut.mutateAsync({
         text: statusBarText.trim() || undefined,
         show: true,
       });
       say(t('participants.advStatusBarSaved', { name: participant.name || pid }), 'info');
     } catch (err) {
       say(t('participants.advStatusBarErr', { err: getErrorMessage(err) }), 'error');
-    } finally {
-      setSaving(false);
     }
   };
 
   const savePersonalLayout = async () => {
-    setSaving(true);
     try {
       const normalizedCells = slotCount
         ? Array.from({ length: slotCount }, (_, i) => personalLayout.cells?.[i] || null)
         : [];
-      const saved = await opsApi.setPersonalLayout(mcuId, confId, pid, {
+      await saveLayoutMut.mutateAsync({
         layout: activeLayoutCode,
         mosaic: activeLayoutCode,
         cells: normalizedCells,
         hideSelf: !!personalLayout.hideSelf,
       });
-      if (saved) {
-        const nextCode = saved.layout || saved.mosaic || activeLayoutCode;
-        setPersonalLayout({
-          layout: nextCode,
-          mosaic: nextCode,
-          cells: Array.isArray(saved.cells) ? saved.cells : normalizedCells,
-          hideSelf: !!saved.hideSelf,
-        });
-      }
+      setLayoutDraft(null);
       say(t('participants.advLayoutSaved', { name: participant.name || pid }), 'info');
     } catch (err) {
       say(t('participants.advLayoutErr', { err: getErrorMessage(err) }), 'error');
-    } finally {
-      setSaving(false);
     }
   };
 
   const savePartAudio = async () => {
-    setSaving(true);
     try {
-      const saved = await opsApi.updateParticipantAudioChannels(mcuId, confId, pid, {
+      await saveAudioMut.mutateAsync({
         listenChannel: partAudio.listenChannel || null,
         speakChannel: partAudio.speakChannel || null,
       });
-      if (saved) setPartAudio((prev) => ({ ...prev, ...saved }));
+      setAudioDraft(null);
       say(t('participants.advAudioSaved', { name: participant.name || pid }), 'info');
     } catch (err) {
       say(t('participants.advAudioErr', { err: getErrorMessage(err) }), 'error');
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -334,7 +364,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
                   <select
                     className="ops-select"
                     value={settings.txResolution || '1280x720'}
-                    onChange={(e) => setSettings((s) => ({ ...s, txResolution: e.target.value }))}
+                    onChange={(e) => setSettingsDraft((d) => ({ ...d, txResolution: e.target.value }))}
                   >
                     <option value="1920x1080">1920x1080 (FullHD)</option>
                     <option value="1280x720">1280x720 (HD)</option>
@@ -347,7 +377,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
                   <select
                     className="ops-select"
                     value={settings.rxResolution || '1280x720'}
-                    onChange={(e) => setSettings((s) => ({ ...s, rxResolution: e.target.value }))}
+                    onChange={(e) => setSettingsDraft((d) => ({ ...d, rxResolution: e.target.value }))}
                   >
                     <option value="1920x1080">1920x1080 (FullHD)</option>
                     <option value="1280x720">1280x720 (HD)</option>
@@ -364,7 +394,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
                     max={8192}
                     step={128}
                     value={settings.txBandwidth ?? 1024}
-                    onChange={(e) => setSettings((s) => ({ ...s, txBandwidth: Number(e.target.value) || 1024 }))}
+                    onChange={(e) => setSettingsDraft((d) => ({ ...d, txBandwidth: Number(e.target.value) || 1024 }))}
                   />
                 </label>
                 <label style={{ fontSize: 11, display: 'flex', flexDirection: 'column', gap: 3 }}>
@@ -376,7 +406,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
                     max={8192}
                     step={128}
                     value={settings.rxBandwidth ?? 1024}
-                    onChange={(e) => setSettings((s) => ({ ...s, rxBandwidth: Number(e.target.value) || 1024 }))}
+                    onChange={(e) => setSettingsDraft((d) => ({ ...d, rxBandwidth: Number(e.target.value) || 1024 }))}
                   />
                 </label>
                 <label style={{ fontSize: 11, display: 'flex', flexDirection: 'column', gap: 3 }}>
@@ -387,7 +417,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
                     min={5}
                     max={60}
                     value={settings.txFPS ?? 30}
-                    onChange={(e) => setSettings((s) => ({ ...s, txFPS: Number(e.target.value) || 30 }))}
+                    onChange={(e) => setSettingsDraft((d) => ({ ...d, txFPS: Number(e.target.value) || 30 }))}
                   />
                 </label>
                 <label style={{ fontSize: 11, display: 'flex', flexDirection: 'column', gap: 3 }}>
@@ -400,7 +430,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
                       min={0}
                       max={200}
                       value={settings.inVolume ?? 100}
-                      onChange={(e) => setSettings((s) => ({ ...s, inVolume: Number(e.target.value) }))}
+                      onChange={(e) => setSettingsDraft((d) => ({ ...d, inVolume: Number(e.target.value) }))}
                       title={t('participants.advInVolTitle')}
                     />
                     <input
@@ -410,14 +440,14 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
                       min={0}
                       max={200}
                       value={settings.outVolume ?? 100}
-                      onChange={(e) => setSettings((s) => ({ ...s, outVolume: Number(e.target.value) }))}
+                      onChange={(e) => setSettingsDraft((d) => ({ ...d, outVolume: Number(e.target.value) }))}
                       title={t('participants.advOutVolTitle')}
                     />
                   </div>
                 </label>
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
-                <button type="button" className="ops-btn ops-btn--sm ops-btn--primary" disabled={saving} onClick={saveSettings}>
+                <button type="button" className="ops-btn ops-btn--sm ops-btn--primary" disabled={saving || loading} onClick={saveSettings}>
                   <Save size={12} /> {t('participants.advSaveConfig')}
                 </button>
                 <button
@@ -492,10 +522,10 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
                   className="ops-input"
                   style={{ flex: 1 }}
                   value={watermarkText}
-                  onChange={(e) => setWatermarkText(e.target.value)}
+                  onChange={(e) => setWatermarkDraft(e.target.value)}
                   placeholder={t('participants.advWatermarkPlaceholder')}
                 />
-                <button type="button" className="ops-btn ops-btn--xs ops-btn--primary" disabled={saving} onClick={saveWatermark}>
+                <button type="button" className="ops-btn ops-btn--xs ops-btn--primary" disabled={saving || loading} onClick={saveWatermark}>
                   {t('participants.advWatermarkBtn')}
                 </button>
               </div>
@@ -562,58 +592,223 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
               <div style={{ width: 210 }}>
                 <SmartLayoutPicker
                   currentCode={activeLayoutCode}
-                  onSelect={(code) =>
-                    setPersonalLayout((prev) => ({ ...prev, layout: code, mosaic: code }))
-                  }
+                  onSelect={(code) => {
+                    setFocusedSlotIdx(null);
+                    setLayoutDraft((prev) => ({ ...(prev ?? basePersonalLayout), layout: code, mosaic: code }));
+                  }}
                   fullWidth
                   size="sm"
                   headerTitle={t('participants.advPersonalLayoutHeader')}
                   autoOption={personalAutoOption}
-                  excludeAutoMosaics
                 />
               </div>
             </div>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
               <input
                 type="checkbox"
                 checked={!!personalLayout.hideSelf}
-                onChange={(e) => setPersonalLayout((prev) => ({ ...prev, hideSelf: e.target.checked }))}
+                onChange={(e) => {
+                  const hide = e.target.checked;
+                  setLayoutDraft((prev) => {
+                    const base = prev ?? basePersonalLayout;
+                    const nextCells = hide && Array.isArray(base.cells)
+                      ? base.cells.map((c) => (c === pid ? null : c))
+                      : base.cells;
+                    return { ...base, hideSelf: hide, cells: nextCells };
+                  });
+                }}
               />
               {t('participants.advHideSelfLabel')}
             </label>
           </div>
 
-          {slotCount > 0 && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 8 }}>
-              {Array.from({ length: slotCount }, (_, idx) => (
-                <label key={idx} style={{ fontSize: 11, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                  {t('participants.advSlotLabel', { num: idx + 1 })}
-                  <select
-                    className="ops-select"
-                    value={personalLayout.cells?.[idx] || ''}
-                    onChange={(e) => {
-                      const val = e.target.value || null;
-                      setPersonalLayout((prev) => {
-                        const nextCells = Array.from({ length: slotCount }, (_, i) => prev.cells?.[i] || null);
-                        nextCells[idx] = val;
-                        return { ...prev, cells: nextCells };
-                      });
+          {activeLayoutCode === 'auto' && (
+            <div
+              className="ops-subpanel"
+              style={{ padding: '8px 10px', fontSize: 11.5, color: 'var(--text-muted)' }}
+            >
+              {t('participants.advPersonalAutoHint')}
+            </div>
+          )}
+
+          {activeLayoutCode !== 'auto' && selectedMosaicMeta?.auto && (
+            <div
+              className="ops-subpanel"
+              style={{ padding: '8px 10px', fontSize: 11.5, color: 'var(--text-muted)' }}
+            >
+              {t('participants.advPersonalAutoMosaicHint')}
+            </div>
+          )}
+
+          {slotCount > 0 && selectedMosaicMeta && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(170px, 210px) minmax(0, 1fr)', gap: 12, alignItems: 'start' }}>
+              {/* Visual mosaic slot map */}
+              <div
+                style={{
+                  position: 'relative',
+                  width: '100%',
+                  aspectRatio: '16 / 9',
+                  backgroundColor: 'var(--surface-stage)',
+                  border: '1px solid var(--border-default)',
+                  overflow: 'hidden',
+                }}
+              >
+                {selectedMosaicMeta.cells.map((c, idx) => {
+                  const assignedId = personalLayout.cells?.[idx] || null;
+                  const assignedLabel = assignedId ? participantNameById.get(assignedId) || assignedId : null;
+                  const isFocused = focusedSlotIdx === idx;
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      title={
+                        assignedLabel
+                          ? `${t('participants.advSlotLabel', { num: idx + 1 })}: ${assignedLabel}`
+                          : `${t('participants.advSlotLabel', { num: idx + 1 })}: ${t('participants.advSlotAuto')}`
+                      }
+                      onClick={() => {
+                        setFocusedSlotIdx(idx);
+                        slotSelectRefs.current[idx]?.focus();
+                      }}
+                      style={{
+                        position: 'absolute',
+                        left: `${c.x * 100}%`,
+                        top: `${c.y * 100}%`,
+                        width: `${c.w * 100}%`,
+                        height: `${c.h * 100}%`,
+                        padding: 2,
+                        border: isFocused
+                          ? '1.5px solid var(--accent-primary)'
+                          : assignedId
+                            ? '1px solid color-mix(in srgb, var(--accent-primary) 55%, var(--border-default))'
+                            : '1px solid var(--border-default)',
+                        backgroundColor: isFocused
+                          ? 'var(--surface-tab-active)'
+                          : assignedId
+                            ? 'var(--badge-sky-bg)'
+                            : 'var(--surface-sub)',
+                        color: assignedId ? 'var(--text-primary)' : 'var(--text-dim)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        overflow: 'hidden',
+                        cursor: 'pointer',
+                        fontSize: 9.5,
+                        lineHeight: 1.15,
+                      }}
+                    >
+                      <span className="ops-mono" style={{ fontWeight: 800, color: isFocused || assignedId ? 'var(--text-accent)' : 'var(--text-muted)' }}>
+                        #{idx + 1}
+                      </span>
+                      {assignedLabel && (
+                        <span
+                          style={{
+                            maxWidth: '100%',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                            fontWeight: 600,
+                            fontSize: 8.5,
+                          }}
+                        >
+                          {assignedLabel}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Slot assignment selectors */}
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: slotCount === 1 ? '1fr' : 'repeat(2, minmax(0, 1fr))',
+                  gap: 8,
+                  maxHeight: 240,
+                  overflowY: 'auto',
+                  paddingRight: 2,
+                }}
+              >
+                {Array.from({ length: slotCount }, (_, idx) => (
+                  <label
+                    key={idx}
+                    style={{
+                      fontSize: 11,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 3,
+                      color: focusedSlotIdx === idx ? 'var(--text-accent)' : undefined,
+                      fontWeight: focusedSlotIdx === idx ? 700 : 600,
                     }}
                   >
-                    <option value="">{t('participants.advSlotAuto')}</option>
-                    {participants.slice(0, 120).map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name || p.id} {p.online ? '' : `(${t('common.offline')})`}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ))}
+                    {t('participants.advSlotLabel', { num: idx + 1 })}
+                    <select
+                      ref={(el) => {
+                        slotSelectRefs.current[idx] = el;
+                      }}
+                      className="ops-select ops-select--sm"
+                      value={personalLayout.cells?.[idx] || ''}
+                      onFocus={() => setFocusedSlotIdx(idx)}
+                      onBlur={() => setFocusedSlotIdx((cur) => (cur === idx ? null : cur))}
+                      onChange={(e) => {
+                        const val = e.target.value || null;
+                        setLayoutDraft((prev) => {
+                          const base = prev ?? basePersonalLayout;
+                          const nextCells = Array.from({ length: slotCount }, (_, i) => base.cells?.[i] || null);
+                          if (val) {
+                            for (let j = 0; j < nextCells.length; j++) {
+                              if (j !== idx && nextCells[j] === val) nextCells[j] = null;
+                            }
+                          }
+                          nextCells[idx] = val;
+                          return { ...base, cells: nextCells };
+                        });
+                      }}
+                    >
+                      <option value="">{t('participants.advSlotAuto')}</option>
+                      {sortedParticipants.map((p) => {
+                        const optionId = String(p.id);
+                        const isSelf = optionId === pid;
+                        if (isSelf && personalLayout.hideSelf) return null;
+                        const existingSlot = slotIndexByPid.get(optionId);
+                        const tags: string[] = [];
+                        if (isSelf) tags.push(t('participants.advSelfTag'));
+                        if (!p.online) tags.push(t('common.offline'));
+                        if (existingSlot !== undefined && existingSlot !== idx) {
+                          tags.push(t('participants.advInSlotTag', { num: existingSlot + 1 }));
+                        }
+                        return (
+                          <option key={optionId} value={optionId}>
+                            {p.name || optionId}{tags.length ? ` (${tags.join(' · ')})` : ''}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </label>
+                ))}
+              </div>
             </div>
           )}
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
-            <button type="button" className="ops-btn ops-btn--sm ops-btn--primary" disabled={saving} onClick={savePersonalLayout}>
+            {hasPinnedPersonalSlot && (
+              <button
+                type="button"
+                className="ops-btn ops-btn--sm"
+                disabled={saving || loading}
+                onClick={() =>
+                  setLayoutDraft((prev) => ({
+                    ...(prev ?? basePersonalLayout),
+                    cells: Array.from({ length: slotCount }, () => null),
+                  }))
+                }
+              >
+                {t('participants.advResetSlotsBtn')}
+              </button>
+            )}
+            <button type="button" className="ops-btn ops-btn--sm ops-btn--primary" disabled={saving || loading} onClick={savePersonalLayout}>
               <Save size={12} /> {t('participants.advSaveLayoutBtn')}
             </button>
           </div>
@@ -637,7 +832,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
               <select
                 className="ops-select"
                 value={partAudio.listenChannel ?? ''}
-                onChange={(e) => setPartAudio((prev) => ({ ...prev, listenChannel: e.target.value || null }))}
+                onChange={(e) => setAudioDraft((d) => ({ ...d, listenChannel: e.target.value || null }))}
               >
                 <option value="">{t('participants.advFloorChannel')}</option>
                 {channelOptions.map((ch) => (
@@ -652,7 +847,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
               <select
                 className="ops-select"
                 value={partAudio.speakChannel ?? ''}
-                onChange={(e) => setPartAudio((prev) => ({ ...prev, speakChannel: e.target.value || null }))}
+                onChange={(e) => setAudioDraft((d) => ({ ...d, speakChannel: e.target.value || null }))}
               >
                 <option value="">{t('participants.advFloorChannel')}</option>
                 {channelOptions.map((ch) => (
@@ -664,7 +859,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
             </label>
           </div>
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <button type="button" className="ops-btn ops-btn--sm ops-btn--primary" disabled={saving} onClick={savePartAudio}>
+            <button type="button" className="ops-btn ops-btn--sm ops-btn--primary" disabled={saving || loading} onClick={savePartAudio}>
               <Save size={12} /> {t('participants.advSaveAudioBtn')}
             </button>
           </div>

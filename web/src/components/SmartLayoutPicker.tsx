@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState, type CSSProperties, type FC } from 'react';
+import { useEffect, useRef, useState, type FC } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, LayoutGrid } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { getCurrentUiZoom } from '@/constants/layout';
 import { translateMosaic } from '@/i18n';
-import { Z_INDEX } from '@/styles/zIndex';
 import { MOSAICS, MOSAIC_LIST, type MosaicDefinition } from '@/types/vinteo';
 
 const COMMON_CODES = ['105', '108', '106', '50', '10', '11', '1', '5', '4', '2', '27', '6', '7'];
@@ -228,8 +227,13 @@ export const SmartLayoutPicker: FC<SmartLayoutPickerProps> = ({
 
       {open &&
         createPortal(
-          <div ref={popRef} data-testid="smart-layout-popover" className="ops-popover" style={{ ...styles.popover, ...popPos }}>
-            <div style={styles.head}>
+          <div
+            ref={popRef}
+            data-testid="smart-layout-popover"
+            className="ops-popover !fixed w-[344px] max-w-[calc(100vw/var(--ui-zoom,1)-16px)] max-h-[min(420px,calc(72vh/var(--ui-zoom,1)))] flex flex-col z-[var(--z-floating)] overflow-hidden"
+            style={popPos}
+          >
+            <div className="flex items-center justify-between px-2.5 py-[7px] border-b border-[var(--border-subtle)] bg-[var(--surface-sub)]">
               <span style={{ fontWeight: 700, fontSize: 12 }}>{resolvedHeaderTitle}</span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span className="ops-badge">{t('mosaic.templateCount', { count: list.length })}</span>
@@ -238,7 +242,7 @@ export const SmartLayoutPicker: FC<SmartLayoutPickerProps> = ({
                 </button>
               </div>
             </div>
-            <div style={styles.grid}>
+            <div className="p-2 grid grid-cols-3 gap-1.5 overflow-y-auto">
               {list.map((m) => {
                 const active = m.code === currentCode;
                 const itemLabel = m.auto && autoOption && m.code === autoOption.code ? m.label : translateMosaic(m.code, m.label);
@@ -246,7 +250,11 @@ export const SmartLayoutPicker: FC<SmartLayoutPickerProps> = ({
                   <button
                     key={m.code}
                     type="button"
-                    style={{ ...styles.tile, ...(active ? styles.tileActive : {}) }}
+                    className={`flex flex-col items-center gap-[5px] px-[5px] pt-[7px] pb-1.5 border cursor-pointer text-[var(--text-primary)] ${
+                      active
+                        ? 'border-[var(--accent-primary)] bg-[var(--surface-tab-active)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--surface-panel)]'
+                    }`}
                     title={m.auto ? itemLabel : t('mosaic.tileTitle', { label: itemLabel, cells: m.cells.length, code: m.code })}
                     onClick={() => {
                       onSelect?.(m.code);
@@ -254,7 +262,7 @@ export const SmartLayoutPicker: FC<SmartLayoutPickerProps> = ({
                     }}
                   >
                     <MiniLayoutGlyph m={m} active={active} />
-                    <div style={styles.tileLabel}>
+                    <div className="flex items-center justify-center gap-[3px] w-full text-[10.5px] font-semibold">
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{itemLabel}</span>
                       {active && <Check size={11} color="var(--text-accent)" />}
                     </div>
@@ -267,58 +275,4 @@ export const SmartLayoutPicker: FC<SmartLayoutPickerProps> = ({
         )}
     </div>
   );
-};
-
-const styles: Record<string, CSSProperties> = {
-  popover: {
-    position: 'fixed',
-    width: 344,
-    maxWidth: 'calc(100vw / var(--ui-zoom, 1) - 16px)',
-    maxHeight: 'min(420px, calc(72vh / var(--ui-zoom, 1)))',
-    display: 'flex',
-    flexDirection: 'column',
-    zIndex: Z_INDEX.floating,
-    overflow: 'hidden',
-  },
-  head: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: '7px 10px',
-    borderBottom: '1px solid var(--border-subtle)',
-    backgroundColor: 'var(--surface-sub)',
-  },
-  grid: {
-    padding: 8,
-    display: 'grid',
-    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-    gap: 6,
-    overflowY: 'auto',
-  },
-  tile: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 5,
-    padding: '7px 5px 6px',
-    borderWidth: 1,
-    borderStyle: 'solid',
-    borderColor: 'var(--border-subtle)',
-    backgroundColor: 'var(--surface-panel)',
-    color: 'var(--text-primary)',
-    cursor: 'pointer',
-  },
-  tileActive: {
-    borderColor: 'var(--accent-primary)',
-    backgroundColor: 'var(--surface-tab-active)',
-  },
-  tileLabel: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 3,
-    width: '100%',
-    fontSize: 10.5,
-    fontWeight: 600,
-  },
 };
