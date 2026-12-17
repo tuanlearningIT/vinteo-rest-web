@@ -130,8 +130,8 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
                         key={m.id}
                         className={isSel ? 'rmx-row--selected' : ''}
                         style={{ cursor: 'pointer' }}
-                        title={`${label} — Nhấp để chọn máy chủ MCU`}
-                        onClick={() => onSelectMcu(m.id)}
+                        title={`${label} — Nhấp để chọn / bỏ chọn máy chủ MCU`}
+                        onClick={() => onSelectMcu(isSel ? '' : m.id)}
                       >
                         <td style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -264,13 +264,11 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
                         key={id}
                         className={isOpen ? 'rmx-row--selected' : ''}
                         style={{ cursor: 'pointer' }}
-                        onClick={() => onSelectConf(id)}
+                        onClick={() => onSelectConf(isOpen ? '' : id)}
                         onContextMenu={(e) => {
                           openMenu(
                             e,
                             buildConferenceMenuItems(c, {
-                              isOpened: isOpen,
-                              onToggleOpen: () => onSelectConf(isOpen ? '' : id),
                               onCopyAlias: () => {
                                 void navigator.clipboard?.writeText(String(c.number || id));
                               },
@@ -301,11 +299,15 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
                         <td className="ops-mono" style={{ fontSize: 10.5, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
                           {c.layout ? MOSAICS[c.layout]?.label || c.layout : 'Tự động'}
                         </td>
-                        <td style={{ fontSize: 10.5, color: c.locked ? 'var(--badge-amber-text)' : 'var(--text-dim)', whiteSpace: 'nowrap' }}>
-                          {c.locked ? 'Khóa' : 'Mở'}
+                        <td style={{ fontSize: 10.5, color: c.locked || c.openConference === false ? 'var(--badge-amber-text)' : 'var(--text-dim)', whiteSpace: 'nowrap' }}>
+                          {c.locked || c.openConference === false ? (c.pin ? `Khóa · PIN` : 'Khóa') : c.pin ? 'PIN' : 'Mở'}
                         </td>
                         <td className="ops-mono" style={{ fontSize: 10.5, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-                          {c.maxBandwidthTx || c.maxBandwidthRx ? `${c.maxBandwidthTx ?? '—'}/${c.maxBandwidthRx ?? '—'}` : '—'}
+                          {c.anonymousBandwidth
+                            ? `${c.anonymousBandwidth}k`
+                            : c.maxBandwidthTx || c.maxBandwidthRx
+                              ? `${c.maxBandwidthTx ?? '—'}/${c.maxBandwidthRx ?? '—'}`
+                              : '—'}
                         </td>
                       </tr>
                     );

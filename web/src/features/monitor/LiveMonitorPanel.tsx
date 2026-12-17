@@ -8,10 +8,11 @@ export interface LiveMonitorPanelProps {
   confId: string;
   conf: ConferenceSummary | null;
   videoHeight?: number;
+  backgroundUrl?: string;
   run: <T>(label: string, fn: () => Promise<T>) => Promise<T | null>;
 }
 
-const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, conf, videoHeight, run }) => {
+const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, conf, videoHeight, backgroundUrl, run }) => {
   const [loadingTarget, setLoadingTarget] = useState<string | null>(null);
   const [mon, setMon] = useState<{ status: 'off' | 'on'; url: string | null; mcu: string | null; conf: string | null }>({
     status: 'off',
@@ -120,7 +121,21 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
       </div>
 
       <div style={{ backgroundColor: 'var(--surface-panel)' }}>
-          <div ref={videoBoxRef} style={{ ...styles.videoBox, height: videoHeight ?? (isLive ? 210 : 156) }}>
+          <div
+            ref={videoBoxRef}
+            data-testid="live-monitor-backdrop"
+            style={{
+              ...styles.videoBox,
+              height: videoHeight ?? (isLive ? 210 : 156),
+              ...(!isLive && backgroundUrl
+                ? {
+                    backgroundImage: `linear-gradient(rgba(8, 13, 24, 0.72), rgba(8, 13, 24, 0.78)), url(${backgroundUrl})`,
+                    backgroundSize: 'cover',
+                    backgroundPosition: 'center',
+                  }
+                : undefined),
+            }}
+          >
             {isLive && mon.url ? (
               <iframe
                 key={monKey}

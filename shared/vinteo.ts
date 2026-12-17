@@ -27,6 +27,7 @@ export interface BrandingConfig {
   org: string;
   accent: string;
   logoUrl: string;
+  backgroundUrl?: string;
 }
 
 export interface McuStatus {
@@ -49,12 +50,27 @@ export interface McuInfo {
   monitor?: { displayName: string };
 }
 
+export interface ConferenceMediaConfig {
+  anonymousBandwidth?: number;
+  anonymousResolution?: string;
+  anonymousFPS?: number;
+  micOff?: boolean;
+  reCall?: boolean;
+  displayWatermark?: boolean;
+  showSelfVideo?: boolean;
+  recordingIndication?: boolean;
+  autoLayout?: boolean;
+  cropVideo?: boolean;
+}
+
 export interface ConferenceSummary {
   id: string;
   number?: string;
   name?: string;
   active?: boolean;
   locked?: boolean;
+  openConference?: boolean;
+  allowAnonymousCalls?: boolean;
   muteGuests?: boolean;
   recording?: boolean;
   webcast?: boolean;
@@ -66,6 +82,17 @@ export interface ConferenceSummary {
   participantsOnline?: number;
   participantsTotal?: number;
   pin?: string | null;
+  anonymousBandwidth?: number;
+  anonymousResolution?: string;
+  anonymousFPS?: number;
+  micOff?: boolean;
+  reCall?: boolean;
+  displayWatermark?: boolean;
+  showSelfVideo?: boolean;
+  recordingIndication?: boolean;
+  autoLayout?: boolean;
+  cropVideo?: boolean;
+  // Legacy optional fields kept for backward compatibility
   audioChannels?: number;
   maxBandwidthTx?: number;
   maxBandwidthRx?: number;
@@ -112,7 +139,9 @@ export interface ParticipantStats {
 export interface ParticipantInfo {
   id: string;
   name?: string;
+  watermark?: string;
   online?: boolean;
+  hidden?: boolean;
   protocol?: string | null;
   duration?: number | null;
   speaking?: boolean;
@@ -127,6 +156,120 @@ export interface ParticipantInfo {
   screenshots?: string[];
   media?: ParticipantMedia;
   stats?: ParticipantStats | null;
+}
+
+export interface ParticipantSettings {
+  txBandwidth?: number;
+  rxBandwidth?: number;
+  txResolution?: string;
+  rxResolution?: string;
+  txFPS?: number;
+  rxFPS?: number;
+  inVolume?: number;
+  outVolume?: number;
+  watermark?: string;
+}
+
+export interface PersonalLayoutConfig {
+  layout?: string | null;
+  mosaic?: string | null;
+  cells?: Array<string | null>;
+  positions?: Array<string | null>;
+  lecturerFlags?: number[];
+  hideSelf?: boolean;
+  onScreen?: Array<string | null> | null;
+}
+
+export interface ConferenceAudioChannelItem {
+  id: string;
+  name: string;
+  code?: string;
+  language?: string;
+  interpreter?: string;
+  enabled?: boolean;
+}
+
+export interface ConferenceAudioChannels {
+  enabled: boolean;
+  channels: ConferenceAudioChannelItem[];
+}
+
+export interface ParticipantAudioChannels {
+  listenChannel?: string | null;
+  speakChannel?: string | null;
+  availableChannels?: ConferenceAudioChannelItem[];
+}
+
+export interface RecordingConfig {
+  resolution?: string;
+  fps?: number;
+  bitrate?: number;
+  layout?: string;
+  autoRecord?: boolean;
+  includePresentation?: boolean;
+  recordAudioOnly?: boolean;
+  prefix?: string;
+}
+
+export interface RecordingConversionItem {
+  id: string;
+  recordingId?: string;
+  format?: string;
+  resolution?: string;
+  status?: string;
+  progress?: number;
+  createdAt?: string | number;
+  fileSize?: number;
+}
+
+export interface RecordingProtocolItem {
+  id: string;
+  recordingId?: string;
+  name?: string;
+  type?: string;
+  createdAt?: string | number;
+  size?: number;
+}
+
+export interface WebcastConfig {
+  enabled?: boolean;
+  mode?: 'hls' | 'rtmp' | 'youtube' | 'rtsp';
+  hlsEnabled?: boolean;
+  hlsUrl?: string;
+  rtmpUrl?: string;
+  rtmpKey?: string;
+  rtspUrl?: string;
+  youtubeUrl?: string;
+  youtubeKey?: string;
+  resolution?: string;
+  bitrate?: number;
+  fps?: number;
+  allowParticipationRequests?: boolean;
+}
+
+export interface WebcastParticipationRequest {
+  account: string;
+  name?: string;
+  displayName?: string;
+  requestedAt?: string | number;
+  status?: string;
+}
+
+export interface ConferenceModeratorConfig {
+  conference?: string;
+  moderator?: string | null;
+  moderators?: string[];
+  allowSelfModerate?: boolean;
+}
+
+export interface ConferenceChatMessage {
+  id: string;
+  sender?: string;
+  senderName?: string;
+  text?: string;
+  message?: string;
+  timestamp?: number | string;
+  createdAt?: number | string;
 }
 
 export interface ConferenceLayout {
@@ -154,6 +297,75 @@ export interface DirectoryEntry {
   ldapInfo?: string | null;
   groups?: unknown[];
   status?: string | number | null;
+}
+
+export interface VinteoAccountItem {
+  number: string;
+  description?: string;
+  name?: string;
+  type?: string;
+  email?: string;
+  source?: string;
+  ldapInfo?: string;
+  groups?: Array<string | number>;
+  bandwidth?: number;
+  online?: boolean;
+  status?: string | number | null;
+}
+
+export interface VinteoAccountGroupItem {
+  id: string;
+  name: string;
+  description?: string;
+  accounts?: string[];
+  count?: number;
+}
+
+export interface VinteoAddressBookItem {
+  id: string;
+  name: string;
+  number: string;
+  protocol?: string;
+  description?: string;
+  group?: string;
+  email?: string;
+}
+
+export interface VinteoScheduleItem {
+  id: string;
+  conference: string;
+  description?: string;
+  title?: string;
+  startTime: string;
+  endTime?: string;
+  repeat?: string;
+  daysOfWeek?: number[];
+  enabled?: boolean;
+  temporary?: boolean;
+  mosaic?: string;
+  participants?: string[];
+}
+
+export interface VinteoUserItem {
+  id: string;
+  username: string;
+  name?: string;
+  email?: string;
+  role: string;
+  enabled?: boolean;
+  createdAt?: string | number;
+}
+
+export interface VinteoApiKeyItem {
+  id: string;
+  name: string;
+  description?: string;
+  prefix?: string;
+  token?: string;
+  scopes?: string[];
+  enabled?: boolean;
+  expiresAt?: string | null;
+  createdAt?: string | number;
 }
 
 export interface AddressGroup {
@@ -241,27 +453,56 @@ export interface AuditLogEntry {
 export interface RecordingItem {
   id?: string | number;
   name?: string;
+  description?: string;
   conference?: string;
+  conferenceNumber?: string;
   file?: string;
   size?: number;
+  fileSize?: number;
   duration?: number;
   date?: string;
   createdAt?: string | number;
   url?: string;
+  hasThumbnail?: boolean;
   [key: string]: unknown;
 }
 
 export interface CdrRecord {
   id?: string | number;
   conference?: string;
+  conferenceNumber?: string;
   number?: string;
   name?: string;
+  callerName?: string;
+  callerNumber?: string;
   protocol?: string;
   startTime?: string;
   endTime?: string;
+  callDate?: number | string;
+  eventDate?: number | string;
   duration?: number;
   status?: string;
+  disconnectCause?: string | null;
+  hangupCode?: number | string | null;
+  txResolution?: string | null;
+  rxResolution?: string | null;
+  txBitrate?: number | null;
+  rxBitrate?: number | null;
+  packetsVideoLostTx?: number | null;
+  packetsVideoLostRx?: number | null;
+  hasByePacket?: boolean;
   [key: string]: unknown;
+}
+
+export interface CdrReportItem {
+  id: string;
+  name?: string;
+  format?: string;
+  from?: string;
+  to?: string;
+  status?: string;
+  createdAt?: string | number;
+  size?: number;
 }
 
 export interface AlertItem {
@@ -305,6 +546,9 @@ export interface VinteoGateway {
   address: string;
   port: number;
   status: 'active' | 'inactive' | 'error';
+  enabled?: boolean;
+  prefix?: string;
+  bandwidth?: number;
   activeCalls: number;
   maxCalls: number;
   tls?: boolean;
@@ -345,6 +589,25 @@ export interface VinteoWebhookConfig {
   secretMasked?: string;
   lastTriggeredAt?: number | null;
   lastStatus?: number | null;
+}
+
+export interface VinteoWebhookDaemonStatus {
+  running: boolean;
+  status?: string;
+  queueSize?: number;
+  activeSubscribers?: number;
+  uptimeSec?: number;
+}
+
+export interface VinteoWebhookEventItem {
+  id: string;
+  subscriberId?: string;
+  type: string;
+  url?: string;
+  status?: number;
+  delivered?: boolean;
+  createdAt?: string | number;
+  error?: string | null;
 }
 
 export interface OAuthApiKeyEntry {

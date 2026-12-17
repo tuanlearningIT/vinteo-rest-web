@@ -76,7 +76,7 @@ export function ContextMenu({ open, x, y, items, onClose }: Props) {
       style={{
         left: pos.left,
         top: pos.top,
-        zIndex: Z_INDEX.popover,
+        zIndex: Z_INDEX.floating,
         maxHeight: 'calc(100vh / var(--ui-zoom, 1) - 16px)',
         overflowY: 'auto',
       }}

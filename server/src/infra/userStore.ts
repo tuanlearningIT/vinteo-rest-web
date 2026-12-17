@@ -70,6 +70,7 @@ export function sanitizeUser(u: StoredUser): AuthUser {
     disabled: !!u.disabled,
     createdAt: u.createdAt || null,
     lastLoginAt: u.lastLoginAt || null,
+    mustChangePassword: !!u.mustChangePassword,
   };
 }
 
@@ -84,7 +85,16 @@ export async function createUserStore(
     const raw = await readFile(filePath, 'utf8');
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) throw new Error('users.json must contain a JSON array');
-    users = parsed;
+    users = parsed.map((u: StoredUser) => {
+      if (
+        u.id === 'usr_admin' &&
+        u.mustChangePassword === undefined &&
+        (verifyPasswordHash('admin', u.passwordHash) || verifyPasswordHash('admin123', u.passwordHash))
+      ) {
+        return { ...u, mustChangePassword: true };
+      }
+      return u;
+    });
   } catch (err: any) {
     if (err?.code !== 'ENOENT') throw err;
     if (seedUsers.length) {
@@ -97,6 +107,7 @@ export async function createUserStore(
         disabled: false,
         createdAt: Date.now(),
         lastLoginAt: null,
+        mustChangePassword: !u.password,
       }));
     } else {
       const envInitialPass = process.env.ADMIN_INITIAL_PASSWORD?.trim();
@@ -113,6 +124,7 @@ export async function createUserStore(
           disabled: false,
           createdAt: Date.now(),
           lastLoginAt: null,
+          mustChangePassword: !envInitialPass,
         },
       ];
     }
@@ -177,6 +189,7 @@ export async function createUserStore(
       if (patch.password) {
         const validPass = validatePasswordPolicy(patch.password);
         u.passwordHash = await hashPasswordAsync(validPass);
+        u.mustChangePassword = false;
       }
       await persist();
       return sanitizeUser(u);

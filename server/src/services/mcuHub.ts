@@ -15,6 +15,24 @@ const isEphemeralParticipantId = (id: unknown): boolean => {
   return EPHEMERAL_WEBRTC_ID_RE.test(s) || EPHEMERAL_INCOMING_IP_ID_RE.test(s);
 };
 
+// Volatile telemetry keys ignored during structural SSE diffing so >100-participant rooms
+// do not broadcast full payloads every 3s on minor bitrate/jitter/duration ticks.
+const VOLATILE_DIFF_KEYS = new Set([
+  'duration',
+  'durationSec',
+  'jitterBuffer',
+  'jitterMs',
+  'txBitrate',
+  'rxBitrate',
+  'bitrate',
+  'txFPS',
+  'rxFPS',
+  'fps',
+  'rxLossPct',
+  'txLossPct',
+  'loss',
+]);
+
 type AuditWriteFn = (
   user: string | null,
   action: string,
@@ -140,6 +158,11 @@ export class McuHub {
   snapshotConferences(mcuId: string) { return this.get(mcuId).conferences; }
   snapshotConference(mcuId: string, confId: string) { return this.get(mcuId).confs.get(confId)?.data ?? null; }
 
+  invalidateDirectory(mcuId: string): void {
+    const m = this.mcus.get(mcuId);
+    if (m) m.directory = null;
+  }
+
   async refreshConferences(mcuId: string) {
     const existing = this.inFlightList.get(mcuId);
     if (existing) return existing;
@@ -217,45 +240,48 @@ export class McuHub {
       const onScreen = Array.isArray(layout?.onScreen)
         ? (n > 0 ? layout.onScreen.slice(0, n) : layout.onScreen)
         : null;
+      const trimmedLayout = layout ? { mosaic: layout.layout, cells: layout.cells.slice(0, n), onScreen } : null;
+      const cleanConf = strip(conference);
+
+      // Deduplicated payload: cuts SSE bandwidth & JSON.parse cost in half for >100 participants
       const data = {
+        id: confId,
         mcu: mcuId,
         conf: confId,
-        conference: strip(conference),
+        conference: cleanConf,
         participants: visibleParticipants,
-        layout: layout ? { mosaic: layout.layout, cells: layout.cells.slice(0, n), onScreen } : null,
-        detail: {
-          id: confId,
-          participants: visibleParticipants,
-          layout: layout ? { mosaic: layout.layout, cells: layout.cells.slice(0, n), onScreen } : null,
-        },
+        layout: trimmedLayout,
       };
       const prev = m.confs.get(confId);
-      const hash = JSON.stringify(data, (k, v) => (k === 'duration' || k === 'durationSec' ? undefined : v));
+      const hash = JSON.stringify(data, (k, v) => (VOLATILE_DIFF_KEYS.has(k) ? undefined : v));
       const now = Date.now();
       const periodicSync = !prev || now - prev.at >= 30_000;
       const changed = !prev || prev.hash !== hash;
       m.confs.set(confId, { data, hash, at: changed || periodicSync ? now : prev.at });
       if (changed || periodicSync) this.sse.send('conference', data, (c: any) => c.hasPerm('console') && c.watch === key);
+
       const row = m.conferences.find((c: any) => c.id === confId);
       if (row) {
         let rowChanged = false;
-        if (row.recording !== data.conference.recording) {
-          row.recording = data.conference.recording;
+        if (row.recording !== cleanConf.recording) {
+          row.recording = cleanConf.recording;
           rowChanged = true;
         }
-        if (row.lecturerMode !== data.conference.lecturerMode) {
-          row.lecturerMode = data.conference.lecturerMode;
+        if (row.lecturerMode !== cleanConf.lecturerMode) {
+          row.lecturerMode = cleanConf.lecturerMode;
           rowChanged = true;
         }
-        if (row.locked !== data.conference.locked) {
-          row.locked = data.conference.locked;
+        if (row.locked !== cleanConf.locked || row.openConference !== cleanConf.openConference) {
+          row.locked = cleanConf.locked;
+          row.openConference = cleanConf.openConference;
+          row.pin = cleanConf.pin;
           rowChanged = true;
         }
         if (rowChanged) {
           m.confsHash = JSON.stringify(m.conferences);
           this.sse.send('conferences', { mcu: mcuId, items: m.conferences }, (c: any) => c.hasPerm('console'));
         }
-        if (row.active !== data.conference.active || row.participantsOnline !== data.participants.filter((p: any) => p.online).length) {
+        if (row.active !== cleanConf.active || row.participantsOnline !== visibleParticipants.filter((p: any) => p.online).length) {
           this.scheduleListRefresh(mcuId);
         }
       }
@@ -298,7 +324,7 @@ export class McuHub {
   async directory(mcuId: string, { force = false } = {}) {
     const m = this.get(mcuId);
     if (!force && m.directory && Date.now() - m.directory.at < 60_000) return m.directory.items;
-    const { items } = await m.adapter.listAccounts({ limit: 5000 });
+    const { items } = await m.adapter.listAllAccounts({ pageSize: 500 });
     m.directory = { items, at: Date.now() };
     return items;
   }
@@ -343,7 +369,7 @@ export class McuHub {
     this.sse.send('mcuEvent', evt, (c: any) => c.hasPerm('console'));
     if (evt.conferenceId) this.scheduleRefresh(mcuId, evt.conferenceId, 100);
     if (evt.type.startsWith('conference.') || evt.type.startsWith('participant.')) this.scheduleListRefresh(mcuId, 300);
-    if (evt.type.startsWith('account.')) { const m = this.mcus.get(mcuId); if (m) m.directory = null; }
+    if (evt.type.startsWith('account.')) this.invalidateDirectory(mcuId);
   }
 
   #setStatus(m: any, patch: any): void {

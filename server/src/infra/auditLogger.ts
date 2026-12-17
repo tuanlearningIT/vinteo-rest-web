@@ -66,6 +66,7 @@ export async function createAuditLogger(dataDir: string) {
   }
 
   async function list({ limit = 200, search = '', user = '' }: { limit?: number; search?: string; user?: string } = {}): Promise<AuditLogEntry[] | null> {
+    await writeChain;
     const raw = await readTail();
     if (raw === null) return null;
     const lines = raw.trim().split('\n').filter(Boolean);

@@ -24,6 +24,7 @@ export interface OpsAuthContextValue {
   setBrandingLocal: (b: BrandingConfig) => void;
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
+  clearMustChangePassword: () => void;
 }
 
 // 2. Infrastructure (MCUs & License Telemetry) Context

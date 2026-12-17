@@ -1,11 +1,8 @@
-// Stateful imitation of a Vinteo 2.42 server for tests and offline UI work.
-// Response shapes follow what a real 2.42.11 server returned on 2026-10-29:
-//  - POST /api/v1/auth/jwt -> 201 {status, data:{token, refreshToken}}
-//  - GET /api/v1/conferences -> data:{total, conferences:[{number:"1000", description, active, participants:{total,online}}]}
-//  - GET /api/v1/layout/:c   -> data:{layout:{mosaic, preset, positions[150] ("auto"), positionsCanBecomeLecturer[150], nowOnScreen}}
-//  - GET /api/v1/participants/:c -> data:{total, participants:[...], totalOnline}
-//  - v2 endpoints return bare JSON (no {status,data} envelope)
-// Participant fields (params.mic/camera/audio/video, requestWord, isLecturer...) follow the API docs.
+// Stateful imitation of a Vinteo 2.42.4 server for tests and offline UI work.
+// Full contract parity for Part 1, Part 2 (Gateways, Schedules, Webhooks v2, Accounts/Groups/AB, Users/API Keys),
+// and Part 3 (Personal Layout, Show/Hide, Participant Settings, Watermark, Titer, Status Bar, Audio Channels,
+// Recording Config/BulkDelete/Thumbnails/Conversions/Protocols, Webcast Config/Participation, Moderator, Chat,
+// Diagnostic CDR, SIP BYE packets & CDR Reports).
 import http from 'node:http';
 
 export function fakeJwt(expSecondsFromNow = 3600, tag = 'a') {
@@ -67,7 +64,7 @@ const ROOM_LABELS = ['Hội trường chính', 'Phòng họp A', 'Phòng họp B
 
 export function buildMockAccounts(extraEndpoints = 0) {
   const count = Math.max(0, Math.min(2000, Math.floor(Number(extraEndpoints) || 0)));
-  if (count === 0) return BASE_ACCOUNTS;
+  if (count === 0) return BASE_ACCOUNTS.map((a) => ({ ...a }));
 
   const extra = [];
   const flatSites = [];
@@ -91,14 +88,17 @@ export function buildMockAccounts(extraEndpoints = 0) {
       ldapInfo: `CN=${num},${site.ou}`,
     });
   }
-  return [...BASE_ACCOUNTS, ...extra];
+  return [...BASE_ACCOUNTS.map((a) => ({ ...a })), ...extra];
 }
 
 const makePart = (accountsByNum, number, extra = {}) => {
   const a = accountsByNum.get(String(number)) || { description: String(number), type: 'SIP' };
   return {
-    id: String(number), number: String(number), displayName: a.description, watermark: a.description, type: a.type, isOnline: true,
+    id: String(number), number: String(number), displayName: a.description, watermark: a.description, type: a.type, isOnline: true, hidden: false,
     shots: [`/conferences/screenShot/1000/${number}/in?1.jpg`], volume: 90, requestWord: false, isLecturer: false, isModerator: false,
+    settings: { txBandwidth: 2048, rxBandwidth: 2048, txResolution: '1280x720', rxResolution: '1920x1080', txFPS: 30, rxFPS: 30, inVolume: 100, outVolume: 100 },
+    personalLayout: { mosaic: 'auto', positions: Array(150).fill('auto'), positionsCanBecomeLecturer: Array(150).fill(1), dontShowYourself: false },
+    audioChannels: { listenChannel: '', speakChannel: '' },
     params: { duration: 65, txFPS: 25, rxFPS: 30, txBitrate: 1500, rxBitrate: 1800, txResolution: '1280x720', rxResolution: '1920x1080', mic: true, camera: true, audio: true, video: true },
     ...extra,
   };
@@ -129,8 +129,8 @@ export function initialState({ extraEndpoints = 0 } = {}) {
 
     for (let i = 0; i < inMainCount; i++) {
       const a = generated[i];
-      const online = i % 9 !== 0; // ~89% online, ~11% disconnected
-      const micOn = online && i % 3 === 0; // realistic large meeting: ~1/3 unmuted
+      const online = i % 9 !== 0;
+      const micOn = online && i % 3 === 0;
       const camOn = online && i % 7 !== 0;
       const isHighRes = i % 3 !== 2;
       const bitrate = !online ? 0 : isHighRes ? (i % 2 === 0 ? 1800 : 1500) : 1024;
@@ -167,34 +167,101 @@ export function initialState({ extraEndpoints = 0 } = {}) {
 
   return {
     accounts,
+    accountGroups: [
+      { id: 'ag_1', name: 'Ban Giám đốc', description: 'Nhóm lãnh đạo cấp cao', accounts: ['102'] },
+      { id: 'ag_2', name: 'Hội trường & Văn phòng', description: 'Các phòng họp trung tâm', accounts: ['101', '103'] },
+    ],
+    addressBook: [
+      { id: 'ab_1', name: 'Đối tác VNPT SIP', number: '1000@sip.vnpt.local', protocol: 'SIP', description: 'Cổng kết nối liên tỉnh' },
+      { id: 'ab_2', name: 'Điểm cầu Dự phòng H.323', number: '10.20.30.40', protocol: 'H323', description: 'Trung tâm dữ liệu DR' },
+    ],
+    gateways: [
+      { id: 'gw_1', name: 'SIP Trunk Trung tâm', protocol: 'SIP', address: '10.10.1.25', port: 5060, status: 'active', enabled: true, prefix: '9', bandwidth: 4096, activeCalls: 4, maxCalls: 60, tls: true },
+      { id: 'gw_2', name: 'H.323 Gatekeeper', protocol: 'H323', address: '10.10.1.30', port: 1720, status: 'active', enabled: true, prefix: '8', bandwidth: 2048, activeCalls: 2, maxCalls: 40, tls: false },
+    ],
+    schedules: [
+      { id: 'sch_mcu_1', conference: '1000', description: 'Giao ban đầu tuần MCU', startTime: new Date(Date.now() + 86400_000).toISOString(), endTime: new Date(Date.now() + 90000_000).toISOString(), repeat: 'weekly', enabled: true, temporary: false, mosaic: '4' },
+    ],
+    webhooks: [
+      { id: 'wh_1', name: 'NOC Alert Hook', url: 'https://noc.corp.local/vinteo-hook', events: ['conference.started', 'conference.stopped', 'participant.connected'], enabled: true, lastStatus: 200, lastTriggeredAt: Date.now() - 120_000 },
+    ],
+    webhookEvents: [
+      { id: 'we_1', subscriberId: 'wh_1', type: 'conference.started', url: 'https://noc.corp.local/vinteo-hook', status: 200, delivered: true, createdAt: hourAgoIso, error: null },
+      { id: 'we_2', subscriberId: 'wh_1', type: 'participant.connected', url: 'https://noc.corp.local/vinteo-hook', status: 200, delivered: true, createdAt: nowIso, error: null },
+    ],
+    mcuUsers: [
+      { id: 'u_mcu_1', username: 'admin', name: 'Vinteo System Admin', email: 'admin@vinteo.local', role: 'admin', enabled: true, createdAt: hourAgoIso },
+      { id: 'u_mcu_2', username: 'operator01', name: 'Trực vận hành MCU', email: 'ops@vinteo.local', role: 'operator', enabled: true, createdAt: nowIso },
+    ],
+    mcuApiKeys: [
+      { id: 'ak_mcu_1', name: 'Ops Console Integration', description: 'Khóa kết nối bảng điều hành', prefix: 'v2k_prod_91...', scopes: ['conferences:write', 'webhooks:read'], enabled: true, expiresAt: null, createdAt: hourAgoIso },
+    ],
     conferences: {
-      1000: { number: '1000', description: 'Giao ban Tổng công ty', active: true, locked: false, recording: false, webcast: false, presentation: false, lecturerMode: false,
-        settings: { mosaic: '4', pin: 123456, streamPort: 2000, locked: false, audioChannels: 2, maxBandwidthTx: 2048, maxBandwidthRx: 2048 },
+      1000: {
+        number: '1000', description: 'Giao ban Tổng công ty', active: true, openConference: true, allowAnonymousCalls: true,
+        recording: false, webcast: false, presentation: false, lecturerMode: false,
+        settings: {
+          mosaic: '4', pin: '123456', streamPort: 2000, openConference: true, allowAnonymousCalls: true,
+          anonymousBandwidth: 2048, anonymousResolution: '1280x720', anonymousFPS: 30,
+          micOff: false, reCall: true, displayWatermark: true, showSelfVideo: false,
+          recordingIndication: true, autoLayout: true, cropVideo: false,
+        },
+        audioChannels: { enabled: true, channels: [{ id: 'vi', name: 'Tiếng Việt (Gốc)', code: 'vi', enabled: true }, { id: 'en', name: 'English (Phiên dịch)', code: 'en', enabled: true }] },
+        recordingConfig: { resolution: '1920x1080', fps: 30, bitrate: 2048, layout: 'auto', autoRecord: false, includePresentation: true, recordAudioOnly: false, prefix: 'giaoban' },
+        webcastConfig: { enabled: false, mode: 'hls', hlsEnabled: true, hlsUrl: 'https://mcu.local/hls/1000/index.m3u8', rtmpUrl: '', rtmpKey: '', rtspUrl: '', youtubeUrl: '', youtubeKey: '', resolution: '1280x720', bitrate: 2048, fps: 30, allowParticipationRequests: true },
+        webcastRequests: [{ account: 'guest_web_01', displayName: 'Khán giả Webcast #01', requestedAt: nowIso, status: 'pending' }],
+        moderatorConfig: { conference: '1000', moderator: '102', moderators: ['102'], allowSelfModerate: false },
+        chatMessages: [{ id: 'msg_1', sender: '102', senderName: 'Phòng Ban Giám đốc', message: 'Đề nghị các điểm cầu kiểm tra âm thanh trước khi bắt đầu.', createdAt: hourAgoIso }],
         participants: conf1000Parts,
-        layout: { mosaic: '4', preset: null, positions: Object.assign(positions(), { 0: '102', 1: '101' }), positionsCanBecomeLecturer: Array(150).fill(1), nowOnScreen: [] } },
-      1001: { number: '1001', description: 'Test_Conf_2 (Temporary)', active: false, locked: false, recording: false, webcast: false, presentation: false, lecturerMode: false,
-        settings: { mosaic: '105', pin: null, locked: false, audioChannels: 2, maxBandwidthTx: 2048, maxBandwidthRx: 2048 }, participants: conf1001Parts,
-        layout: { mosaic: '105', preset: null, positions: positions(), positionsCanBecomeLecturer: Array(150).fill(1), nowOnScreen: [] } },
+        layout: { mosaic: '4', preset: null, positions: Object.assign(positions(), { 0: '102', 1: '101' }), positionsCanBecomeLecturer: Array(150).fill(1), nowOnScreen: [] },
+      },
+      1001: {
+        number: '1001', description: 'Test_Conf_2 (Temporary)', active: false, openConference: true, allowAnonymousCalls: true,
+        recording: false, webcast: false, presentation: false, lecturerMode: false,
+        settings: {
+          mosaic: '105', pin: null, openConference: true, allowAnonymousCalls: true,
+          anonymousBandwidth: 2048, anonymousResolution: '1280x720', anonymousFPS: 30,
+          micOff: false, reCall: false, displayWatermark: true, showSelfVideo: false,
+          recordingIndication: true, autoLayout: true, cropVideo: false,
+        },
+        audioChannels: { enabled: false, channels: [] },
+        recordingConfig: { resolution: '1280x720', fps: 25, bitrate: 1500, layout: 'auto', autoRecord: false, includePresentation: true, recordAudioOnly: false, prefix: '' },
+        webcastConfig: { enabled: false, mode: 'hls', hlsEnabled: false, rtmpUrl: '', rtmpKey: '', rtspUrl: '', youtubeUrl: '', youtubeKey: '', resolution: '1280x720', bitrate: 1500, fps: 25, allowParticipationRequests: false },
+        webcastRequests: [],
+        moderatorConfig: { conference: '1001', moderator: null, moderators: [], allowSelfModerate: false },
+        chatMessages: [],
+        participants: conf1001Parts,
+        layout: { mosaic: '105', preset: null, positions: positions(), positionsCanBecomeLecturer: Array(150).fill(1), nowOnScreen: [] },
+      },
     },
     recordings: [
-      { id: 'rec_1000_01', name: 'Giao ban Tổng công ty - Sáng nay.mp4', conference: '1000', file: 'rec_1000_01.mp4', size: 148 * 1024 * 1024, duration: 1845, date: hourAgoIso, createdAt: hourAgoIso },
-      { id: 'rec_1000_02', name: 'Họp kỹ thuật hạ tầng MCU.mp4', conference: '1000', file: 'rec_1000_02.mp4', size: 86 * 1024 * 1024, duration: 960, date: nowIso, createdAt: nowIso },
+      { id: 'rec_1000_01', name: 'Giao ban Tổng công ty - Sáng nay.mp4', description: 'Giao ban Tổng công ty - Sáng nay', conference: '1000', conferenceNumber: '1000', file: 'rec_1000_01.mp4', size: 148 * 1024 * 1024, fileSize: 148 * 1024 * 1024, duration: 1845, date: hourAgoIso, createdAt: hourAgoIso, hasThumbnail: true },
+      { id: 'rec_1000_02', name: 'Họp kỹ thuật hạ tầng MCU.mp4', description: 'Họp kỹ thuật hạ tầng MCU', conference: '1000', conferenceNumber: '1000', file: 'rec_1000_02.mp4', size: 86 * 1024 * 1024, fileSize: 86 * 1024 * 1024, duration: 960, date: nowIso, createdAt: nowIso, hasThumbnail: true },
     ],
+    recordingConversions: {
+      rec_1000_01: [{ id: 'conv_1', recordingId: 'rec_1000_01', format: 'mp4', resolution: '1280x720', status: 'completed', progress: 100, createdAt: nowIso, fileSize: 72 * 1024 * 1024 }],
+    },
+    recordingProtocols: {
+      rec_1000_01: [{ id: 'prot_1', recordingId: 'rec_1000_01', name: 'Biên bản điểm danh hội nghị #1000.txt', type: 'attendance', createdAt: nowIso, size: 4096 }],
+    },
     cdr: [
-      { id: 'cdr_1', conference: '1000', number: '102', name: 'Phòng Ban Giám đốc', protocol: 'SIP', startTime: hourAgoIso, endTime: nowIso, duration: 3600, status: 'completed' },
-      { id: 'cdr_2', conference: '1000', number: '101', name: 'Phòng họp Tầng 12', protocol: 'H323', startTime: hourAgoIso, endTime: nowIso, duration: 3540, status: 'completed' },
-      { id: 'cdr_3', conference: '1000', number: '201', name: 'CN Hải Phòng', protocol: 'H323', startTime: hourAgoIso, endTime: nowIso, duration: 2910, status: 'completed' },
+      { id: 'cdr_1', conference: '1000', conferenceNumber: '1000', number: '102', name: 'Phòng Ban Giám đốc', callerName: 'Phòng Ban Giám đốc', callerNumber: '102', protocol: 'SIP', startTime: hourAgoIso, endTime: nowIso, duration: 3600, status: 'completed', disconnectCause: 'Normal Clearing', hangupCode: 16, txResolution: '1920x1080', rxResolution: '1920x1080', txBitrate: 2048, rxBitrate: 2048, packetsVideoLostTx: 0, packetsVideoLostRx: 2, hasByePacket: true },
+      { id: 'cdr_2', conference: '1000', conferenceNumber: '1000', number: '101', name: 'Phòng họp Tầng 12', callerName: 'Phòng họp Tầng 12', callerNumber: '101', protocol: 'H323', startTime: hourAgoIso, endTime: nowIso, duration: 3540, status: 'completed', disconnectCause: 'Normal Clearing', hangupCode: 16, txResolution: '1280x720', rxResolution: '1920x1080', txBitrate: 1536, rxBitrate: 1800, packetsVideoLostTx: 4, packetsVideoLostRx: 1, hasByePacket: true },
+      { id: 'cdr_3', conference: '1000', conferenceNumber: '1000', number: '201', name: 'CN Hải Phòng', callerName: 'CN Hải Phòng', callerNumber: '201', protocol: 'SIP', startTime: hourAgoIso, endTime: nowIso, duration: 2910, status: 'completed', disconnectCause: 'Network Timeout (408)', hangupCode: 102, txResolution: '1280x720', rxResolution: '1280x720', txBitrate: 1024, rxBitrate: 980, packetsVideoLostTx: 45, packetsVideoLostRx: 62, hasByePacket: true },
+    ],
+    cdrReports: [
+      { id: 'rep_1', name: 'Báo cáo CDR tuần hiện tại', format: 'csv', from: hourAgoIso.slice(0, 10), to: nowIso.slice(0, 10), status: 'ready', createdAt: nowIso, size: 12480 },
     ],
   };
 }
 
 export async function startMockVinteo({ extraEndpoints = 0, state = initialState({ extraEndpoints }) } = {}) {
   const S = { calls: [], logins: 0, refreshes: 0, validAccess: new Set(), validRefresh: new Set(), expireNextAccess: false, data: state };
-  if (!Array.isArray(S.data.accounts)) S.data.accounts = BASE_ACCOUNTS;
+  if (!Array.isArray(S.data.accounts)) S.data.accounts = BASE_ACCOUNTS.map((a) => ({ ...a }));
   if (!Array.isArray(S.data.recordings)) S.data.recordings = [];
   if (!Array.isArray(S.data.cdr)) S.data.cdr = [];
-  const accountsByNum = new Map(S.data.accounts.map((a) => [a.number, a]));
-  const part = (number, extra) => makePart(accountsByNum, number, extra);
+  const getAccountsMap = () => new Map(S.data.accounts.map((a) => [String(a.number), a]));
+  const part = (number, extra) => makePart(getAccountsMap(), number, extra);
 
   const json = (res, code, obj, headers = {}) => { res.writeHead(code, { 'Content-Type': 'application/json', ...headers }); res.end(JSON.stringify(obj)); };
   const ok = (res, data, code = 200, headers) => json(res, code, { status: 'success', data }, headers);
@@ -204,9 +271,14 @@ export async function startMockVinteo({ extraEndpoints = 0, state = initialState
     S.validAccess.add(token); S.validRefresh.add(refreshToken); ok(res, { token, refreshToken }, code);
   };
   const conf = (n) => S.data.conferences[String(n)];
-  const listRow = (c) => ({ number: c.number, description: c.description, active: c.active, locked: !!c.locked, recording: !!c.recording, webcast: !!c.webcast, lecturerMode: !!c.lecturerMode, internal: false, temporary: false, shutdown: true,
+  const listRow = (c) => ({
+    number: c.number, description: c.description, active: c.active,
+    openConference: c.openConference !== false, allowAnonymousCalls: c.allowAnonymousCalls !== false,
+    recording: !!c.recording, webcast: !!c.webcast, presentation: !!c.presentation, lecturerMode: !!c.lecturerMode,
+    internal: false, temporary: false, shutdown: true,
     settings: c.settings,
-    participants: { total: c.participants.length, online: c.participants.filter((p) => p.isOnline).length }, schedules: null });
+    participants: { total: c.participants.length, online: c.participants.filter((p) => p.isOnline).length }, schedules: null,
+  });
   const confDetail = (c) => { const { participants, layout, ...rest } = c; return rest; };
   const setParams = (c, ids, key, val) => c.participants.forEach((p) => { if (ids.includes(p.id)) p.params[key] = val; });
 
@@ -239,8 +311,15 @@ export async function startMockVinteo({ extraEndpoints = 0, state = initialState
     }
 
     let m;
-    if (M === 'GET' && (m = path.match(/^\/conferences\/screenShot\/(\d+)\/(\w+)\/in$/))) { res.writeHead(200, { 'Content-Type': 'image/jpeg' }); return res.end(Buffer.from([0xff, 0xd8, 0xff, 0xe0])); }
-    if (M === 'GET' && path === '/api/v1/version') return ok(res, { version: '2.42.11' });
+    // Snapshot
+    if (M === 'GET' && (m = path.match(/^\/conferences\/screenShot\/([^/]+)\/([^/]+)\/(in|out)$/))) {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#0f172a"/><text x="160" y="95" text-anchor="middle" fill="#38bdf8" font-family="sans-serif" font-size="14">Snapshot #${m[1]} / ${m[2]} (${m[3]})</text></svg>`;
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml; charset=utf-8' });
+      return res.end(svg);
+    }
+    if (M === 'GET' && path === '/api/v1/version') return ok(res, { version: '2.42.4' });
+
+    // Conferences v1
     if (M === 'GET' && path === '/api/v1/conferences') {
       const rows = Object.values(S.data.conferences).map(listRow);
       return ok(res, { total: rows.length, conferences: rows }, 200, { 'X-Total-Count': String(rows.length) });
@@ -248,36 +327,135 @@ export async function startMockVinteo({ extraEndpoints = 0, state = initialState
     if (M === 'POST' && path === '/api/v1/conferences') {
       if (!body?.description) return json(res, 422, { status: 'fail', data: { description: 'description is required' } });
       const number = String(body.number || 1000 + Object.keys(S.data.conferences).length);
-      S.data.conferences[number] = { number, description: body.description, active: false, locked: false, recording: false, webcast: false, presentation: false, lecturerMode: false,
-        settings: { mosaic: body.mosaic || '105', pin: body.pin ?? null, locked: false }, participants: [], layout: { mosaic: body.mosaic || '105', preset: null, positions: Array(150).fill('auto'), positionsCanBecomeLecturer: Array(150).fill(1), nowOnScreen: [] } };
+      S.data.conferences[number] = {
+        number, description: body.description, active: false, openConference: true, allowAnonymousCalls: true,
+        recording: false, webcast: false, presentation: false, lecturerMode: false,
+        settings: { mosaic: body.mosaic || '105', pin: body.pin ?? null, openConference: true, allowAnonymousCalls: true, anonymousBandwidth: 2048, anonymousResolution: '1280x720', anonymousFPS: 30 },
+        audioChannels: { enabled: false, channels: [] },
+        recordingConfig: { resolution: '1920x1080', fps: 30, bitrate: 2048, layout: 'auto', autoRecord: false, includePresentation: true, recordAudioOnly: false, prefix: '' },
+        webcastConfig: { enabled: false, mode: 'hls', hlsEnabled: false, resolution: '1280x720', bitrate: 2048, fps: 30, allowParticipationRequests: false },
+        webcastRequests: [],
+        moderatorConfig: { conference: number, moderator: null, moderators: [], allowSelfModerate: false },
+        chatMessages: [],
+        participants: [],
+        layout: { mosaic: body.mosaic || '105', preset: null, positions: Array(150).fill('auto'), positionsCanBecomeLecturer: Array(150).fill(1), nowOnScreen: [] },
+      };
       return ok(res, { conference: confDetail(S.data.conferences[number]) }, 201);
     }
-    if ((m = path.match(/^\/api\/v1\/conference\/(\w+)$/))) {
-      const c = conf(m[1]); if (!c) return fail(res, 404, 'Conference not found');
+    if ((m = path.match(/^\/api\/v1\/conference\/([^/]+)$/))) {
+      const c = conf(decodeURIComponent(m[1])); if (!c) return fail(res, 404, 'Conference not found');
       if (M === 'GET') return ok(res, { conference: confDetail(c) });
       if (M === 'PATCH') {
         if (body?.description != null) c.description = String(body.description);
-        if (body?.locked != null) { c.locked = Boolean(body.locked); c.settings = { ...c.settings, locked: Boolean(body.locked) }; }
+        if (body?.openConference !== undefined) { c.openConference = Boolean(body.openConference); c.settings = { ...c.settings, openConference: Boolean(body.openConference) }; }
+        if (body?.allowAnonymousCalls !== undefined) { c.allowAnonymousCalls = Boolean(body.allowAnonymousCalls); c.settings = { ...c.settings, allowAnonymousCalls: Boolean(body.allowAnonymousCalls) }; }
         if (body?.pin !== undefined) c.settings = { ...c.settings, pin: body.pin };
         if (body?.mosaic != null) { c.settings = { ...c.settings, mosaic: String(body.mosaic) }; c.layout.mosaic = String(body.mosaic); }
-        if (body?.audioChannels != null) { c.audioChannels = Number(body.audioChannels); c.settings = { ...c.settings, audioChannels: Number(body.audioChannels) }; }
-        if (body?.maxBandwidthTx != null) { c.maxBandwidthTx = Number(body.maxBandwidthTx); c.settings = { ...c.settings, maxBandwidthTx: Number(body.maxBandwidthTx) }; }
-        if (body?.maxBandwidthRx != null) { c.maxBandwidthRx = Number(body.maxBandwidthRx); c.settings = { ...c.settings, maxBandwidthRx: Number(body.maxBandwidthRx) }; }
-        if (body?.imageOverlay !== undefined) { c.imageOverlay = body.imageOverlay; c.settings = { ...c.settings, imageOverlay: body.imageOverlay }; }
+        for (const k of ['anonymousBandwidth', 'anonymousResolution', 'anonymousFPS', 'micOff', 'reCall', 'displayWatermark', 'showSelfVideo', 'recordingIndication', 'autoLayout', 'cropVideo']) {
+          if (body?.[k] !== undefined) { c[k] = body[k]; c.settings = { ...c.settings, [k]: body[k] }; }
+        }
         return ok(res, { conference: confDetail(c) });
       }
-      if (M === 'DELETE') { delete S.data.conferences[m[1]]; return ok(res, {}); }
+      if (M === 'DELETE') { delete S.data.conferences[decodeURIComponent(m[1])]; return ok(res, {}); }
     }
-    if (M === 'GET' && (m = path.match(/^\/api\/v1\/participants\/(\w+)$/))) {
-      const c = conf(m[1]); if (!c) return fail(res, 404, 'Conference not found');
+
+    // PIN generator v2
+    if (M === 'GET' && path === '/api/v2/conferences/pin') {
+      const pin = String(100000 + Math.floor(Math.random() * 900000));
+      return json(res, 200, { pin });
+    }
+
+    // Room Audio Channels v2
+    if ((m = path.match(/^\/api\/v2\/conference\/([^/]+)\/audioChannels$/))) {
+      const c = conf(decodeURIComponent(m[1])); if (!c) return fail(res, 404, 'Conference not found');
+      if (M === 'GET') return json(res, 200, c.audioChannels || { enabled: false, channels: [] });
+      if (M === 'PATCH') { c.audioChannels = { ...(c.audioChannels || { enabled: false, channels: [] }), ...(body || {}) }; return json(res, 200, c.audioChannels); }
+    }
+
+    // Participant Audio Channels v2
+    if ((m = path.match(/^\/api\/v2\/conference\/([^/]+)\/participant\/([^/]+)\/audioChannels$/))) {
+      const c = conf(decodeURIComponent(m[1])); if (!c) return fail(res, 404, 'Conference not found');
+      const p = c.participants.find((x) => x.id === decodeURIComponent(m[2])); if (!p) return fail(res, 404, 'Participant not found');
+      if (M === 'GET') return json(res, 200, { ...(p.audioChannels || {}), availableChannels: c.audioChannels?.channels || [] });
+      if (M === 'PATCH') { p.audioChannels = { ...(p.audioChannels || {}), ...(body || {}) }; return json(res, 200, { ...p.audioChannels, availableChannels: c.audioChannels?.channels || [] }); }
+    }
+
+    // Recording & Webcast config v1
+    if ((m = path.match(/^\/api\/v1\/recording\/([^/]+)$/))) {
+      const c = conf(decodeURIComponent(m[1])); if (!c) return fail(res, 404, 'Conference not found');
+      if (M === 'GET') return ok(res, { recording: c.recordingConfig || {} });
+      if (M === 'PATCH') { c.recordingConfig = { ...(c.recordingConfig || {}), ...(body || {}) }; return ok(res, { recording: c.recordingConfig }); }
+    }
+    if ((m = path.match(/^\/api\/v1\/webcast\/([^/]+)$/))) {
+      const c = conf(decodeURIComponent(m[1])); if (!c) return fail(res, 404, 'Conference not found');
+      if (M === 'GET') return ok(res, { webcast: c.webcastConfig || {} });
+      if (M === 'PATCH') { c.webcastConfig = { ...(c.webcastConfig || {}), ...(body || {}) }; return ok(res, { webcast: c.webcastConfig }); }
+    }
+
+    // Webcast Participation Requests v2
+    if (M === 'GET' && (m = path.match(/^\/api\/v2\/webcast\/([^/]+)\/participation$/))) {
+      const c = conf(decodeURIComponent(m[1])); if (!c) return fail(res, 404, 'Conference not found');
+      return json(res, 200, { requests: c.webcastRequests || [] });
+    }
+    if (M === 'POST' && (m = path.match(/^\/api\/v2\/webcast\/([^/]+)\/participation\/([^/]+)\/accept$/))) {
+      const c = conf(decodeURIComponent(m[1])); if (!c) return fail(res, 404, 'Conference not found');
+      const acc = decodeURIComponent(m[2]);
+      c.webcastRequests = (c.webcastRequests || []).filter((r) => r.account !== acc);
+      if (!c.participants.some((p) => p.id === acc)) c.participants.push(part(acc, { displayName: acc, isOnline: true }));
+      return json(res, 200, { ok: true, accepted: acc });
+    }
+    if (M === 'POST' && (m = path.match(/^\/api\/v2\/webcast\/([^/]+)\/move\/([^/]+)$/))) {
+      const c = conf(decodeURIComponent(m[1])); if (!c) return fail(res, 404, 'Conference not found');
+      const acc = decodeURIComponent(m[2]);
+      c.webcastRequests = (c.webcastRequests || []).filter((r) => r.account !== acc);
+      if (!c.participants.some((p) => p.id === acc)) c.participants.push(part(acc, { displayName: acc, isOnline: true }));
+      return json(res, 200, { ok: true, moved: acc });
+    }
+
+    // Moderator v2 & Chat v1
+    if ((m = path.match(/^\/api\/v2\/conferences\/([^/]+)\/moderator$/))) {
+      const c = conf(decodeURIComponent(m[1])); if (!c) return fail(res, 404, 'Conference not found');
+      if (M === 'GET') return json(res, 200, c.moderatorConfig || { conference: c.number, moderator: null, moderators: [] });
+      if (M === 'PATCH') { c.moderatorConfig = { ...(c.moderatorConfig || {}), ...(body || {}) }; return json(res, 200, c.moderatorConfig); }
+    }
+    if ((m = path.match(/^\/api\/v1\/messages\/([^/]+)$/))) {
+      const c = conf(decodeURIComponent(m[1])); if (!c) return fail(res, 404, 'Conference not found');
+      if (M === 'GET') return ok(res, { messages: c.chatMessages || [] });
+      if (M === 'POST') {
+        const msg = { id: `msg_${Date.now()}`, sender: body?.sender || 'Operator', senderName: body?.sender || 'Operator', message: String(body?.message || body?.text || ''), createdAt: new Date().toISOString() };
+        c.chatMessages = [...(c.chatMessages || []), msg];
+        return ok(res, { message: msg }, 201);
+      }
+    }
+    if (M === 'DELETE' && (m = path.match(/^\/api\/v1\/messages\/([^/]+)\/([^/]+)$/))) {
+      const c = conf(decodeURIComponent(m[1])); if (!c) return fail(res, 404, 'Conference not found');
+      const mid = decodeURIComponent(m[2]);
+      c.chatMessages = (c.chatMessages || []).filter((x) => String(x.id) !== mid);
+      return ok(res, {});
+    }
+
+    // Participants & Layouts
+    if (M === 'GET' && (m = path.match(/^\/api\/v1\/participants\/([^/]+)$/))) {
+      const c = conf(decodeURIComponent(m[1])); if (!c) return fail(res, 404, 'Conference not found');
       const all = c.active ? c.participants : c.participants.map((p) => ({ ...p, isOnline: false }));
       const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0);
       const limitParam = Number(url.searchParams.get('limit'));
       const page = Number.isFinite(limitParam) && limitParam > 0 ? all.slice(offset, offset + limitParam) : all.slice(offset);
       return ok(res, { total: all.length, participants: page, maxParticipants: 0, totalOnline: all.filter((p) => p.isOnline).length }, 200, { 'X-Total-Count': String(all.length) });
     }
-    if ((m = path.match(/^\/api\/v1\/layout\/(\w+)$/))) {
-      const c = conf(m[1]); if (!c) return fail(res, 404, 'Conference not found');
+    if ((m = path.match(/^\/api\/v1\/layout\/([^/]+)\/([^/]+)$/))) {
+      const c = conf(decodeURIComponent(m[1])); if (!c) return fail(res, 404, 'Conference not found');
+      const p = c.participants.find((x) => x.id === decodeURIComponent(m[2])); if (!p) return fail(res, 404, 'Participant not found');
+      if (M === 'GET') return ok(res, { layout: p.personalLayout || { mosaic: 'auto', positions: Array(150).fill('auto'), dontShowYourself: false } });
+      if (M === 'POST') {
+        const positions = Array(150).fill('auto');
+        if (Array.isArray(body?.positions)) body.positions.forEach((v, i) => { positions[i] = v; });
+        p.personalLayout = { mosaic: String(body?.mosaic || 'auto'), positions, positionsCanBecomeLecturer: body?.positionsCanBecomeLecturer || Array(150).fill(1), dontShowYourself: Boolean(body?.dontShowYourself) };
+        return ok(res, { layout: p.personalLayout }, 201);
+      }
+    }
+    if ((m = path.match(/^\/api\/v1\/layout\/([^/]+)$/))) {
+      const c = conf(decodeURIComponent(m[1])); if (!c) return fail(res, 404, 'Conference not found');
       if (M === 'GET') return ok(res, { layout: c.layout });
       if (M === 'POST') {
         if (!body?.mosaic || !Array.isArray(body.positions)) return json(res, 422, { status: 'fail', data: { positions: 'required' } });
@@ -287,22 +465,169 @@ export async function startMockVinteo({ extraEndpoints = 0, state = initialState
         return ok(res, {}, 201);
       }
     }
-    if (M === 'GET' && (m = path.match(/^\/api\/v1\/participant\/(\w+)\/(\w+)$/))) {
-      const p = conf(m[1])?.participants.find((x) => x.id === m[2]); return p ? ok(res, { participant: p }) : fail(res, 404, 'not found');
+    if ((m = path.match(/^\/api\/v1\/participant\/([^/]+)\/([^/]+)\/settings$/))) {
+      const c = conf(decodeURIComponent(m[1])); if (!c) return fail(res, 404, 'Conference not found');
+      const p = c.participants.find((x) => x.id === decodeURIComponent(m[2])); if (!p) return fail(res, 404, 'not found');
+      if (M === 'GET') return ok(res, { settings: { ...(p.settings || {}), watermark: p.watermark } });
+      if (M === 'PATCH') { p.settings = { ...(p.settings || {}), ...(body || {}) }; return ok(res, { settings: p.settings }); }
     }
-    if (M === 'DELETE' && (m = path.match(/^\/api\/v1\/participant\/(\w+)\/(.+)$/))) {
-      const c = conf(m[1]); if (!c) return fail(res, 404, 'Conference not found');
-      c.participants = c.participants.filter((p) => p.id !== decodeURIComponent(m[2]));
-      c.layout.positions = c.layout.positions.map((x) => (x === decodeURIComponent(m[2]) ? 'auto' : x));
+    if (M === 'PATCH' && (m = path.match(/^\/api\/v1\/watermark\/([^/]+)\/([^/]+)$/))) {
+      const c = conf(decodeURIComponent(m[1])); if (!c) return fail(res, 404, 'Conference not found');
+      const p = c.participants.find((x) => x.id === decodeURIComponent(m[2])); if (!p) return fail(res, 404, 'not found');
+      p.watermark = String(body?.watermark ?? '');
+      p.displayName = p.watermark || p.id;
+      return ok(res, { watermark: p.watermark });
+    }
+    if (M === 'POST' && (m = path.match(/^\/api\/v2\/conferences\/([^/]+)\/participants\/([^/]+)\/status-bar$/))) {
+      const c = conf(decodeURIComponent(m[1])); if (!c) return fail(res, 404, 'Conference not found');
+      return json(res, 200, { ok: true, conference: c.number, participant: decodeURIComponent(m[2]) });
+    }
+    if (M === 'DELETE' && (m = path.match(/^\/api\/v2\/conferences\/([^/]+)\/connections\/([^/]+)\/presentation$/))) {
+      const c = conf(decodeURIComponent(m[1])); if (!c) return fail(res, 404, 'Conference not found');
+      const p = c.participants.find((x) => x.id === decodeURIComponent(m[2]));
+      if (p?.params) { p.params.txH239Resolution = null; p.params.txH239Bitrate = 0; }
+      return json(res, 200, { ok: true });
+    }
+    if (M === 'GET' && (m = path.match(/^\/api\/v1\/participant\/([^/]+)\/([^/]+)$/))) {
+      const p = conf(decodeURIComponent(m[1]))?.participants.find((x) => x.id === decodeURIComponent(m[2])); return p ? ok(res, { participant: p }) : fail(res, 404, 'not found');
+    }
+    if (M === 'DELETE' && (m = path.match(/^\/api\/v1\/participant\/([^/]+)\/(.+)$/))) {
+      const c = conf(decodeURIComponent(m[1])); if (!c) return fail(res, 404, 'Conference not found');
+      const pid = decodeURIComponent(m[2]);
+      c.participants = c.participants.filter((p) => p.id !== pid);
+      c.layout.positions = c.layout.positions.map((x) => (x === pid ? 'auto' : x));
       return ok(res, {});
     }
-    if (M === 'GET' && path === '/api/v1/accounts') {
-      const rows = S.data.accounts.map((a) => ({ ...a, addressBookContact: null, VoIPSecret: 'secret', email: '', source: a.ldapInfo ? 'ldap' : 'local', groups: [], settings: { bandwidth: 2048 }, status: null }));
-      const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0);
-      const limitParam = Number(url.searchParams.get('limit'));
-      const page = Number.isFinite(limitParam) && limitParam > 0 ? rows.slice(offset, offset + limitParam) : rows.slice(offset);
-      return ok(res, { accounts: page, total: rows.length }, 200, { 'X-Total-Count': String(rows.length) });
+
+    // Accounts v1 CRUD + Account Groups v2 + Address Book v2
+    if (path === '/api/v1/accounts') {
+      if (M === 'GET') {
+        const q = String(url.searchParams.get('search') || '').trim().toLowerCase();
+        const rows = S.data.accounts
+          .filter((a) => !q || `${a.number} ${a.description || ''}`.toLowerCase().includes(q))
+          .map((a) => ({ ...a, addressBookContact: null, VoIPSecret: 'secret', email: a.email || '', source: a.ldapInfo ? 'ldap' : 'local', groups: a.groups || [], settings: { bandwidth: a.bandwidth || 2048 }, status: null }));
+        const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0);
+        const limitParam = Number(url.searchParams.get('limit'));
+        const page = Number.isFinite(limitParam) && limitParam > 0 ? rows.slice(offset, offset + limitParam) : rows.slice(offset);
+        return ok(res, { accounts: page, total: rows.length }, 200, { 'X-Total-Count': String(rows.length) });
+      }
+      if (M === 'POST') {
+        const acc = { number: String(body.number), description: String(body.description || body.name || body.number), type: body.type || 'SIP', email: body.email || '', ldapInfo: '', bandwidth: Number(body.bandwidth) || 2048, groups: [] };
+        S.data.accounts = S.data.accounts.filter((a) => a.number !== acc.number);
+        S.data.accounts.push(acc);
+        return ok(res, { account: acc }, 201);
+      }
     }
+    if (M === 'PATCH' && (m = path.match(/^\/api\/v1\/account\/([^/]+)$/))) {
+      const acc = S.data.accounts.find((a) => String(a.number) === decodeURIComponent(m[1]));
+      if (!acc) return fail(res, 404, 'Account not found');
+      if (body?.description != null) acc.description = String(body.description);
+      if (body?.type != null) acc.type = String(body.type);
+      if (body?.email != null) acc.email = String(body.email);
+      if (body?.bandwidth != null) acc.bandwidth = Number(body.bandwidth);
+      return ok(res, { account: acc });
+    }
+    if (M === 'POST' && path === '/api/v1/delete_accounts') {
+      const nums = new Set((body?.accounts || []).map(String));
+      S.data.accounts = S.data.accounts.filter((a) => !nums.has(String(a.number)));
+      return ok(res, { deleted: nums.size });
+    }
+    if (path === '/api/v2/accounts/groups') {
+      if (M === 'GET') return json(res, 200, { groups: S.data.accountGroups || [] });
+      if (M === 'POST') {
+        const g = { id: `ag_${Date.now()}`, name: String(body?.name || ''), description: String(body?.description || ''), accounts: Array.isArray(body?.accounts) ? body.accounts.map(String) : [] };
+        S.data.accountGroups = [...(S.data.accountGroups || []), g];
+        return json(res, 201, g);
+      }
+    }
+    if ((m = path.match(/^\/api\/v2\/accounts\/groups\/([^/]+)$/))) {
+      const id = decodeURIComponent(m[1]);
+      if (M === 'PATCH') {
+        const g = (S.data.accountGroups || []).find((x) => String(x.id) === id);
+        if (!g) return fail(res, 404, 'Group not found');
+        Object.assign(g, body || {});
+        return json(res, 200, g);
+      }
+      if (M === 'DELETE') {
+        S.data.accountGroups = (S.data.accountGroups || []).filter((x) => String(x.id) !== id);
+        return json(res, 200, { ok: true });
+      }
+    }
+    if (path === '/api/v2/addressBook') {
+      if (M === 'GET') return json(res, 200, { contacts: S.data.addressBook || [] });
+      if (M === 'POST') {
+        const c = { id: `ab_${Date.now()}`, name: String(body?.name || ''), number: String(body?.number || ''), protocol: body?.protocol || 'SIP', description: String(body?.description || '') };
+        S.data.addressBook = [...(S.data.addressBook || []), c];
+        return json(res, 201, c);
+      }
+    }
+    if ((m = path.match(/^\/api\/v2\/addressBook\/([^/]+)$/))) {
+      const id = decodeURIComponent(m[1]);
+      if (M === 'PATCH') {
+        const c = (S.data.addressBook || []).find((x) => String(x.id) === id);
+        if (!c) return fail(res, 404, 'Contact not found');
+        Object.assign(c, body || {});
+        return json(res, 200, c);
+      }
+      if (M === 'DELETE') {
+        S.data.addressBook = (S.data.addressBook || []).filter((x) => String(x.id) !== id);
+        return json(res, 200, { ok: true });
+      }
+    }
+
+    // Gateways v1
+    if (path === '/api/v1/gateways') {
+      if (M === 'GET') return ok(res, { gateways: S.data.gateways || [] });
+      if (M === 'POST') {
+        const gw = { id: `gw_${Date.now()}`, activeCalls: 0, maxCalls: 60, enabled: true, status: 'active', ...(body || {}) };
+        S.data.gateways = [...(S.data.gateways || []), gw];
+        return ok(res, { gateway: gw }, 201);
+      }
+    }
+    if ((m = path.match(/^\/api\/v1\/gateway\/([^/]+)$/))) {
+      const id = decodeURIComponent(m[1]);
+      if (M === 'PATCH') {
+        const gw = (S.data.gateways || []).find((x) => String(x.id) === id);
+        if (!gw) return fail(res, 404, 'Gateway not found');
+        Object.assign(gw, body || {});
+        if (body?.enabled !== undefined) gw.status = body.enabled ? 'active' : 'inactive';
+        return ok(res, { gateway: gw });
+      }
+      if (M === 'DELETE') {
+        S.data.gateways = (S.data.gateways || []).filter((x) => String(x.id) !== id);
+        return ok(res, {});
+      }
+    }
+
+    // MCU Schedules v1
+    if (path === '/api/v1/schedules') {
+      if (M === 'GET') return ok(res, { schedules: S.data.schedules || [] });
+      if (M === 'POST') {
+        const sch = { id: `sch_mcu_${Date.now()}`, enabled: true, temporary: false, ...(body || {}) };
+        S.data.schedules = [...(S.data.schedules || []), sch];
+        return ok(res, { schedule: sch }, 201);
+      }
+    }
+    if (M === 'PUT' && (m = path.match(/^\/api\/v1\/schedules\/([^/]+)\/([^/]+)$/))) {
+      const sid = decodeURIComponent(m[2]);
+      const sch = (S.data.schedules || []).find((x) => String(x.id) === sid);
+      if (!sch) return fail(res, 404, 'Schedule not found');
+      Object.assign(sch, body || {}, { conference: decodeURIComponent(m[1]) });
+      return ok(res, { schedule: sch });
+    }
+    if (M === 'POST' && path === '/api/v1/delete_schedules') {
+      const ids = new Set((body?.schedules || []).map(String));
+      S.data.schedules = (S.data.schedules || []).filter((x) => !ids.has(String(x.id)));
+      return ok(res, { deleted: ids.size });
+    }
+    if (M === 'POST' && path === '/api/v1/schedule_temporary_conference') {
+      const num = String(body?.conference || 8000 + (S.data.schedules?.length || 0));
+      const sch = { id: `sch_tmp_${Date.now()}`, conference: num, description: body?.description || 'Phòng tạm thời', startTime: body?.startTime, endTime: body?.endTime, temporary: true, enabled: true, mosaic: body?.mosaic || '4' };
+      S.data.schedules = [...(S.data.schedules || []), sch];
+      return ok(res, { schedule: sch }, 201);
+    }
+
+    // Recordings v1/v2
     if (M === 'GET' && path === '/api/v1/records') {
       const q = String(url.searchParams.get('search') || '').trim().toLowerCase();
       const filtered = q
@@ -320,6 +645,11 @@ export async function startMockVinteo({ extraEndpoints = 0, state = initialState
       if (S.data.recordings.length === before) return fail(res, 404, 'Recording not found');
       return ok(res, {});
     }
+    if (M === 'POST' && path === '/api/v2/recordings/bulkDelete') {
+      const ids = new Set((body?.ids || []).map(String));
+      S.data.recordings = S.data.recordings.filter((r) => !ids.has(String(r.id)));
+      return json(res, 200, { ok: true, deleted: ids.size });
+    }
     if (M === 'GET' && (m = path.match(/^\/api\/v2\/recordings\/downloadSource\/(.+)$/))) {
       const recId = decodeURIComponent(m[1]);
       const rec = S.data.recordings.find((r) => String(r.id) === recId);
@@ -328,15 +658,68 @@ export async function startMockVinteo({ extraEndpoints = 0, state = initialState
       res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': String(payload.length) });
       return res.end(payload);
     }
+    if (M === 'GET' && (m = path.match(/^\/api\/v2\/recordings\/([^/]+)\/thumbnail$/))) {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" fill="#1e293b"/><text x="80" y="50" text-anchor="middle" fill="#94a3b8" font-family="sans-serif" font-size="11">${m[1]}</text></svg>`;
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml; charset=utf-8' });
+      return res.end(svg);
+    }
+    if ((m = path.match(/^\/api\/v2\/recordings\/([^/]+)\/conversions$/))) {
+      const rid = decodeURIComponent(m[1]);
+      S.data.recordingConversions = S.data.recordingConversions || {};
+      if (M === 'GET') return json(res, 200, { conversions: S.data.recordingConversions[rid] || [] });
+      if (M === 'POST') {
+        const item = { id: `conv_${Date.now()}`, recordingId: rid, format: body?.format || 'mp4', resolution: body?.resolution || '1280x720', status: 'completed', progress: 100, createdAt: new Date().toISOString() };
+        S.data.recordingConversions[rid] = [...(S.data.recordingConversions[rid] || []), item];
+        return json(res, 201, item);
+      }
+    }
+    if (M === 'GET' && (m = path.match(/^\/api\/v2\/recordings\/([^/]+)\/protocols$/))) {
+      const rid = decodeURIComponent(m[1]);
+      return json(res, 200, { protocols: (S.data.recordingProtocols || {})[rid] || [] });
+    }
+    if (M === 'GET' && (m = path.match(/^\/api\/v2\/recordings\/([^/]+)\/protocols\/([^/]+)\/download$/))) {
+      const txt = Buffer.from(`Vinteo Conference Protocol\nRecording: ${m[1]}\nProtocol: ${m[2]}\nStatus: OK\n`, 'utf8');
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': String(txt.length) });
+      return res.end(txt);
+    }
+
+    // CDR v2 + BYE Packets + Reports
     if (M === 'GET' && path === '/api/v2/cdr/records') {
       const q = String(url.searchParams.get('search') || '').trim().toLowerCase();
       const filtered = q
-        ? S.data.cdr.filter((r) => `${r.conference} ${r.number} ${r.name} ${r.protocol}`.toLowerCase().includes(q))
+        ? S.data.cdr.filter((r) => `${r.conference} ${r.number} ${r.name} ${r.protocol} ${r.disconnectCause || ''}`.toLowerCase().includes(q))
         : S.data.cdr;
       const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0);
       const limit = Math.max(1, Number(url.searchParams.get('limit')) || 50);
       return json(res, 200, { records: filtered.slice(offset, offset + limit), total: filtered.length });
     }
+    if (M === 'GET' && (m = path.match(/^\/api\/v2\/cdr\/bye-packets\/([^/]+)$/))) {
+      const cid = decodeURIComponent(m[1]);
+      return json(res, 200, {
+        id: cid,
+        packet: `BYE sip:1000@mcu.vinteo.local SIP/2.0\r\nVia: SIP/2.0/UDP 10.10.1.50:5060;branch=z9hG4bK-${cid}\r\nFrom: <sip:201@corp.local>;tag=sim991\r\nTo: <sip:1000@mcu.vinteo.local>;tag=mcu100\r\nCall-ID: ${cid}@vinteo.local\r\nCSeq: 2 BYE\r\nReason: Q.850;cause=16;text="Normal Clearing"\r\nContent-Length: 0\r\n`,
+      });
+    }
+    if (path === '/api/v2/cdr/reports') {
+      if (M === 'GET') return json(res, 200, { reports: S.data.cdrReports || [] });
+      if (M === 'POST') {
+        const rep = { id: `rep_${Date.now()}`, name: body?.name || `CDR Report ${body?.from || ''}..${body?.to || ''}`, format: body?.format || 'csv', from: body?.from, to: body?.to, status: 'ready', createdAt: new Date().toISOString(), size: 8192 };
+        S.data.cdrReports = [rep, ...(S.data.cdrReports || [])];
+        return json(res, 201, rep);
+      }
+    }
+    if (M === 'GET' && (m = path.match(/^\/api\/v2\/cdr\/reports\/([^/]+)\/download$/))) {
+      const csv = Buffer.from('id,conference,caller,protocol,duration,disconnectCause\ncdr_1,1000,102,SIP,3600,Normal Clearing\n', 'utf8');
+      res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Length': String(csv.length) });
+      return res.end(csv);
+    }
+    if (M === 'DELETE' && (m = path.match(/^\/api\/v2\/cdr\/reports\/([^/]+)$/))) {
+      const rid = decodeURIComponent(m[1]);
+      S.data.cdrReports = (S.data.cdrReports || []).filter((x) => String(x.id) !== rid);
+      return json(res, 200, { ok: true });
+    }
+
+    // Purgatory & Spectators
     if ((m = path.match(/^\/api\/v2\/conferences\/([^/]+)\/connections\/([^/]+)$/))) {
       const c = conf(decodeURIComponent(m[1]));
       if (!c) return fail(res, 404, 'Conference not found');
@@ -357,11 +740,11 @@ export async function startMockVinteo({ extraEndpoints = 0, state = initialState
       if (!c) return fail(res, 404, 'Conference not found');
       return json(res, 200, { ok: true, conference: c.number, ...(body || {}) });
     }
+
+    // Licenses
     if (M === 'GET' && path === '/api/v2/system/licenses') {
       const activeParts = Object.values(S.data.conferences).flatMap((c) => (c.active ? c.participants.filter((p) => p.isOnline) : []));
-      let fullHdUsed = 0;
-      let hdUsed = 0;
-      let webRtcUsed = 0;
+      let fullHdUsed = 0; let hdUsed = 0; let webRtcUsed = 0;
       for (const p of activeParts) {
         if (String(p.type).toUpperCase() === 'WEBRTC') webRtcUsed++;
         else if (String(p.params?.rxResolution || '').startsWith('1920')) fullHdUsed++;
@@ -377,9 +760,100 @@ export async function startMockVinteo({ extraEndpoints = 0, state = initialState
         spectator: { used: 0, total: 100 },
       });
     }
-    if (M === 'GET' && path === '/api/v2/webhooks/events/types') return json(res, 200, ['*', 'participant.connected', 'participant.disconnected']);
-    if (M === 'POST' && path === '/api/v2/webhooks/subscribers') return json(res, 201, { id: 7, ...body });
 
+    // Webhooks v2
+    if (M === 'GET' && path === '/api/v2/webhooks/daemon') {
+      return json(res, 200, { running: true, status: 'active', queueSize: 0, activeSubscribers: (S.data.webhooks || []).filter((w) => w.enabled).length, uptimeSec: 86400 });
+    }
+    if (M === 'GET' && path === '/api/v2/webhooks/events/types') {
+      return json(res, 200, ['*', 'conference.started', 'conference.stopped', 'participant.connected', 'participant.disconnected', 'recording.started', 'recording.stopped']);
+    }
+    if (M === 'GET' && path === '/api/v2/webhooks/events') {
+      return json(res, 200, { events: S.data.webhookEvents || [] });
+    }
+    if (path === '/api/v2/webhooks/subscribers') {
+      if (M === 'GET') return json(res, 200, { subscribers: S.data.webhooks || [] });
+      if (M === 'POST') {
+        const wh = { id: `wh_${Date.now()}`, enabled: true, lastStatus: null, lastTriggeredAt: null, ...(body || {}) };
+        S.data.webhooks = [...(S.data.webhooks || []), wh];
+        return json(res, 201, wh);
+      }
+    }
+    if (M === 'POST' && (m = path.match(/^\/api\/v2\/webhooks\/subscribers\/([^/]+)\/(enable|disable|ping)$/))) {
+      const id = decodeURIComponent(m[1]);
+      const op = m[2];
+      const wh = (S.data.webhooks || []).find((x) => String(x.id) === id);
+      if (!wh) return fail(res, 404, 'Webhook not found');
+      if (op === 'enable') wh.enabled = true;
+      if (op === 'disable') wh.enabled = false;
+      if (op === 'ping') {
+        wh.lastStatus = 200;
+        wh.lastTriggeredAt = Date.now();
+        S.data.webhookEvents = [{ id: `we_${Date.now()}`, subscriberId: wh.id, type: 'webhook.ping', url: wh.url, status: 200, delivered: true, createdAt: new Date().toISOString(), error: null }, ...(S.data.webhookEvents || [])];
+        return json(res, 200, { ok: true, status: 200, latencyMs: 14 });
+      }
+      return json(res, 200, wh);
+    }
+    if ((m = path.match(/^\/api\/v2\/webhooks\/subscribers\/([^/]+)$/))) {
+      const id = decodeURIComponent(m[1]);
+      if (M === 'PATCH') {
+        const wh = (S.data.webhooks || []).find((x) => String(x.id) === id);
+        if (!wh) return fail(res, 404, 'Webhook not found');
+        Object.assign(wh, body || {});
+        return json(res, 200, wh);
+      }
+      if (M === 'DELETE') {
+        S.data.webhooks = (S.data.webhooks || []).filter((x) => String(x.id) !== id);
+        return json(res, 200, { ok: true });
+      }
+    }
+
+    // MCU Users & API Keys v2
+    if (path === '/api/v2/users') {
+      if (M === 'GET') return json(res, 200, { users: S.data.mcuUsers || [] });
+      if (M === 'POST') {
+        const u = { id: `u_mcu_${Date.now()}`, username: String(body?.username || ''), name: String(body?.name || body?.username || ''), email: String(body?.email || ''), role: body?.role || 'operator', enabled: body?.enabled !== false, createdAt: new Date().toISOString() };
+        S.data.mcuUsers = [...(S.data.mcuUsers || []), u];
+        return json(res, 201, u);
+      }
+    }
+    if ((m = path.match(/^\/api\/v2\/users\/([^/]+)$/))) {
+      const id = decodeURIComponent(m[1]);
+      if (M === 'PATCH') {
+        const u = (S.data.mcuUsers || []).find((x) => String(x.id) === id);
+        if (!u) return fail(res, 404, 'User not found');
+        Object.assign(u, body || {});
+        return json(res, 200, u);
+      }
+      if (M === 'DELETE') {
+        S.data.mcuUsers = (S.data.mcuUsers || []).filter((x) => String(x.id) !== id);
+        return json(res, 200, { ok: true });
+      }
+    }
+    if (path === '/api/v2/apiKeys') {
+      if (M === 'GET') return json(res, 200, { apiKeys: S.data.mcuApiKeys || [] });
+      if (M === 'POST') {
+        const token = `v2k_${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
+        const key = { id: `ak_mcu_${Date.now()}`, name: String(body?.name || ''), description: String(body?.description || ''), prefix: `${token.slice(0, 12)}...`, scopes: Array.isArray(body?.scopes) ? body.scopes : ['conferences:write'], enabled: true, expiresAt: body?.expiresAt ?? null, createdAt: new Date().toISOString() };
+        S.data.mcuApiKeys = [...(S.data.mcuApiKeys || []), key];
+        return json(res, 201, { ...key, token });
+      }
+    }
+    if ((m = path.match(/^\/api\/v2\/apiKeys\/([^/]+)$/))) {
+      const id = decodeURIComponent(m[1]);
+      if (M === 'PATCH') {
+        const k = (S.data.mcuApiKeys || []).find((x) => String(x.id) === id);
+        if (!k) return fail(res, 404, 'API key not found');
+        Object.assign(k, body || {});
+        return json(res, 200, k);
+      }
+      if (M === 'DELETE') {
+        S.data.mcuApiKeys = (S.data.mcuApiKeys || []).filter((x) => String(x.id) !== id);
+        return json(res, 200, { ok: true });
+      }
+    }
+
+    // Conference & Participant v1 POST actions
     if (M === 'POST' && path.startsWith('/api/v1/')) {
       const action = path.slice(8);
       const c = body?.conference != null ? conf(body.conference) : null;
@@ -391,7 +865,13 @@ export async function startMockVinteo({ extraEndpoints = 0, state = initialState
         case 'start_recording': c.recording = true; break;
         case 'stop_recording': c.recording = false; break;
         case 'enable_mic': setParams(c, ids, 'mic', true); break;
-        case 'disable_mic': setParams(c, ids, 'mic', false); break;
+        case 'disable_mic':
+          if (body?.notLecturer === true) {
+            c.participants.forEach((p) => { if (p.isOnline && !p.isLecturer && !p.isModerator) p.params.mic = false; });
+          } else {
+            setParams(c, ids, 'mic', false);
+          }
+          break;
         case 'enable_camera': setParams(c, ids, 'camera', true); break;
         case 'disable_camera': setParams(c, ids, 'camera', false); break;
         case 'enable_audio': setParams(c, ids, 'audio', true); break;
@@ -404,6 +884,8 @@ export async function startMockVinteo({ extraEndpoints = 0, state = initialState
         case 'disable_webcast': c.webcast = false; break;
         case 'enable_lecturer_mode': c.lecturerMode = true; break;
         case 'disable_lecturer_mode': c.lecturerMode = false; break;
+        case 'participants/show': c.participants.forEach((p) => { if (ids.includes(p.id)) p.hidden = false; }); break;
+        case 'participants/hide': c.participants.forEach((p) => { if (ids.includes(p.id)) p.hidden = true; }); break;
         case 'mosaic':
           if (body?.mosaic != null) {
             c.layout.mosaic = String(body.mosaic);
@@ -422,6 +904,7 @@ export async function startMockVinteo({ extraEndpoints = 0, state = initialState
           });
           break;
         case 'disappoint_lecturer': c.participants.forEach((p) => { if (p.id === String(body.participant)) p.isLecturer = false; }); break;
+        case 'dismiss_request_word': c.participants.forEach((p) => { if (ids.includes(p.id) || p.id === String(body.participant)) p.requestWord = false; }); break;
         case 'move': {
           for (const mv of body.participants) {
             const from = conf(mv.from); const p = from?.participants.find((x) => x.id === String(mv.participant));

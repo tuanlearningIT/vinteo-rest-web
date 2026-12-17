@@ -24,7 +24,9 @@ const CURSOR_BY_DIR: Record<Exclude<ResizeDir, ''>, string> = {
   se: 'nwse-resize',
 };
 
-let topZ = 960;
+const MODAL_Z_BASE = 960;
+const MODAL_Z_MAX = 1990;
+let topZ = MODAL_Z_BASE;
 
 function setActivePane(pane: HTMLElement | null) {
   const current = document.querySelector<HTMLElement>('[data-rmx-pane][data-rmx-active="true"]');
@@ -34,6 +36,20 @@ function setActivePane(pane: HTMLElement | null) {
 }
 
 function bringToFront(overlay: HTMLElement) {
+  const currentZ = Number.parseInt(overlay.style.zIndex || '0', 10);
+  if (currentZ >= topZ && currentZ >= MODAL_Z_BASE && currentZ <= MODAL_Z_MAX) {
+    return;
+  }
+  if (topZ >= MODAL_Z_MAX) {
+    const overlays = Array.from(document.querySelectorAll<HTMLElement>(MODAL_OVERLAY_SELECTOR));
+    overlays.sort((a, b) => (Number.parseInt(a.style.zIndex || '0', 10) || 0) - (Number.parseInt(b.style.zIndex || '0', 10) || 0));
+    topZ = MODAL_Z_BASE;
+    for (const el of overlays) {
+      if (el === overlay) continue;
+      topZ += 1;
+      el.style.zIndex = String(topZ);
+    }
+  }
   topZ += 1;
   overlay.style.zIndex = String(topZ);
 }

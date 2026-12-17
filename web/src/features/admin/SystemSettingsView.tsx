@@ -1,7 +1,8 @@
 import { useState, type FC, type FormEvent } from 'react';
 import { Save, Settings } from 'lucide-react';
+import { SmartLayoutPicker } from '@/components/SmartLayoutPicker';
 import { useSaveSystemSettingsMutation, useSystemSettingsQuery } from '@/queries';
-import { MOSAIC_LIST, type VinteoSystemSettings } from '@/types/vinteo';
+import type { VinteoSystemSettings } from '@/types/vinteo';
 
 const DEFAULT_SETTINGS: VinteoSystemSettings = {
   defaultMosaic: '105',
@@ -38,14 +39,16 @@ export const SystemSettingsView: FC<{ mcuId: string; say: (m: string, lvl?: 'inf
         Cấu hình Hệ thống (System Settings)
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10, fontSize: 11.5 }}>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <span>Bố cục mặc định</span>
-          <select className="ops-select ops-select--sm" value={form.defaultMosaic} onChange={(e) => setForm((f) => ({ ...f, defaultMosaic: e.target.value }))}>
-            {MOSAIC_LIST.slice(0, 20).map((m) => (
-              <option key={m.code} value={m.code}>{m.code} — {m.label}</option>
-            ))}
-          </select>
-        </label>
+          <SmartLayoutPicker
+            currentCode={form.defaultMosaic}
+            onSelect={(code) => setForm((f) => ({ ...f, defaultMosaic: code }))}
+            fullWidth
+            size="sm"
+            headerTitle="Bố cục mặc định"
+          />
+        </div>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <span>Băng thông mặc định (kbps)</span>
           <input type="number" className="ops-input ops-input--sm" value={form.defaultBandwidthKbps} onChange={(e) => setForm((f) => ({ ...f, defaultBandwidthKbps: Number(e.target.value) }))} />

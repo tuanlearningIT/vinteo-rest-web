@@ -18,6 +18,7 @@ import {
   type VinteoLicenseSummary,
 } from '@/types/vinteo';
 import { getErrorMessage } from '@/utils/formatters';
+import { mergeParticipantsWithStructuralSharing } from '@/utils/participantList';
 import {
   OpsAlertsContext,
   OpsAuthContext,
@@ -115,7 +116,7 @@ export function OpsBackendProvider({ children }: { children: ReactNode }) {
 
   const scheduleEmit = useCallback(() => {
     if (emitTimerRef.current) return;
-    emitTimerRef.current = setTimeout(flushEmit, 60);
+    emitTimerRef.current = setTimeout(flushEmit, 100);
   }, [flushEmit]);
 
   const setConfsForMcu = useCallback(
@@ -389,7 +390,9 @@ export function OpsBackendProvider({ children }: { children: ReactNode }) {
         const data = await opsApi.conference(mcuId, confId);
         if (!userRef.current || detailReqSeqRef.current[key] !== seq) return;
         optimisticGuardUntilRef.current[key] = 0;
-        setDetailForKey(key, data, true);
+        const prevDetail = roomSnapRef.current.detailByKey[key];
+        const mergedParts = mergeParticipantsWithStructuralSharing(prevDetail?.participants, data.participants || []);
+        setDetailForKey(key, { ...data, participants: mergedParts }, true);
       } catch {
         /* surfaced via SSE or explicit action */
       }
@@ -459,10 +462,28 @@ export function OpsBackendProvider({ children }: { children: ReactNode }) {
       },
       conferences: (msg) => {
         if (msg?.mcu && Array.isArray(msg.items)) {
-          setConfsForMcu(msg.mcu, msg.items);
+          const prevItems = roomSnapRef.current.confsByMcu[msg.mcu];
+          const confsUnchanged =
+            prevItems &&
+            prevItems.length === msg.items.length &&
+            prevItems.every(
+              (c, i) =>
+                c.id === msg.items[i].id &&
+                c.active === msg.items[i].active &&
+                c.onlineCount === msg.items[i].onlineCount &&
+                c.locked === msg.items[i].locked &&
+                c.name === msg.items[i].name &&
+                c.layout === msg.items[i].layout &&
+                c.pin === msg.items[i].pin
+            );
+          if (!confsUnchanged) {
+            setConfsForMcu(msg.mcu, msg.items);
+          }
           if (msg.mcu === selectedMcuRef.current) {
             const onlineSum = msg.items.reduce((s, c) => s + (c.onlineCount || 0), 0);
-            setLicenseSummary((prev) => (prev ? { ...prev, onlineParticipants: onlineSum } : prev));
+            setLicenseSummary((prev) =>
+              prev && prev.onlineParticipants !== onlineSum ? { ...prev, onlineParticipants: onlineSum } : prev
+            );
             if (onlineSum !== lastOnlineSumRef.current) {
               lastOnlineSumRef.current = onlineSum;
               void refreshLicenses(msg.mcu, onlineSum);
@@ -471,15 +492,46 @@ export function OpsBackendProvider({ children }: { children: ReactNode }) {
         }
       },
       conference: (msg) => {
-        if (msg?.mcu && msg?.conf && msg.detail) {
-          const key = `${msg.mcu}:${msg.conf}`;
-          if (Date.now() < (optimisticGuardUntilRef.current[key] ?? 0)) return;
-          setDetailForKey(key, { ...msg.detail, conference: msg.conference });
+        if (!msg?.mcu || !msg?.conf) return;
+        const key = `${msg.mcu}:${msg.conf}`;
+        if (Date.now() < (optimisticGuardUntilRef.current[key] ?? 0)) return;
+        const prevDetail = roomSnapRef.current.detailByKey[key];
+        const incomingParts = Array.isArray(msg.participants)
+          ? msg.participants
+          : Array.isArray(msg.detail?.participants)
+            ? msg.detail.participants
+            : prevDetail?.participants ?? [];
+        const mergedParts = mergeParticipantsWithStructuralSharing(prevDetail?.participants, incomingParts);
+        const nextLayout = msg.layout ?? msg.detail?.layout ?? prevDetail?.layout ?? { mosaic: 'auto', cells: [], onScreen: [] };
+        const nextConf = msg.conference ?? msg.detail?.conference ?? prevDetail?.conference;
+        if (
+          prevDetail &&
+          mergedParts === prevDetail.participants &&
+          JSON.stringify(nextLayout) === JSON.stringify(prevDetail.layout) &&
+          JSON.stringify(nextConf) === JSON.stringify(prevDetail.conference)
+        ) {
+          return;
         }
+        const nextDetail: ConferenceDetail = {
+          ...(prevDetail ?? {}),
+          ...(msg.detail ?? {}),
+          conference: nextConf,
+          participants: mergedParts,
+          layout: nextLayout,
+        };
+        setDetailForKey(key, nextDetail);
       },
       mcuStatus: (msg) => {
         if (msg?.mcu) {
-          setMcus((cur) => cur.map((m) => (m.id === msg.mcu ? { ...m, status: msg.status } : m)));
+          setMcus((cur) => {
+            const idx = cur.findIndex((m) => m.id === msg.mcu);
+            if (idx < 0) return cur;
+            const prev = cur[idx].status;
+            if (prev?.ok === msg.status?.ok && prev?.error === msg.status?.error) return cur;
+            const next = cur.slice();
+            next[idx] = { ...cur[idx], status: msg.status };
+            return next;
+          });
         }
       },
       groups: (tree) => {
@@ -545,6 +597,15 @@ export function OpsBackendProvider({ children }: { children: ReactNode }) {
     [patchDetail, refreshDetail, scheduleRefreshDetail]
   );
 
+  const clearMustChangePassword = useCallback(() => {
+    setUser((prev) => {
+      if (!prev || !prev.mustChangePassword) return prev;
+      const next = { ...prev, mustChangePassword: false };
+      userRef.current = next;
+      return next;
+    });
+  }, []);
+
   const authValue = useMemo(
     () => ({
       booting,
@@ -554,8 +615,9 @@ export function OpsBackendProvider({ children }: { children: ReactNode }) {
       setBrandingLocal: setBranding,
       login,
       logout,
+      clearMustChangePassword,
     }),
-    [booting, user, hasPerm, branding, login, logout]
+    [booting, user, hasPerm, branding, login, logout, clearMustChangePassword]
   );
 
   const activeMcu = useMemo(() => mcus.find((m) => m.id === selectedMcu) ?? null, [mcus, selectedMcu]);

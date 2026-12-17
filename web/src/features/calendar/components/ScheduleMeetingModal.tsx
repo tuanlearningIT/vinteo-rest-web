@@ -448,6 +448,7 @@ export const ScheduleMeetingModal: FC<ScheduleMeetingModalProps> = ({
                                 onToggleEndpoint={(id) =>
                                     setEndpointIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
                                 }
+                                onClearEndpoints={() => setEndpointIds([])}
                                 autoOpenBefore={autoOpenBefore}
                                 onAutoOpenBeforeChange={setAutoOpenBefore}
                                 autoCloseAfter={autoCloseAfter}

@@ -54,4 +54,48 @@ export function registerBrandingRoutes(r: ApiRouter, { jsonStore, auditService, 
     res.writeHead(200, headers);
     res.end(file.buf);
   });
+
+  r.post('/api/branding/background', { perm: 'admin', maxBodyBytes: 4 * 1024 * 1024 }, async ({ req, body }) => {
+    need(body, 'data');
+    try {
+      const m = /^data:image\/([a-z0-9+.-]+);base64,(.+)$/i.exec(String(body.data));
+      const base64 = m ? m[2] : String(body.data);
+      let ext = '.jpg';
+      if (m) {
+        const sub = m[1].toLowerCase();
+        if (sub.includes('png')) ext = '.png';
+        else if (sub.includes('webp')) ext = '.webp';
+        else if (sub.includes('jpeg') || sub.includes('jpg')) ext = '.jpg';
+        else throw new Error('Chỉ hỗ trợ định dạng JPG, PNG hoặc WEBP cho hình nền');
+      } else if (body.ext) {
+        ext = body.ext;
+      }
+      const out = await jsonStore.saveBackground(base64, ext);
+      await auditService.write(userOf(req), 'branding.backgroundUpload', { ext });
+      return out;
+    } catch (e: any) {
+      throw new HttpError(400, e.message);
+    }
+  });
+
+  r.delete('/api/branding/background', { perm: 'admin' }, async ({ req }) => {
+    const out = await jsonStore.deleteBackground();
+    await auditService.write(userOf(req), 'branding.backgroundDelete', {});
+    return out;
+  });
+
+  r.get('/api/branding/background', async ({ res }) => {
+    const file = await jsonStore.readBackground();
+    if (!file) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': file.mime,
+      'Cache-Control': 'public, max-age=3600',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    res.end(file.buf);
+  });
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type FC } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, LayoutGrid } from 'lucide-react';
+import { getCurrentUiZoom } from '@/constants/layout';
 import { Z_INDEX } from '@/styles/zIndex';
 import { MOSAICS, MOSAIC_LIST, type MosaicDefinition } from '@/types/vinteo';
 
@@ -72,7 +73,12 @@ export interface SmartLayoutPickerProps {
   onSelect?: (code: string) => void;
   fullWidth?: boolean;
   size?: 'sm' | 'md';
+  buttonHeight?: number;
   prefix?: string;
+  headerTitle?: string;
+  autoOption?: { code: string; label: string };
+  excludeAutoMosaics?: boolean;
+  collapseLabel?: boolean;
 }
 
 export const SmartLayoutPicker: FC<SmartLayoutPickerProps> = ({
@@ -81,7 +87,12 @@ export const SmartLayoutPicker: FC<SmartLayoutPickerProps> = ({
   onSelect,
   fullWidth = false,
   size = 'sm',
+  buttonHeight,
   prefix,
+  headerTitle = 'Bố cục phòng họp',
+  autoOption,
+  excludeAutoMosaics = false,
+  collapseLabel = false,
 }) => {
   const [open, setOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
@@ -101,13 +112,20 @@ export const SmartLayoutPicker: FC<SmartLayoutPickerProps> = ({
       if (e.key === 'Escape') setOpen(false);
     };
     const onResize = () => setOpen(false);
+    const onScroll = (e: Event) => {
+      const t = e.target;
+      if (t instanceof Node && popRef.current?.contains(t)) return;
+      setOpen(false);
+    };
     window.addEventListener('mousedown', onDown);
     window.addEventListener('keydown', onKey);
     window.addEventListener('resize', onResize);
+    window.addEventListener('scroll', onScroll, true);
     return () => {
       window.removeEventListener('mousedown', onDown);
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('scroll', onScroll, true);
     };
   }, [open]);
 
@@ -118,23 +136,50 @@ export const SmartLayoutPicker: FC<SmartLayoutPickerProps> = ({
     }
     const rect = wrapRef.current?.getBoundingClientRect();
     if (rect) {
+      const zoom = getCurrentUiZoom();
+      const vw = window.innerWidth / zoom;
+      const vh = window.innerHeight / zoom;
+      const left = rect.left / zoom;
+      const top = rect.top / zoom;
+      const bottom = rect.bottom / zoom;
       const popWidth = 344;
-      const clampedLeft = Math.max(8, Math.min(rect.left, window.innerWidth - popWidth - 8));
-      const spaceBelow = window.innerHeight - rect.bottom;
-      const openUp = spaceBelow < 320 && rect.top > spaceBelow;
+      const clampedLeft = Math.max(8, Math.min(left, vw - popWidth - 8));
+      const spaceBelow = vh - bottom;
+      const openUp = spaceBelow < 320 && top > spaceBelow;
       setPopPos(
         openUp
-          ? { left: clampedLeft, bottom: window.innerHeight - rect.top + 4 }
-          : { left: clampedLeft, top: rect.bottom + 4 }
+          ? { left: Math.round(clampedLeft), bottom: Math.round(vh - top + 4) }
+          : { left: Math.round(clampedLeft), top: Math.round(bottom + 4) }
       );
     }
     setOpen(true);
   };
 
-  const cur = currentCode ? MOSAICS[currentCode] || MOSAIC_LIST.find((x) => x.code === currentCode) : null;
+  const baseList: MosaicDefinition[] = excludeAutoMosaics
+    ? MOSAIC_LIST.filter((m) => !m.auto)
+    : MOSAIC_LIST;
+
+  const autoDef: MosaicDefinition | null = autoOption
+    ? { code: autoOption.code, label: autoOption.label, auto: true, cells: [] }
+    : null;
+
+  const fullList: MosaicDefinition[] = autoDef ? [autoDef, ...baseList] : baseList;
+
+  const cur =
+    autoDef && currentCode === autoDef.code
+      ? autoDef
+      : currentCode
+        ? MOSAICS[currentCode] || baseList.find((x) => x.code === currentCode) || null
+        : null;
+
   const list = showAll
-    ? MOSAIC_LIST
-    : MOSAIC_LIST.filter((x) => COMMON_CODES.includes(x.code) || x.code === currentCode);
+    ? fullList
+    : fullList.filter(
+        (x) =>
+          (autoDef && x.code === autoDef.code) ||
+          COMMON_CODES.includes(x.code) ||
+          x.code === currentCode
+      );
 
   const labelText = cur ? (prefix ? `${prefix} ${cur.label}` : cur.label) : 'Bố cục';
 
@@ -142,31 +187,45 @@ export const SmartLayoutPicker: FC<SmartLayoutPickerProps> = ({
     <div ref={wrapRef} style={{ position: 'relative', width: fullWidth ? '100%' : undefined, minWidth: 0 }}>
       <button
         type="button"
-        className={`ops-btn ${size === 'md' ? '' : 'ops-btn--sm'}`}
+        className={`ops-btn ${size === 'md' ? '' : 'ops-btn--sm'}${collapseLabel ? ' ops-cmd-layout-btn' : ''}`}
         style={{
           ...(fullWidth ? { width: '100%', justifyContent: 'space-between' } : {}),
-          ...(size === 'md' ? { height: 34, padding: '0 10px', fontSize: 12.5, fontWeight: 500, backgroundColor: 'var(--surface-input)' } : {}),
+          ...(size === 'md'
+            ? { height: 34, padding: '0 10px', fontSize: 12.5, fontWeight: 500, backgroundColor: 'var(--surface-input)' }
+            : {}),
+          ...(buttonHeight != null ? { height: buttonHeight } : {}),
         }}
         disabled={disabled}
         onClick={toggleOpen}
-        title="Chọn bố cục phòng họp"
+        title={cur ? `${headerTitle}: ${cur.label}` : headerTitle}
+        aria-label={cur ? `${headerTitle}: ${cur.label}` : headerTitle}
       >
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, minWidth: 0, overflow: 'hidden' }}>
           <LayoutGrid size={13} color="var(--text-accent)" style={{ flexShrink: 0 }} />
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{labelText}</span>
+          <span
+            className={collapseLabel ? 'ops-cmd-label' : undefined}
+            style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+          >
+            {labelText}
+          </span>
         </span>
-        <ChevronDown size={12} color="var(--text-muted)" style={{ flexShrink: 0 }} />
+        <ChevronDown
+          size={12}
+          color="var(--text-muted)"
+          className={collapseLabel ? 'ops-cmd-chevron' : undefined}
+          style={{ flexShrink: 0 }}
+        />
       </button>
 
       {open &&
         createPortal(
-          <div ref={popRef} className="ops-popover" style={{ ...styles.popover, ...popPos }}>
+          <div ref={popRef} data-testid="smart-layout-popover" className="ops-popover" style={{ ...styles.popover, ...popPos }}>
             <div style={styles.head}>
-              <span style={{ fontWeight: 700, fontSize: 12 }}>Bố cục phòng họp</span>
+              <span style={{ fontWeight: 700, fontSize: 12 }}>{headerTitle}</span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span className="ops-badge">{list.length} mẫu</span>
                 <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" onClick={() => setShowAll((v) => !v)}>
-                  {showAll ? 'Phổ biến' : `Tất cả (${MOSAIC_LIST.length})`}
+                  {showAll ? 'Phổ biến' : `Tất cả (${fullList.length})`}
                 </button>
               </div>
             </div>
@@ -178,6 +237,7 @@ export const SmartLayoutPicker: FC<SmartLayoutPickerProps> = ({
                     key={m.code}
                     type="button"
                     style={{ ...styles.tile, ...(active ? styles.tileActive : {}) }}
+                    title={m.auto ? m.label : `${m.label} (${m.cells.length} ô · mã ${m.code})`}
                     onClick={() => {
                       onSelect?.(m.code);
                       setOpen(false);
@@ -207,7 +267,7 @@ const styles: Record<string, CSSProperties> = {
     maxHeight: 'min(420px, calc(72vh / var(--ui-zoom, 1)))',
     display: 'flex',
     flexDirection: 'column',
-    zIndex: Z_INDEX.dialog + 10,
+    zIndex: Z_INDEX.floating,
     overflow: 'hidden',
   },
   head: {

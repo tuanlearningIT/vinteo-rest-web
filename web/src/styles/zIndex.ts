@@ -7,4 +7,5 @@ export const Z_INDEX = {
   popover: 800,
   modal: 950,
   dialog: 1000,
+  floating: 2500,
 } as const;

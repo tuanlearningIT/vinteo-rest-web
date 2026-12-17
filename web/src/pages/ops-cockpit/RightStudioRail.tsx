@@ -29,7 +29,8 @@ export interface RightStudioRailProps {
   confId: string;
   conf: ConferenceSummary | null;
   confs?: ConferenceSummary[];
-  parts: ParticipantInfo[];
+  parts?: ParticipantInfo[];
+  onlineIdSet?: Set<string>;
   callingIds?: Set<string>;
   directory?: DirectoryEntry[];
   groups?: ConferenceGroupNode[];
@@ -45,6 +46,7 @@ export interface RightStudioRailProps {
   onCancelCalling?: (id: string) => void;
   onRunTemplate?: (tpl: TemplateItem) => void | Promise<void>;
   onCloseRightRail?: () => void;
+  backgroundUrl?: string;
   run: <T>(label: string, fn: () => Promise<T>) => Promise<T | null>;
 }
 
@@ -54,6 +56,7 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
   conf,
   confs = EMPTY_CONFS,
   parts,
+  onlineIdSet,
   callingIds,
   directory = EMPTY_DIR,
   groups = EMPTY_GROUPS,
@@ -66,6 +69,7 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
   onInviteGroup,
   onDialAddress,
   onRunTemplate,
+  backgroundUrl,
   run,
 }) => {
   const [tab, setTab] = useState<'directory' | 'templates'>('directory');
@@ -80,7 +84,7 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
 
   return (
     <aside className="cockpit-right">
-      <LiveMonitorPanel mcuId={mcuId} confId={confId} conf={conf} videoHeight={monitorHeight ?? undefined} run={run} />
+      <LiveMonitorPanel mcuId={mcuId} confId={confId} conf={conf} videoHeight={monitorHeight ?? undefined} backgroundUrl={backgroundUrl} run={run} />
 
       <div
         role="separator"
@@ -123,6 +127,7 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
             mcuId={mcuId}
             conf={conf}
             parts={parts}
+            onlineIdSet={onlineIdSet}
             callingIds={callingIds}
             directory={directory}
             groups={groups}

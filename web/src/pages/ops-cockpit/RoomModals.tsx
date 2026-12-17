@@ -1,0 +1,209 @@
+import { lazy, memo, Suspense, useState, type FC } from 'react';
+import { KeyRound, Loader2, RefreshCw } from 'lucide-react';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { RmxModal } from '@/components/RmxModal';
+import { opsApi, type LockConferenceOptions } from '@/services/opsApi';
+import type { ConferenceSummary, DirectoryEntry, ParticipantInfo } from '@/types/vinteo';
+import type { PendingRoomCmd } from './RoomCommandStrip';
+
+const InviteDialog = lazy(() => import('@/features/operations').then((m) => ({ default: m.InviteDialog })));
+const ParticipantAdvancedModal = lazy(() =>
+  import('@/features/participants/ParticipantAdvancedModal').then((m) => ({ default: m.ParticipantAdvancedModal }))
+);
+
+export interface RoomModalsProps {
+  mcuId: string;
+  activeConfId: string;
+  effectiveConf: ConferenceSummary | null;
+  directory: DirectoryEntry[];
+  parts: ParticipantInfo[];
+  pendingCmd: PendingRoomCmd;
+  inviteOpen: boolean;
+  onCloseInvite: () => void;
+  onInvite: (nums: string[]) => Promise<boolean | void>;
+  onDial: (addr: string, proto: string) => Promise<boolean | void>;
+  lockModalOpen: boolean;
+  lockOpenConf: boolean;
+  lockPin: string;
+  lockAllowAnon: boolean;
+  onChangeLockOpenConf: (v: boolean) => void;
+  onChangeLockPin: (v: string) => void;
+  onChangeLockAllowAnon: (v: boolean) => void;
+  onCloseLockModal: () => void;
+  onApplyLock: (opts: LockConferenceOptions) => Promise<void>;
+  advancedPart: ParticipantInfo | null;
+  onCloseAdvancedPart: () => void;
+  onPartAction: (action: string, ids: string[], on?: boolean) => Promise<void>;
+  confirmEnd: boolean;
+  onCancelEnd: () => void;
+  onConfirmEnd: () => Promise<void>;
+  say: (msg: string, level?: 'info' | 'warn' | 'error') => void;
+}
+
+const RoomModalsComponent: FC<RoomModalsProps> = ({
+  mcuId,
+  activeConfId,
+  effectiveConf,
+  directory,
+  parts,
+  pendingCmd,
+  inviteOpen,
+  onCloseInvite,
+  onInvite,
+  onDial,
+  lockModalOpen,
+  lockOpenConf,
+  lockPin,
+  lockAllowAnon,
+  onChangeLockOpenConf,
+  onChangeLockPin,
+  onChangeLockAllowAnon,
+  onCloseLockModal,
+  onApplyLock,
+  advancedPart,
+  onCloseAdvancedPart,
+  onPartAction,
+  confirmEnd,
+  onCancelEnd,
+  onConfirmEnd,
+  say,
+}) => {
+  const [genPinBusy, setGenPinBusy] = useState(false);
+
+  return (
+    <>
+      {inviteOpen && (
+        <Suspense fallback={null}>
+          <InviteDialog
+            roomLabel={effectiveConf?.name || activeConfId}
+            directory={directory}
+            onInvite={onInvite}
+            onDial={onDial}
+            onClose={onCloseInvite}
+          />
+        </Suspense>
+      )}
+
+      {lockModalOpen && effectiveConf && (
+        <RmxModal
+          title={
+            <>
+              <KeyRound size={14} color="var(--text-accent)" />
+              Bảo mật phòng họp · Khóa & Mã PIN (Vinteo 2.42.4)
+            </>
+          }
+          ariaLabel="Khóa phòng và mã PIN"
+          width={420}
+          closeOnBackdrop
+          onClose={onCloseLockModal}
+          bodyStyle={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}
+          footer={
+            <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', width: '100%' }}>
+              <button type="button" className="ops-btn ops-btn--sm" onClick={onCloseLockModal}>
+                Hủy
+              </button>
+              <button
+                type="button"
+                className="ops-btn ops-btn--sm ops-btn--primary"
+                disabled={pendingCmd === 'lock'}
+                onClick={() => {
+                  const trimmedPin = lockPin.trim();
+                  void onApplyLock({
+                    locked: !lockOpenConf,
+                    openConference: lockOpenConf,
+                    pin: trimmedPin || null,
+                    allowAnonymousCalls: lockAllowAnon,
+                  });
+                }}
+              >
+                {pendingCmd === 'lock' ? <Loader2 size={12} className="ops-spin" /> : null} Áp dụng
+              </button>
+            </div>
+          }
+        >
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={!lockOpenConf}
+              onChange={(e) => onChangeLockOpenConf(!e.target.checked)}
+            />
+            Khóa phòng họp (tắt openConference — chặn điểm cầu mới tự gọi vào)
+          </label>
+
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={lockAllowAnon}
+              onChange={(e) => onChangeLockAllowAnon(e.target.checked)}
+            />
+            Cho phép cuộc gọi ẩn danh / WebRTC khách (allowAnonymousCalls)
+          </label>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontSize: 12, fontWeight: 600 }}>Mã PIN vào phòng (để trống nếu không yêu cầu PIN)</span>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <input
+                className="ops-input ops-input--sm ops-mono"
+                style={{ flex: 1 }}
+                placeholder="VD: 123456"
+                value={lockPin}
+                onChange={(e) => onChangeLockPin(e.target.value)}
+              />
+              <button
+                type="button"
+                className="ops-btn ops-btn--sm ops-btn--sky-soft"
+                disabled={genPinBusy || !mcuId}
+                onClick={async () => {
+                  if (!mcuId) return;
+                  setGenPinBusy(true);
+                  try {
+                    const res = await opsApi.generatePin(mcuId);
+                    if (res?.pin) onChangeLockPin(String(res.pin));
+                  } catch (err) {
+                    say(err instanceof Error ? err.message : 'Lỗi sinh mã PIN', 'error');
+                  } finally {
+                    setGenPinBusy(false);
+                  }
+                }}
+              >
+                <RefreshCw size={12} className={genPinBusy ? 'ops-spin' : ''} /> Sinh PIN
+              </button>
+              {lockPin && (
+                <button type="button" className="ops-btn ops-btn--sm" onClick={() => onChangeLockPin('')}>
+                  Xóa
+                </button>
+              )}
+            </div>
+          </div>
+        </RmxModal>
+      )}
+
+      {advancedPart && mcuId && activeConfId && (
+        <Suspense fallback={null}>
+          <ParticipantAdvancedModal
+            mcuId={mcuId}
+            confId={activeConfId}
+            participant={advancedPart}
+            participants={parts}
+            onAction={onPartAction}
+            onClose={onCloseAdvancedPart}
+            say={say}
+          />
+        </Suspense>
+      )}
+
+      {confirmEnd && effectiveConf && (
+        <ConfirmDialog
+          title="Kết thúc cuộc họp"
+          message={`Bạn có chắc chắn muốn kết thúc phòng họp "${effectiveConf.name || effectiveConf.id}"? Toàn bộ điểm cầu đang kết nối sẽ bị ngắt.`}
+          confirmLabel="Kết thúc"
+          danger
+          onConfirm={onConfirmEnd}
+          onCancel={onCancelEnd}
+        />
+      )}
+    </>
+  );
+};
+
+export const RoomModals = memo(RoomModalsComponent);

@@ -199,15 +199,22 @@ export const CalendarSidebar: FC<CalendarSidebarProps> = ({
                 setMenuVmrId(null);
             }
         };
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setMenuVmrId(null);
+        };
         document.addEventListener('mousedown', onDocClick);
-        return () => document.removeEventListener('mousedown', onDocClick);
+        window.addEventListener('keydown', onKey);
+        return () => {
+            document.removeEventListener('mousedown', onDocClick);
+            window.removeEventListener('keydown', onKey);
+        };
     }, [menuVmrId]);
 
     return (
         <aside
             className={
                 isDrawer
-                    ? `fixed inset-y-0 left-0 z-40 flex flex-col bg-[var(--cal-surface)] border-r border-[var(--cal-border)] transition-transform duration-200 overflow-hidden shadow-2xl ${
+                    ? `fixed inset-y-0 left-0 z-50 flex flex-col bg-[var(--cal-surface)] border-r border-[var(--cal-border)] transition-transform duration-200 overflow-hidden shadow-2xl ${
                           open ? 'w-[264px] translate-x-0' : 'w-[264px] -translate-x-full pointer-events-none'
                       }`
                     : `shrink-0 flex flex-col bg-[var(--cal-surface)] border-r border-[var(--cal-border)] transition-[width] duration-200 overflow-hidden ${

@@ -3,11 +3,12 @@
 export const DEFAULT_BRAND_ACCENT = '#0284c7';
 
 export const DEFAULT_BRANDING = {
-  appName: 'Vinteo Operations Console',
+  appName: 'Vinteo Ops Console',
   subtitle: 'Trung tâm Điều hành Hội nghị Truyền hình',
   org: '',
   accent: DEFAULT_BRAND_ACCENT,
   logoUrl: '',
+  backgroundUrl: '',
 } as const;
 
 export const COMMON_MOSAIC_CODES = ['108', '105', '106', '50', '10', '11', '1', '5', '4', '2', '3', '6', '15'] as const;

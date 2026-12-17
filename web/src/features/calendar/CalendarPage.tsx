@@ -27,7 +27,6 @@ import { EventContextMenu } from './components/EventContextMenu';
 import { EventDetailPopover } from './components/EventDetailPopover';
 import { QuickSchedulePopover } from './components/QuickSchedulePopover';
 import type { QuickDraftSeed } from './components/ScheduleMeetingModal';
-import './calendar.css';
 
 const YearView = lazy(() => import('./components/YearView').then((m) => ({ default: m.YearView })));
 const ScheduleView = lazy(() => import('./components/ScheduleView').then((m) => ({ default: m.ScheduleView })));
@@ -88,7 +87,19 @@ export const CalendarPage: FC<CalendarPageProps> = ({
 }) => {
     const searchInputRef = useRef<HTMLInputElement | null>(null);
     const { isCompactViewport } = useViewportTier();
-    const [sidebarOpen, setSidebarOpen] = useState(() => !isCompactViewport);
+    const [sidebarPref, setSidebarPref] = useState<{ compact: boolean; open: boolean } | null>(null);
+    const sidebarOpen =
+        sidebarPref && sidebarPref.compact === isCompactViewport ? sidebarPref.open : !isCompactViewport;
+    const setSidebarOpen = useCallback(
+        (next: boolean | ((prev: boolean) => boolean)) => {
+            setSidebarPref((prev) => {
+                const cur = prev && prev.compact === isCompactViewport ? prev.open : !isCompactViewport;
+                const resolved = typeof next === 'function' ? next(cur) : next;
+                return { compact: isCompactViewport, open: resolved };
+            });
+        },
+        [isCompactViewport]
+    );
     const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
     const [contextMenu, setContextMenu] = useState<{
         event: PexipMeetingEvent;
@@ -405,10 +416,11 @@ export const CalendarPage: FC<CalendarPageProps> = ({
 
             <div className="flex-1 min-h-0 flex overflow-hidden relative">
                 {isCompactViewport && sidebarOpen && (
-                    <div
-                        className="fixed inset-0 z-30 bg-black/45"
+                    <button
+                        type="button"
+                        aria-label="Đóng thanh bên lịch"
                         onClick={() => setSidebarOpen(false)}
-                        aria-hidden="true"
+                        className="fixed inset-0 z-40 bg-black/40 border-0 p-0 cursor-default"
                     />
                 )}
                 <CalendarSidebar

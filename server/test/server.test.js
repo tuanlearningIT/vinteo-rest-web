@@ -58,7 +58,7 @@ test('MCU list reports status and version', async () => {
   const { body } = await api('GET', '/api/mcus');
   assert.equal(body[0].id, 'hn1');
   assert.equal(body[0].status.ok, true);
-  assert.equal(body[0].status.version, '2.42.11');
+  assert.equal(body[0].status.version, '2.42.4');
   assert.equal(body[0].capabilities.cellAssignment, true);
 });
 
@@ -124,7 +124,7 @@ test('mosaic change keeps pinned cells that still fit; unknown code is refused',
 test('external address: fast call then pin', async () => {
   const r = await api('POST', '/api/mcus/hn1/conferences/1000/layout/place', { cell: 3, source: { kind: 'address', address: '10.1.2.3', protocol: 'H.323' } });
   assert.equal(r.status, 200);
-  assert.deepEqual(mock.lastCall('/api/v1/fast_call').body, { conference: 1000, number: '10.1.2.3', type: 'H323' });
+  assert.deepEqual(mock.lastCall('/api/v1/fast_call').body, { conference: '1000', number: '10.1.2.3', type: 'H323' });
   assert.equal(mock.state.data.conferences[1000].layout.positions[3], '10.1.2.3');
 });
 
@@ -253,16 +253,30 @@ test('simulator parity: lock, media-config, giveFloor clears requestWord, CDR, r
   assert.equal(afterLock.conference.locked, true);
   await api('POST', '/api/mcus/hn1/conferences/1000/lock', { locked: false });
 
-  // Media config round-trip
+  // Media config round-trip (real Vinteo 2.42.4 fields) + v2 audio channels
   const cfgRes = await api('PUT', '/api/mcus/hn1/conferences/1000/media-config', {
-    audioChannels: 4,
-    maxBandwidthTx: 4096,
-    maxBandwidthRx: 3072,
+    anonymousBandwidth: 2048,
+    anonymousResolution: '1280x720',
+    micOff: true,
+    displayWatermark: true,
   });
   assert.equal(cfgRes.status, 200);
   const afterCfg = (await api('GET', '/api/mcus/hn1/conferences/1000')).body;
-  assert.equal(afterCfg.conference.audioChannels, 4);
-  assert.equal(afterCfg.conference.maxBandwidthTx, 4096);
+  assert.equal(afterCfg.conference.anonymousBandwidth, 2048);
+  assert.equal(afterCfg.conference.micOff, true);
+
+  const audioChPatch = await api('PATCH', '/api/mcus/hn1/conferences/1000/audio-channels', {
+    enabled: true,
+    channels: [
+      { id: 'en', name: 'English', code: 'EN' },
+      { id: 'vi', name: 'Tiếng Việt', code: 'VI' },
+    ],
+  });
+  assert.equal(audioChPatch.status, 200);
+  const audioChGet = await api('GET', '/api/mcus/hn1/conferences/1000/audio-channels');
+  assert.equal(audioChGet.status, 200);
+  assert.equal(audioChGet.body.enabled, true);
+  assert.equal(audioChGet.body.channels.length, 2);
 
   // giveFloor clears requestingFloor on simulator (participant 201 was moved to 1001 in earlier test)
   const floorRes = await api('POST', '/api/mcus/hn1/conferences/1001/participants/action', { action: 'giveFloor', ids: ['201'] });
@@ -304,6 +318,12 @@ test('security hardening: webhook URL validation & branding logo magic-byte / SV
   assert.equal((await api('POST', '/api/mcus/hn1/webhooks', { name: 'Bad1', url: 'javascript:alert(1)' })).status, 400);
   assert.equal((await api('POST', '/api/mcus/hn1/webhooks', { name: 'Bad2', url: 'file:///etc/passwd' })).status, 400);
   assert.equal((await api('POST', '/api/mcus/hn1/webhooks', { name: 'Bad3', url: 'not-a-url' })).status, 400);
+  assert.equal((await api('POST', '/api/mcus/hn1/webhooks', { name: 'LoopbackV4', url: 'http://127.0.0.1/hook' })).status, 400);
+  assert.equal((await api('POST', '/api/mcus/hn1/webhooks', { name: 'Localhost', url: 'http://localhost:8080/hook' })).status, 400);
+  assert.equal((await api('POST', '/api/mcus/hn1/webhooks', { name: 'LoopbackV6', url: 'http://[::1]/hook' })).status, 400);
+  assert.equal((await api('POST', '/api/mcus/hn1/webhooks', { name: 'MetadataIP', url: 'http://169.254.169.254/latest/meta-data/' })).status, 400);
+  assert.equal((await api('POST', '/api/mcus/hn1/webhooks', { name: 'MetadataHost', url: 'http://metadata.google.internal/computeMetadata/v1/' })).status, 400);
+  assert.equal((await api('POST', '/api/mcus/hn1/webhooks', { name: 'CredsInUrl', url: 'https://user:pass@siem.example.local/hook' })).status, 400);
   const goodWh = await api('POST', '/api/mcus/hn1/webhooks', { name: 'SIEM', url: 'https://siem.example.local/hook' });
   assert.equal(goodWh.status, 200);
 
@@ -320,6 +340,97 @@ test('security hardening: webhook URL validation & branding logo magic-byte / SV
   // Valid PNG header accepted
   const validPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]).toString('base64');
   assert.equal((await api('POST', '/api/branding/logo', { data: `data:image/png;base64,${validPng}` })).status, 200);
+});
+
+test('security hardening: branding background public GET, auth write/delete, and default admin mustChangePassword flow', async () => {
+  const prevInitPw = process.env.ADMIN_INITIAL_PASSWORD;
+  delete process.env.ADMIN_INITIAL_PASSWORD;
+  const secDir = await mkdtemp(path.join(os.tmpdir(), 'vinteo-ops-bg-pw-'));
+  const secured = await createApp(
+    {
+      dataDir: secDir,
+      mcus: [],
+      store: { type: 'memory' },
+      auth: { enabled: true },
+    },
+    { logger: { warn() {}, error() {} } }
+  );
+  const addr = await secured.start(0, '127.0.0.1');
+  const sbase = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const validPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]).toString('base64');
+
+    // Unauthenticated POST & DELETE to /api/branding/background are rejected (401)
+    assert.equal(
+      (
+        await fetch(`${sbase}/api/branding/background`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ data: `data:image/png;base64,${validPng}` }),
+        })
+      ).status,
+      401
+    );
+    assert.equal((await fetch(`${sbase}/api/branding/background`, { method: 'DELETE' })).status, 401);
+
+    // Login as default seeded admin -> mustChangePassword is true
+    const loginRes = await fetch(`${sbase}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: 'admin' }),
+    });
+    assert.equal(loginRes.status, 200);
+    const loginBody = await loginRes.json();
+    assert.equal(loginBody.user.mustChangePassword, true);
+    const cookie = (loginRes.headers.get('set-cookie') || '').split(';')[0];
+
+    // Invalid PNG rejected, valid PNG accepted
+    const fakePng = Buffer.from('not a png').toString('base64');
+    assert.equal(
+      (
+        await fetch(`${sbase}/api/branding/background`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: sbase },
+          body: JSON.stringify({ data: `data:image/png;base64,${fakePng}` }),
+        })
+      ).status,
+      400
+    );
+    const uploadRes = await fetch(`${sbase}/api/branding/background`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: sbase },
+      body: JSON.stringify({ data: `data:image/png;base64,${validPng}` }),
+    });
+    assert.equal(uploadRes.status, 200);
+
+    // Unauthenticated GET /api/branding/background succeeds for LoginScreen
+    const pubBg = await fetch(`${sbase}/api/branding/background`);
+    assert.equal(pubBg.status, 200);
+    assert.match(pubBg.headers.get('content-type') || '', /image\/png/i);
+
+    // Authenticated DELETE removes background and subsequent GET returns 404
+    const delBg = await fetch(`${sbase}/api/branding/background`, {
+      method: 'DELETE',
+      headers: { Cookie: cookie, Origin: sbase },
+    });
+    assert.equal(delBg.status, 200);
+    assert.equal((await fetch(`${sbase}/api/branding/background`)).status, 404);
+
+    // Changing default password clears mustChangePassword
+    const chPw = await fetch(`${sbase}/api/auth/password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: sbase },
+      body: JSON.stringify({ currentPassword: 'admin', newPassword: 'Str0ng!NewPass' }),
+    });
+    assert.equal(chPw.status, 200);
+    const meAfter = await (await fetch(`${sbase}/api/auth/me`, { headers: { Cookie: cookie } })).json();
+    assert.equal(meAfter.user.mustChangePassword, false);
+  } finally {
+    if (prevInitPw !== undefined) process.env.ADMIN_INITIAL_PASSWORD = prevInitPw;
+    await secured.stop();
+    await rm(secDir, { recursive: true, force: true });
+  }
 });
 
 test('security hardening: cookie CSRF Origin guard & X-API-Key scrypt authentication with scopes', async () => {
@@ -442,5 +553,125 @@ test('large-scale simulator supports hundreds of endpoints across conference, di
     await rm(bigDir, { recursive: true, force: true });
   }
 });
+
+test('Vinteo 2.42.4 Part 1/2/3: lock/PIN, per-participant controls, MCU admin CRUD, diagnostic CDR, recordings & chat', async () => {
+  // Part 1: Lock with openConference/pin/allowAnonymousCalls & generate PIN
+  const pinRes = await api('GET', '/api/mcus/hn1/conferences/pin');
+  assert.equal(pinRes.status, 200);
+  assert.ok(typeof pinRes.body.pin === 'string' && pinRes.body.pin.length >= 4);
+
+  const lockRes = await api('POST', '/api/mcus/hn1/conferences/1000/lock', {
+    openConference: false,
+    allowAnonymousCalls: false,
+    pin: '654321',
+  });
+  assert.equal(lockRes.status, 200);
+  const confAfterLock = (await api('GET', '/api/mcus/hn1/conferences/1000')).body.conference;
+  assert.equal(confAfterLock.openConference, false);
+  assert.equal(confAfterLock.allowAnonymousCalls, false);
+
+  // Part 1: mute-guests uses native notLecturer: true
+  const mgRes = await api('POST', '/api/mcus/hn1/conferences/1000/mute-guests', { on: true });
+  assert.equal(mgRes.status, 200);
+
+  // Part 1: per-participant stopPresentation hits v2 connections presentation endpoint
+  const spRes = await api('POST', '/api/mcus/hn1/conferences/1000/participants/action', {
+    action: 'stopPresentation',
+    ids: ['101'],
+  });
+  assert.equal(spRes.status, 200);
+
+  // Part 2: Gateways CRUD
+  const gwCreate = await api('POST', '/api/mcus/hn1/gateways', {
+    name: 'SIP-GW-Test',
+    protocol: 'SIP',
+    address: '10.20.30.40',
+    port: 5060,
+    prefix: '9',
+    bandwidth: 2048,
+    tls: true,
+  });
+  assert.equal(gwCreate.status, 200);
+  const gwId = gwCreate.body.id;
+  assert.equal((await api('PATCH', `/api/mcus/hn1/gateways/${gwId}`, { enabled: false })).status, 200);
+  assert.equal((await api('DELETE', `/api/mcus/hn1/gateways/${gwId}`)).status, 200);
+
+  // Part 2: MCU Schedules & Temporary Conference
+  const schCreate = await api('POST', '/api/mcus/hn1/schedules', {
+    conference: '1000',
+    description: 'Weekly MCU Sync',
+    startTime: new Date(Date.now() + 3600e3).toISOString(),
+  });
+  assert.equal(schCreate.status, 200);
+  const schList = await api('GET', '/api/mcus/hn1/schedules');
+  assert.equal(schList.status, 200);
+  assert.ok(Array.isArray(schList.body) && schList.body.length >= 1);
+  assert.equal((await api('POST', '/api/mcus/hn1/schedules/temporary', { description: 'Temp Room 2.42', startTime: new Date(Date.now() + 7200e3).toISOString() })).status, 200);
+
+  // Part 2: Webhooks v2 daemon, event types, enable/disable/ping, events
+  assert.equal((await api('GET', '/api/mcus/hn1/webhooks/daemon')).status, 200);
+  assert.equal((await api('GET', '/api/mcus/hn1/webhooks/events/types')).status, 200);
+  assert.equal((await api('GET', '/api/mcus/hn1/webhooks/events')).status, 200);
+  const wh = await api('POST', '/api/mcus/hn1/webhooks', { name: 'V2Hook', url: 'https://hook.example.local/v2' });
+  assert.equal(wh.status, 200);
+  assert.equal((await api('POST', `/api/mcus/hn1/webhooks/${wh.body.id}/disable`)).status, 200);
+  assert.equal((await api('POST', `/api/mcus/hn1/webhooks/${wh.body.id}/enable`)).status, 200);
+  assert.equal((await api('POST', `/api/mcus/hn1/webhooks/${wh.body.id}/ping`)).status, 200);
+
+  // Part 2: MCU Accounts, Account Groups, Address Book, MCU Users, MCU API Keys
+  assert.equal((await api('POST', '/api/mcus/hn1/accounts', { number: '8801', description: 'Room 8801', type: 'sip' })).status, 200);
+  assert.equal((await api('PATCH', '/api/mcus/hn1/accounts/8801', { description: 'Room 8801 Updated' })).status, 200);
+  assert.equal((await api('POST', '/api/mcus/hn1/accounts/delete', { numbers: ['8801'] })).status, 200);
+  assert.equal((await api('GET', '/api/mcus/hn1/account-groups')).status, 200);
+  assert.equal((await api('GET', '/api/mcus/hn1/address-book')).status, 200);
+  assert.equal((await api('GET', '/api/mcus/hn1/vinteo-users')).status, 200);
+  const mcuKey = await api('POST', '/api/mcus/hn1/vinteo-api-keys', { name: 'CI MCU Key' });
+  assert.equal(mcuKey.status, 200);
+  assert.ok(typeof mcuKey.body.token === 'string' && mcuKey.body.token.length > 0);
+
+  // Part 3: Advanced Participant Controls (Settings, Watermark, Titer, StatusBar, Personal Layout, Audio Channels, Snapshot, Hide/Show)
+  assert.equal((await api('GET', '/api/mcus/hn1/conferences/1000/participants/101/settings')).status, 200);
+  assert.equal((await api('PATCH', '/api/mcus/hn1/conferences/1000/participants/101/settings', { txBandwidth: 2048 })).status, 200);
+  assert.equal((await api('PATCH', '/api/mcus/hn1/conferences/1000/participants/101/watermark', { watermark: 'VIP' })).status, 200);
+  assert.equal((await api('POST', '/api/mcus/hn1/conferences/1000/participants/101/titer', { text: 'VIP Room', duration: 6 })).status, 200);
+  assert.equal((await api('POST', '/api/mcus/hn1/conferences/1000/participants/101/status-bar', { text: 'Notice' })).status, 200);
+  assert.equal((await api('POST', '/api/mcus/hn1/conferences/1000/participants/101/layout', { layout: '2', cells: ['102', '101'] })).status, 200);
+  assert.equal((await api('GET', '/api/mcus/hn1/conferences/1000/participants/101/layout')).status, 200);
+  assert.equal((await api('PATCH', '/api/mcus/hn1/conferences/1000/participants/101/audio-channels', { listenChannel: 'vi' })).status, 200);
+  assert.equal((await api('POST', '/api/mcus/hn1/conferences/1000/participants/action', { action: 'hide', ids: ['101'] })).status, 200);
+  assert.equal((await api('POST', '/api/mcus/hn1/conferences/1000/participants/action', { action: 'show', ids: ['101'] })).status, 200);
+  const snapRes = await fetch(`${base}/api/mcus/hn1/conferences/1000/participants/101/snapshot?direction=in`);
+  assert.equal(snapRes.status, 200);
+
+  // Part 3: Recording Config, Webcast Config/Requests, Moderator, Chat
+  assert.equal((await api('GET', '/api/mcus/hn1/conferences/1000/recording-config')).status, 200);
+  assert.equal((await api('PATCH', '/api/mcus/hn1/conferences/1000/recording-config', { resolution: '1920x1080', fps: 30 })).status, 200);
+  assert.equal((await api('GET', '/api/mcus/hn1/conferences/1000/webcast-config')).status, 200);
+  assert.equal((await api('PATCH', '/api/mcus/hn1/conferences/1000/webcast-config', { hlsEnabled: true })).status, 200);
+  assert.equal((await api('GET', '/api/mcus/hn1/conferences/1000/webcast/requests')).status, 200);
+  assert.equal((await api('PATCH', '/api/mcus/hn1/conferences/1000/moderator', { moderator: '101' })).status, 200);
+  const msg = await api('POST', '/api/mcus/hn1/conferences/1000/chat', { text: 'Xin chào hội nghị' });
+  assert.equal(msg.status, 200);
+  const chatList = await api('GET', '/api/mcus/hn1/conferences/1000/chat');
+  assert.equal(chatList.status, 200);
+  assert.ok(Array.isArray(chatList.body) && chatList.body.length >= 1);
+
+  // Part 3: Diagnostic CDR BYE packet & Server CDR Reports + Recording Conversions/Protocols/Thumbnail
+  const cdrList = (await api('GET', '/api/mcus/hn1/cdr')).body;
+  const firstCdr = (cdrList.records || cdrList.data || cdrList)[0];
+  assert.ok(firstCdr && firstCdr.id);
+  const bye = await api('GET', `/api/mcus/hn1/cdr/bye-packets/${firstCdr.id}`);
+  assert.equal(bye.status, 200);
+  assert.match(bye.body.packet, /BYE/);
+  const rep = await api('POST', '/api/mcus/hn1/cdr/reports', { from: '2025-01-01', to: '2025-12-31', format: 'csv' });
+  assert.equal(rep.status, 200);
+  assert.equal((await api('GET', '/api/mcus/hn1/cdr/reports')).status, 200);
+
+  const thumbRes = await fetch(`${base}/api/mcus/hn1/recordings/rec_1000_01/thumbnail`);
+  assert.equal(thumbRes.status, 200);
+  assert.equal((await api('GET', '/api/mcus/hn1/recordings/rec_1000_01/conversions')).status, 200);
+  assert.equal((await api('GET', '/api/mcus/hn1/recordings/rec_1000_01/protocols')).status, 200);
+});
+
 
 

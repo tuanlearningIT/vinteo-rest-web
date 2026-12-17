@@ -23,15 +23,26 @@ const serverDir = here.endsWith(path.join('dist', 'server', 'src'))
   ? path.resolve(here, '..', '..', '..')
   : path.resolve(here, '..');
 
-const PUBLIC_API_PATHS = new Set([
+const PUBLIC_GET_PATHS = new Set([
   '/api/health',
   '/api/auth/config',
-  '/api/auth/login',
-  '/api/auth/logout',
   '/api/auth/me',
   '/api/branding',
   '/api/branding/logo',
+  '/api/branding/background',
 ]);
+
+const PUBLIC_POST_PATHS = new Set([
+  '/api/auth/login',
+  '/api/auth/logout',
+]);
+
+function isPublicApiRequest(method: string, pathname: string): boolean {
+  const m = method.toUpperCase();
+  if (m === 'GET' || m === 'HEAD') return PUBLIC_GET_PATHS.has(pathname);
+  if (m === 'POST') return PUBLIC_POST_PATHS.has(pathname);
+  return false;
+}
 
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -167,7 +178,11 @@ export async function createApp(config: ServerConfig, { logger = console }: { lo
       areq.user = authUser?.username ?? null;
       areq.role = authUser?.role ?? null;
 
-      if (url.pathname.startsWith('/api/') && !PUBLIC_API_PATHS.has(url.pathname) && !authUser) {
+      if (
+        url.pathname.startsWith('/api/') &&
+        !isPublicApiRequest(String(req.method || 'GET'), url.pathname) &&
+        !authUser
+      ) {
         return sendJson(res, 401, { error: 'Phiên đăng nhập đã hết hạn hoặc chưa đăng nhập' });
       }
 

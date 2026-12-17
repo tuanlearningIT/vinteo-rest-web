@@ -1,8 +1,18 @@
-// Maps the vendor-neutral McuAdapter interface onto the Vinteo VCS API.
+// Maps the vendor-neutral McuAdapter interface onto the Vinteo 2.42.4 VCS REST API (v1 + v2).
 import { McuAdapter, DEFAULT_CAPABILITIES } from '../McuAdapter.ts';
 import { VinteoClient, type VinteoClientOptions } from './VinteoClient.ts';
 
 const POSITIONS = 150;
+
+const SAFE_SNAPSHOT_SVG = Buffer.from(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180">` +
+    `<rect width="320" height="180" fill="#0f172a"/>` +
+    `<rect x="12" y="12" width="296" height="156" rx="6" fill="#1e293b" stroke="#334155"/>` +
+    `<text x="160" y="88" text-anchor="middle" fill="#cbd5e1" font-family="sans-serif" font-size="13" font-weight="600">Snapshot không khả dụng</text>` +
+    `<text x="160" y="108" text-anchor="middle" fill="#64748b" font-family="sans-serif" font-size="11">MCU / Proxy chưa bật /conferences/screenShot</text>` +
+    `</svg>`,
+  'utf8'
+);
 
 export class VinteoAdapter extends McuAdapter {
   client: VinteoClient;
@@ -35,6 +45,7 @@ export class VinteoAdapter extends McuAdapter {
     return data?.version ?? data;
   }
 
+  // ---------- Conferences ----------
   async listConferences({ limit = 100, offset = 0, search, filter }: any = {}) {
     const { data, total } = await this.client.v1('GET', '/conferences', { query: { limit, offset, search, filter } });
     const rows = pickArray(data, 'conferences');
@@ -54,7 +65,16 @@ export class VinteoAdapter extends McuAdapter {
   }
 
   async updateConference(id: string, { name, layout, ...rest }: any = {}) {
-    const body: any = { ...rest };
+    // Strip legacy non-2.42.4 fields if accidentally passed
+    const {
+      locked: _legacyLocked,
+      audioChannels: _legacyAudioCh,
+      maxBandwidthTx: _legacyTx,
+      maxBandwidthRx: _legacyRx,
+      imageOverlay: _legacyOverlay,
+      ...validRest
+    } = rest;
+    const body: any = clean(validRest);
     if (name != null) body.description = name;
     if (layout != null) body.mosaic = String(layout);
     const { data } = await this.client.v1('PATCH', `/conference/${enc(id)}`, { body });
@@ -65,9 +85,34 @@ export class VinteoAdapter extends McuAdapter {
     await this.client.v1('DELETE', `/conference/${enc(id)}`);
   }
 
+  // Vinteo 2.42.4 v1 conference string actions (preserve leading zeros)
   async startConference(id: string) { await this.#confAction('/start_conference', id); }
   async stopConference(id: string) { await this.#confAction('/stop_conference', id); }
 
+  async generatePin() {
+    const { data } = await this.client.v2('GET', '/conferences/pin');
+    const pin = typeof data === 'string' || typeof data === 'number' ? String(data) : String(data?.pin ?? '');
+    return { pin };
+  }
+
+  // ---------- Room Audio Channels (v2) ----------
+  async getConferenceAudioChannels(confId: string) {
+    const { data } = await this.client.v2('GET', `/conference/${enc(confId)}/audioChannels`);
+    return {
+      enabled: toBool(data?.enabled, Array.isArray(data?.channels) && data.channels.length > 0),
+      channels: Array.isArray(data?.channels) ? data.channels : Array.isArray(data) ? data : [],
+    };
+  }
+
+  async updateConferenceAudioChannels(confId: string, body: any) {
+    const { data } = await this.client.v2('PATCH', `/conference/${enc(confId)}/audioChannels`, { body });
+    return {
+      enabled: toBool(data?.enabled ?? body?.enabled),
+      channels: Array.isArray(data?.channels) ? data.channels : Array.isArray(body?.channels) ? body.channels : [],
+    };
+  }
+
+  // ---------- Participants ----------
   async listParticipants(confId: string, { limit = 500, offset = 0, search, filter }: any = {}) {
     const { data, total } = await this.client.v1('GET', `/participants/${enc(confId)}`, { query: { limit, offset, search, filter } });
     const rows = pickArray(data, 'participants');
@@ -97,7 +142,7 @@ export class VinteoAdapter extends McuAdapter {
     const list = (Array.isArray(numbers) ? numbers : [numbers]).map(String);
     if (!list.length) return;
     await this.client.v1('POST', '/participants', {
-      body: { conference: confNum(confId), participants: list.map((n) => ({ number: n })) },
+      body: { conference: confStr(confId), participants: list.map((n) => ({ number: n })) },
     });
   }
 
@@ -140,7 +185,7 @@ export class VinteoAdapter extends McuAdapter {
 
   async dialAddress(confId: string, address: string, { protocol = 'SIP', resolution, bandwidthKbps, fps }: any = {}) {
     await this.client.v1('POST', '/fast_call', {
-      body: clean({ conference: confNum(confId), number: String(address), type: protocol, resolution, speed: bandwidthKbps, fps }),
+      body: clean({ conference: confStr(confId), number: String(address), type: protocol, resolution, speed: bandwidthKbps, fps }),
     });
   }
 
@@ -150,25 +195,132 @@ export class VinteoAdapter extends McuAdapter {
   async setAudioOut(confId: string, ids: string[], enabled: boolean) { await this.#bulk(enabled ? '/enable_audio' : '/disable_audio', confId, ids); }
   async setVideoOut(confId: string, ids: string[], enabled: boolean) { await this.#bulk(enabled ? '/enable_video' : '/disable_video', confId, ids); }
 
+  /**
+   * Native Vinteo 2.42.4 mute-guests: uses `notLecturer: true` on POST /api/v1/disable_mic
+   * and falls back to `listAllParticipants` when unmuting or if server rejects notLecturer.
+   */
+  async muteGuests(confId: string, on: boolean) {
+    if (on) {
+      try {
+        await this.client.v1('POST', '/disable_mic', {
+          body: { conference: confStr(confId), notLecturer: true },
+        });
+        return { ok: true, mode: 'native-notLecturer' };
+      } catch (e: any) {
+        if (e?.httpStatus !== 400 && e?.httpStatus !== 422) throw e;
+      }
+    }
+    const { items } = await this.listAllParticipants(confId);
+    const guests = items
+      .filter((p) => p.online && !p.isModerator && !p.isLecturer)
+      .map((p) => String(p.id));
+    if (guests.length > 0) await this.setMic(confId, guests, !on);
+    return { ok: true, count: guests.length };
+  }
+
+  async stopParticipantPresentation(confId: string, participantId: string) {
+    await this.client.v2('DELETE', `/conferences/${enc(confId)}/connections/${enc(participantId)}/presentation`);
+  }
+
+  async showParticipants(confId: string, ids: string[]) {
+    await this.#bulk('/participants/show', confId, ids);
+  }
+
+  async hideParticipants(confId: string, ids: string[]) {
+    await this.#bulk('/participants/hide', confId, ids);
+  }
+
+  async getParticipantSettings(confId: string, participantId: string) {
+    const { data } = await this.client.v1('GET', `/participant/${enc(confId)}/${enc(participantId)}/settings`);
+    return data?.settings ?? data ?? {};
+  }
+
+  async updateParticipantSettings(confId: string, participantId: string, patch: any) {
+    const body = clean({
+      txBandwidth: patch?.txBandwidth != null ? Number(patch.txBandwidth) : undefined,
+      rxBandwidth: patch?.rxBandwidth != null ? Number(patch.rxBandwidth) : undefined,
+      txResolution: patch?.txResolution,
+      rxResolution: patch?.rxResolution,
+      txFPS: patch?.txFPS != null ? Number(patch.txFPS) : undefined,
+      rxFPS: patch?.rxFPS != null ? Number(patch.rxFPS) : undefined,
+      inVolume: patch?.inVolume != null ? Number(patch.inVolume) : undefined,
+      outVolume: patch?.outVolume != null ? Number(patch.outVolume) : undefined,
+    });
+    const { data } = await this.client.v1('PATCH', `/participant/${enc(confId)}/${enc(participantId)}/settings`, { body });
+    return data?.settings ?? data ?? body;
+  }
+
+  async updateParticipantWatermark(confId: string, participantId: string, watermark: string) {
+    const { data } = await this.client.v1('PATCH', `/watermark/${enc(confId)}/${enc(participantId)}`, {
+      body: { watermark: String(watermark) },
+    });
+    return data ?? { ok: true, watermark };
+  }
+
+  async dismissFloorRequests(confId: string, participantIds: string[]) {
+    try {
+      await this.client.v1('POST', '/dismiss_request_word', {
+        body: { conference: confStr(confId), participants: participantIds.map(String) },
+      });
+    } catch {
+      // Some older Vinteo firmware versions do not expose /dismiss_request_word; UI/hub dismissal still applies
+    }
+    return { ok: true, dismissed: participantIds };
+  }
+
+  async showCaption(confId: string, participantId: string, opts: { text?: string; duration?: number } = {}) {
+    await this.client.v1('POST', '/show_titer', {
+      body: clean({
+        conference: confStr(confId),
+        participant: String(participantId),
+        text: opts.text,
+        duration: opts.duration,
+      }),
+    });
+  }
+
+  async showParticipantStatusBar(confId: string, participantId: string, body: any = {}) {
+    const { data } = await this.client.v2('POST', `/conferences/${enc(confId)}/participants/${enc(participantId)}/status-bar`, {
+      body,
+    });
+    return data ?? { ok: true };
+  }
+
+  async getParticipantAudioChannels(confId: string, participantId: string) {
+    const { data } = await this.client.v2('GET', `/conference/${enc(confId)}/participant/${enc(participantId)}/audioChannels`);
+    return data ?? {};
+  }
+
+  async updateParticipantAudioChannels(confId: string, participantId: string, body: any) {
+    const { data } = await this.client.v2('PATCH', `/conference/${enc(confId)}/participant/${enc(participantId)}/audioChannels`, {
+      body,
+    });
+    return data ?? body;
+  }
+
   async moveParticipants(toConfId: string, moves: any[], { addAsParticipants, saveSettings }: any = {}) {
     await this.client.v1('POST', '/move', {
       body: clean({
-        conference: confNum(toConfId),
-        participants: moves.map((m) => ({ from: confNum(m.fromConfId), participant: String(m.participantId) })),
+        conference: confStr(toConfId),
+        participants: moves.map((m) => ({ from: confStr(m.fromConfId), participant: String(m.participantId) })),
         addAsParticipants, saveSettings,
       }),
     });
   }
 
   async fetchSnapshot(confId: string, participantId: string, { direction = 'in' } = {}) {
+    const dir = direction === 'out' ? 'out' : 'in';
     const ts = Math.floor(Date.now() / 1000);
-    return this.client.binary(`/conferences/screenShot/${enc(confId)}/${enc(participantId)}/${direction}?${ts}.jpg`);
+    try {
+      const bin = await this.client.binary(`/conferences/screenShot/${enc(confId)}/${enc(participantId)}/${dir}?${ts}.jpg`);
+      if (bin?.buffer && bin.buffer.length > 0) return bin;
+    } catch {
+      // Safe SVG fallback when reverse proxy does not expose /conferences/screenShot/*
+    }
+    return { contentType: 'image/svg+xml; charset=utf-8', buffer: SAFE_SNAPSHOT_SVG };
   }
 
-  async showCaption(confId: string, participantId: string) {
-    await this.client.v1('POST', '/show_titer', { body: { conference: confNum(confId), participant: String(participantId) } });
-  }
-
+  // ---------- Layouts ----------
   async getLayout(confId: string) {
     const { data } = await this.client.v1('GET', `/layout/${enc(confId)}`);
     return this.#mapLayout(data?.layout ?? data);
@@ -183,7 +335,11 @@ export class VinteoAdapter extends McuAdapter {
 
   async getPersonalLayout(confId: string, participantId: string) {
     const { data } = await this.client.v1('GET', `/layout/${enc(confId)}/${enc(participantId)}`);
-    return this.#mapLayout(data?.layout ?? data);
+    const mapped = this.#mapLayout(data?.layout ?? data);
+    return {
+      ...mapped,
+      hideSelf: toBool(data?.layout?.dontShowYourself ?? data?.dontShowYourself),
+    };
   }
 
   async setPersonalLayout(confId: string, participantId: string, { layout, cells = [], lecturerFlags, hideSelf }: any = {}) {
@@ -205,7 +361,7 @@ export class VinteoAdapter extends McuAdapter {
       const { items } = await this.listAllParticipants(confId);
       const existing = items.find((p) => p.id === participantId);
       if (!existing) {
-        await this.client.v1('POST', '/participants', { body: { conference: confNum(confId), participants: [{ number: participantId }] } });
+        await this.client.v1('POST', '/participants', { body: { conference: confStr(confId), participants: [{ number: participantId }] } });
       }
       if (!existing?.online) { await this.dialOut(confId, [participantId]); dialed = true; }
     } else if (source?.kind === 'address') {
@@ -256,12 +412,12 @@ export class VinteoAdapter extends McuAdapter {
   }
 
   async setMosaic(confId: string, layout: string) {
-    await this.client.v1('POST', '/mosaic', { body: { conference: confNum(confId), mosaic: String(layout) } });
+    await this.client.v1('POST', '/mosaic', { body: { conference: confStr(confId), mosaic: String(layout) } });
   }
 
   async setLecturer(confId: string, participantId: string, on = true) {
     await this.client.v1('POST', on ? '/appoint_lecturer' : '/disappoint_lecturer', {
-      body: { conference: confNum(confId), participant: String(participantId) },
+      body: { conference: confStr(confId), participant: String(participantId) },
     });
   }
 
@@ -273,6 +429,17 @@ export class VinteoAdapter extends McuAdapter {
   async setWebcast(confId: string, on: boolean) { await this.#confAction(on ? '/enable_webcast' : '/disable_webcast', confId); }
   async setPresentation(confId: string, on: boolean) { await this.#confAction(on ? '/enable_presentation' : '/disable_presentation', confId); }
 
+  // ---------- Recording Config, Bulk Delete, Thumbnails, Conversions & Protocols ----------
+  async getRecordingConfig(confId: string) {
+    const { data } = await this.client.v1('GET', `/recording/${enc(confId)}`);
+    return data?.recording ?? data ?? {};
+  }
+
+  async updateRecordingConfig(confId: string, body: any) {
+    const { data } = await this.client.v1('PATCH', `/recording/${enc(confId)}`, { body });
+    return data?.recording ?? data ?? body;
+  }
+
   async listRecordings({ from, to, limit = 100, offset = 0, search }: any = {}) {
     const { data, total } = await this.client.v1('GET', '/records', { query: { from, to, limit, offset, search } });
     const rows = pickArray(data, 'records');
@@ -281,6 +448,91 @@ export class VinteoAdapter extends McuAdapter {
 
   async deleteRecording(id: string) { await this.client.v1('DELETE', `/record/${enc(id)}`); }
 
+  async bulkDeleteRecordings(ids: string[]) {
+    const { data } = await this.client.v2('POST', '/recordings/bulkDelete', { body: { ids: ids.map(String) } });
+    return data ?? { ok: true, deleted: ids.length };
+  }
+
+  async fetchRecordingThumbnail(id: string) {
+    try {
+      const bin = await this.client.binary(`/api/v2/recordings/${enc(id)}/thumbnail`);
+      if (bin?.buffer && bin.buffer.length > 0) return bin;
+    } catch {
+      // Safe fallback SVG
+    }
+    return { contentType: 'image/svg+xml; charset=utf-8', buffer: SAFE_SNAPSHOT_SVG };
+  }
+
+  async listRecordingConversions(id: string) {
+    const { data } = await this.client.v2('GET', `/recordings/${enc(id)}/conversions`);
+    return pickArray(data, 'conversions');
+  }
+
+  async createRecordingConversion(id: string, body: any) {
+    const { data } = await this.client.v2('POST', `/recordings/${enc(id)}/conversions`, { body });
+    return data;
+  }
+
+  async listRecordingProtocols(id: string) {
+    const { data } = await this.client.v2('GET', `/recordings/${enc(id)}/protocols`);
+    return pickArray(data, 'protocols');
+  }
+
+  // ---------- Webcast Config & Participation Requests ----------
+  async getWebcastConfig(confId: string) {
+    const { data } = await this.client.v1('GET', `/webcast/${enc(confId)}`);
+    return data?.webcast ?? data ?? {};
+  }
+
+  async updateWebcastConfig(confId: string, body: any) {
+    const { data } = await this.client.v1('PATCH', `/webcast/${enc(confId)}`, { body });
+    return data?.webcast ?? data ?? body;
+  }
+
+  async listWebcastParticipationRequests(confId: string) {
+    const { data } = await this.client.v2('GET', `/webcast/${enc(confId)}/participation`);
+    return pickArray(data, 'requests');
+  }
+
+  async acceptWebcastParticipation(confId: string, account: string) {
+    const { data } = await this.client.v2('POST', `/webcast/${enc(confId)}/participation/${enc(account)}/accept`, { body: {} });
+    return data ?? { ok: true };
+  }
+
+  async moveWebcastParticipant(confId: string, account: string) {
+    const { data } = await this.client.v2('POST', `/webcast/${enc(confId)}/move/${enc(account)}`, { body: {} });
+    return data ?? { ok: true };
+  }
+
+  // ---------- Moderator & Conference Chat ----------
+  async getConferenceModerator(confId: string) {
+    const { data } = await this.client.v2('GET', `/conferences/${enc(confId)}/moderator`);
+    return data ?? { conference: String(confId), moderator: null, moderators: [] };
+  }
+
+  async setConferenceModerator(confId: string, body: any) {
+    const { data } = await this.client.v2('PATCH', `/conferences/${enc(confId)}/moderator`, { body });
+    return data ?? body;
+  }
+
+  async listChatMessages(confId: string, { limit = 100, offset = 0 } = {}) {
+    const { data } = await this.client.v1('GET', `/messages/${enc(confId)}`, { query: { limit, offset } });
+    return pickArray(data, 'messages');
+  }
+
+  async sendChatMessage(confId: string, message: string, sender?: string) {
+    const { data } = await this.client.v1('POST', `/messages/${enc(confId)}`, {
+      body: clean({ conference: confStr(confId), message: String(message), text: String(message), sender }),
+    });
+    return data?.message ?? data;
+  }
+
+  async deleteChatMessage(confId: string, messageId: string) {
+    await this.client.v1('DELETE', `/messages/${enc(confId)}/${enc(messageId)}`);
+    return { ok: true };
+  }
+
+  // ---------- Licenses & Diagnostic CDR ----------
   async getLicenses() {
     const { data } = await this.client.v2('GET', '/system/licenses');
     return data;
@@ -291,6 +543,27 @@ export class VinteoAdapter extends McuAdapter {
     return data;
   }
 
+  async getCdrByePacket(id: string) {
+    const { data } = await this.client.v2('GET', `/cdr/bye-packets/${enc(id)}`);
+    return data;
+  }
+
+  async listCdrReports() {
+    const { data } = await this.client.v2('GET', '/cdr/reports');
+    return pickArray(data, 'reports');
+  }
+
+  async createCdrReport(body: any) {
+    const { data } = await this.client.v2('POST', '/cdr/reports', { body });
+    return data;
+  }
+
+  async deleteCdrReport(id: string) {
+    await this.client.v2('DELETE', `/cdr/reports/${enc(id)}`);
+    return { ok: true };
+  }
+
+  // ---------- Purgatory & Spectators ----------
   async admitPurgatory(confId: string, pid: string) {
     const { data } = await this.client.v2('POST', `/conferences/${enc(confId)}/connections/${enc(pid)}`);
     return data;
@@ -307,7 +580,7 @@ export class VinteoAdapter extends McuAdapter {
   }
 
   async sendScreenMessage(confId: string, text: string, { participantIds, ...style }: any = {}) {
-    const base = clean({ conference: confNum(confId), message: String(text), participants: participantIds?.map(String) });
+    const base = clean({ conference: confStr(confId), message: String(text), participants: participantIds?.map(String) });
     const styled = clean({ ...base, ...style });
     try {
       await this.client.v1('POST', '/message', { body: styled });
@@ -320,6 +593,7 @@ export class VinteoAdapter extends McuAdapter {
     }
   }
 
+  // ---------- Accounts, Account Groups & Address Book (MCU) ----------
   async listAccounts({ limit = 1000, offset = 0, search }: any = {}) {
     const { data, total } = await this.client.v1('GET', '/accounts', { query: { limit, offset, search } });
     const rows = pickArray(data, 'accounts');
@@ -327,26 +601,238 @@ export class VinteoAdapter extends McuAdapter {
       items: rows.map((a: any) => ({
         number: String(a.number),
         name: a.description || String(a.number),
+        description: a.description || String(a.number),
+        type: a.type ?? null,
         protocol: a.type ?? null,
         email: a.email || null,
         source: a.source ?? null,
         ldapInfo: a.ldapInfo || null,
         groups: a.groups ?? [],
+        bandwidth: num(a.settings?.bandwidth ?? a.bandwidth) ?? undefined,
         status: a.status ?? null,
         online: a.status === 'online' || a.status === 1 || a.online === true,
       })),
-      total: total ?? rows.length,
+      total: total ?? num(data?.total) ?? rows.length,
     };
   }
 
+  async listAllAccounts({ pageSize = 500, maxTotal = 10_000, search }: any = {}) {
+    const first = await this.listAccounts({ limit: pageSize, offset: 0, search });
+    const items = [...first.items];
+    const total = Math.min(Number.isFinite(first.total) ? first.total : items.length, maxTotal);
+    let offset = items.length;
+    while (items.length < total && first.items.length > 0) {
+      const page = await this.listAccounts({ limit: pageSize, offset, search });
+      if (!page.items.length) break;
+      items.push(...page.items);
+      offset += page.items.length;
+    }
+    return { items, total: Math.max(Number.isFinite(first.total) ? first.total : 0, items.length) };
+  }
+
+  async createAccount(body: any) {
+    const { data } = await this.client.v1('POST', '/accounts', { body });
+    return data?.account ?? data;
+  }
+
+  async updateAccount(number: string, body: any) {
+    const { data } = await this.client.v1('PATCH', `/account/${enc(number)}`, { body });
+    return data?.account ?? data;
+  }
+
+  async deleteAccounts(numbers: string[]) {
+    const { data } = await this.client.v1('POST', '/delete_accounts', { body: { accounts: numbers.map(String) } });
+    return data ?? { ok: true, deleted: numbers.length };
+  }
+
+  async listAccountGroups() {
+    const { data } = await this.client.v2('GET', '/accounts/groups');
+    return pickArray(data, 'groups');
+  }
+
+  async createAccountGroup(body: any) {
+    const { data } = await this.client.v2('POST', '/accounts/groups', { body });
+    return data;
+  }
+
+  async updateAccountGroup(id: string, body: any) {
+    const { data } = await this.client.v2('PATCH', `/accounts/groups/${enc(id)}`, { body });
+    return data;
+  }
+
+  async deleteAccountGroup(id: string) {
+    await this.client.v2('DELETE', `/accounts/groups/${enc(id)}`);
+    return { ok: true };
+  }
+
+  async listMcuAddressBook() {
+    const { data } = await this.client.v2('GET', '/addressBook');
+    return pickArray(data, 'contacts');
+  }
+
+  async createMcuAddressBookContact(body: any) {
+    const { data } = await this.client.v2('POST', '/addressBook', { body });
+    return data;
+  }
+
+  async updateMcuAddressBookContact(id: string, body: any) {
+    const { data } = await this.client.v2('PATCH', `/addressBook/${enc(id)}`, { body });
+    return data;
+  }
+
+  async deleteMcuAddressBookContact(id: string) {
+    await this.client.v2('DELETE', `/addressBook/${enc(id)}`);
+    return { ok: true };
+  }
+
+  // ---------- Gateways (MCU v1) ----------
+  async listGateways() {
+    const { data } = await this.client.v1('GET', '/gateways');
+    return pickArray(data, 'gateways').map(mapGateway);
+  }
+
+  async createGateway(body: any) {
+    const { data } = await this.client.v1('POST', '/gateways', { body });
+    return mapGateway(data?.gateway ?? data);
+  }
+
+  async updateGateway(id: string, body: any) {
+    const { data } = await this.client.v1('PATCH', `/gateway/${enc(id)}`, { body });
+    return mapGateway(data?.gateway ?? data);
+  }
+
+  async deleteGateway(id: string) {
+    await this.client.v1('DELETE', `/gateway/${enc(id)}`);
+    return { ok: true };
+  }
+
+  // ---------- MCU Schedules (v1) ----------
+  async listMcuSchedules(confId?: string) {
+    const { data } = await this.client.v1('GET', '/schedules', { query: confId ? { conference: confId } : {} });
+    return pickArray(data, 'schedules');
+  }
+
+  async createMcuSchedule(body: any) {
+    const { data } = await this.client.v1('POST', '/schedules', { body });
+    return data?.schedule ?? data;
+  }
+
+  async updateMcuSchedule(confId: string, scheduleId: string, body: any) {
+    const { data } = await this.client.v1('PUT', `/schedules/${enc(confId)}/${enc(scheduleId)}`, { body });
+    return data?.schedule ?? data;
+  }
+
+  async deleteMcuSchedules(ids: Array<string | number>) {
+    const { data } = await this.client.v1('POST', '/delete_schedules', { body: { schedules: ids } });
+    return data ?? { ok: true };
+  }
+
+  async scheduleTemporaryConference(body: any) {
+    const { data } = await this.client.v1('POST', '/schedule_temporary_conference', { body });
+    return data?.schedule ?? data?.conference ?? data;
+  }
+
+  // ---------- Webhooks (MCU v2) ----------
+  async listWebhooks() {
+    const { data } = await this.client.v2('GET', '/webhooks/subscribers');
+    return pickArray(data, 'subscribers').map(mapWebhook);
+  }
+
+  async createWebhook(body: any) {
+    const { data } = await this.client.v2('POST', '/webhooks/subscribers', { body });
+    return mapWebhook(data);
+  }
+
+  async updateWebhook(id: string, body: any) {
+    const { data } = await this.client.v2('PATCH', `/webhooks/subscribers/${enc(id)}`, { body });
+    return mapWebhook(data);
+  }
+
+  async deleteWebhook(id: string) {
+    await this.client.v2('DELETE', `/webhooks/subscribers/${enc(id)}`);
+    return { ok: true };
+  }
+
+  async enableWebhook(id: string) {
+    const { data } = await this.client.v2('POST', `/webhooks/subscribers/${enc(id)}/enable`, { body: {} });
+    return data ?? { ok: true, enabled: true };
+  }
+
+  async disableWebhook(id: string) {
+    const { data } = await this.client.v2('POST', `/webhooks/subscribers/${enc(id)}/disable`, { body: {} });
+    return data ?? { ok: true, enabled: false };
+  }
+
+  async pingWebhook(id: string) {
+    const { data } = await this.client.v2('POST', `/webhooks/subscribers/${enc(id)}/ping`, { body: {} });
+    return data ?? { ok: true };
+  }
+
+  async getWebhookDaemonStatus() {
+    const { data } = await this.client.v2('GET', '/webhooks/daemon');
+    return data ?? { running: true };
+  }
+
+  async listWebhookEvents({ limit = 50, offset = 0 } = {}) {
+    const { data } = await this.client.v2('GET', '/webhooks/events', { query: { limit, offset } });
+    return pickArray(data, 'events');
+  }
+
+  async listWebhookEventTypes() {
+    const { data } = await this.client.v2('GET', '/webhooks/events/types');
+    return Array.isArray(data) ? data.map(String) : pickArray(data, 'types').map(String);
+  }
+
+  // ---------- MCU Users & API Keys (v2) ----------
+  async listMcuUsers() {
+    const { data } = await this.client.v2('GET', '/users');
+    return pickArray(data, 'users');
+  }
+
+  async createMcuUser(body: any) {
+    const { data } = await this.client.v2('POST', '/users', { body });
+    return data;
+  }
+
+  async updateMcuUser(id: string, body: any) {
+    const { data } = await this.client.v2('PATCH', `/users/${enc(id)}`, { body });
+    return data;
+  }
+
+  async deleteMcuUser(id: string) {
+    await this.client.v2('DELETE', `/users/${enc(id)}`);
+    return { ok: true };
+  }
+
+  async listMcuApiKeys() {
+    const { data } = await this.client.v2('GET', '/apiKeys');
+    return pickArray(data, 'apiKeys');
+  }
+
+  async createMcuApiKey(body: any) {
+    const { data } = await this.client.v2('POST', '/apiKeys', { body });
+    return data;
+  }
+
+  async updateMcuApiKey(id: string, body: any) {
+    const { data } = await this.client.v2('PATCH', `/apiKeys/${enc(id)}`, { body });
+    return data;
+  }
+
+  async deleteMcuApiKey(id: string) {
+    await this.client.v2('DELETE', `/apiKeys/${enc(id)}`);
+    return { ok: true };
+  }
+
+  // ---------- Private helpers ----------
   async #confAction(path: string, confId: string) {
-    await this.client.v1('POST', path, { body: { conference: confNum(confId) } });
+    await this.client.v1('POST', path, { body: { conference: confStr(confId) } });
   }
 
   async #bulk(path: string, confId: string, participantIds: string | string[]) {
     const ids = (Array.isArray(participantIds) ? participantIds : [participantIds]).map(String);
     if (ids.length === 0) return;
-    await this.client.v1('POST', path, { body: { conference: confNum(confId), participants: ids } });
+    await this.client.v1('POST', path, { body: { conference: confStr(confId), participants: ids } });
   }
 
   #positions(cells: Array<string | null>) {
@@ -386,25 +872,79 @@ export class VinteoAdapter extends McuAdapter {
   }
 }
 
+export function mapGateway(g: any = {}) {
+  const enabled = g.enabled !== undefined ? toBool(g.enabled) : g.status !== 'inactive';
+  return {
+    id: String(g.id ?? g.gateway ?? g.name ?? ''),
+    name: String(g.name ?? g.description ?? g.id ?? ''),
+    protocol: (['SIP', 'H323', 'WebRTC', 'RTMP'].includes(g.protocol || g.type) ? (g.protocol || g.type) : 'SIP') as 'SIP' | 'H323' | 'WebRTC' | 'RTMP',
+    address: String(g.address ?? g.host ?? g.ip ?? ''),
+    port: num(g.port) ?? 5060,
+    status: (g.status === 'error' ? 'error' : enabled ? 'active' : 'inactive') as 'active' | 'inactive' | 'error',
+    enabled,
+    prefix: g.prefix != null ? String(g.prefix) : undefined,
+    bandwidth: num(g.bandwidth) ?? undefined,
+    activeCalls: num(g.activeCalls) ?? 0,
+    maxCalls: num(g.maxCalls) ?? 60,
+    tls: toBool(g.tls),
+  };
+}
+
+export function mapWebhook(w: any = {}) {
+  return {
+    id: String(w.id ?? ''),
+    name: String(w.name ?? w.description ?? w.url ?? ''),
+    url: String(w.url ?? ''),
+    events: Array.isArray(w.events) ? w.events.map(String) : [],
+    enabled: w.enabled !== undefined ? toBool(w.enabled) : true,
+    secretMasked: w.secretMasked || (w.secret ? '••••••••' : undefined),
+    lastTriggeredAt: w.lastTriggeredAt ?? null,
+    lastStatus: w.lastStatus ?? null,
+  };
+}
+
 export function mapConference(c: any = {}) {
+  const s = c.settings || {};
   const onlineCount = num(c.participants?.online) ?? 0;
   const totalCount = num(c.participants?.total) ?? 0;
+  const openConference = c.openConference !== undefined
+    ? toBool(c.openConference)
+    : s.openConference !== undefined
+      ? toBool(s.openConference)
+      : c.locked !== undefined
+        ? !toBool(c.locked)
+        : s.locked !== undefined
+          ? !toBool(s.locked)
+          : true;
+  const allowAnonymousCalls = toBool(c.allowAnonymousCalls ?? s.allowAnonymousCalls, true);
+  const pinRaw = s.pin ?? c.pin ?? null;
+  const pin = pinRaw != null && String(pinRaw).trim() !== '' ? String(pinRaw) : null;
+  const anonymousBandwidth = num(c.anonymousBandwidth ?? s.anonymousBandwidth ?? c.maxBandwidthTx ?? s.maxBandwidthTx) ?? undefined;
   return {
     id: String(c.number ?? c.id ?? ''),
     number: String(c.number ?? c.id ?? ''),
     name: c.description ?? '',
     active: toBool(c.active),
-    locked: toBool(c.locked ?? c.settings?.locked),
+    openConference,
+    locked: !openConference,
+    allowAnonymousCalls,
     recording: toBool(c.recording),
     webcast: toBool(c.webcast),
     presentation: toBool(c.presentation),
     lecturerMode: toBool(c.lecturerMode),
-    layout: c.settings?.mosaic != null ? String(c.settings.mosaic) : (c.mosaic != null ? String(c.mosaic) : null),
-    pin: c.settings?.pin ?? c.pin ?? null,
-    audioChannels: num(c.audioChannels ?? c.settings?.audioChannels) ?? undefined,
-    maxBandwidthTx: num(c.maxBandwidthTx ?? c.settings?.maxBandwidthTx) ?? undefined,
-    maxBandwidthRx: num(c.maxBandwidthRx ?? c.settings?.maxBandwidthRx) ?? undefined,
-    imageOverlay: c.imageOverlay ?? c.settings?.imageOverlay ?? undefined,
+    layout: s.mosaic != null ? String(s.mosaic) : (c.mosaic != null ? String(c.mosaic) : null),
+    pin,
+    anonymousBandwidth,
+    anonymousResolution: (c.anonymousResolution ?? s.anonymousResolution ?? undefined) as string | undefined,
+    anonymousFPS: num(c.anonymousFPS ?? s.anonymousFPS) ?? undefined,
+    micOff: toBool(c.micOff ?? s.micOff),
+    reCall: toBool(c.reCall ?? s.reCall),
+    displayWatermark: toBool(c.displayWatermark ?? s.displayWatermark, true),
+    showSelfVideo: toBool(c.showSelfVideo ?? s.showSelfVideo),
+    recordingIndication: toBool(c.recordingIndication ?? s.recordingIndication, true),
+    autoLayout: toBool(c.autoLayout ?? s.autoLayout, true),
+    cropVideo: toBool(c.cropVideo ?? s.cropVideo),
+    maxBandwidthTx: anonymousBandwidth,
     participantsTotal: totalCount,
     participantsOnline: onlineCount,
     onlineCount,
@@ -442,8 +982,10 @@ export function mapParticipant(p: any = {}) {
   return {
     id: String(p.number ?? p.id ?? ''),
     name: p.displayName || p.watermark || String(p.number ?? ''),
+    watermark: p.watermark || p.displayName || String(p.number ?? ''),
     protocol: p.type ?? null,
     online: toBool(p.isOnline),
+    hidden: toBool(p.hidden ?? p.isHidden ?? prm.hidden),
     duration: durationSec,
     speaking,
     media: {
@@ -471,9 +1013,9 @@ export function mapParticipant(p: any = {}) {
       rxFPS: num(prm.rxFPS),
       fps: num(prm.rxFPS) ?? num(prm.txFPS),
       durationSec,
-      rxLossPct: pct(prm.rxLostPercent),
+      rxLossPct: pct(prm.rxLostPercent ?? prm.packetLoss),
       txLossPct: pct(prm.txLostPercent),
-      jitterBuffer: prm.jBLen ?? null,
+      jitterBuffer: prm.jBLen ?? prm.jitter ?? null,
       content: presenting ? { resolution: has(prm.txH239Resolution) ? String(prm.txH239Resolution) : null, bitrate: num(prm.txH239Bitrate), fps: num(prm.txH239FPS), codec: has(prm.txH239Codec ?? prm.rxH239Codec) ? (prm.txH239Codec ?? prm.rxH239Codec) : null } : null,
     } : null,
     raw: p,
@@ -483,6 +1025,8 @@ export function mapParticipant(p: any = {}) {
 function pickArray(data: any, key: string): any[] {
   if (Array.isArray(data)) return data;
   if (data && Array.isArray(data[key])) return data[key];
+  if (data && Array.isArray(data.items)) return data.items;
+  if (data && Array.isArray(data.data)) return data.data;
   return [];
 }
 
@@ -504,9 +1048,8 @@ function num(v: any): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-function confNum(id: string | number): string | number {
-  const n = Number(id);
-  return Number.isInteger(n) && String(n) === String(id).trim() ? n : String(id);
+function confStr(id: string | number): string {
+  return String(id).trim();
 }
 
 function enc(v: string | number): string { return encodeURIComponent(String(v)); }

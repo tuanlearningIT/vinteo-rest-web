@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useState, type FC, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { memo, useCallback, useDeferredValue, useMemo, useState, type CSSProperties, type FC, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { ChevronDown, ChevronRight, Folder, FolderOpen, FolderPlus, Loader2, Phone, Plus, Search, UserPlus, X } from 'lucide-react';
 import { getCurrentUiZoom } from '@/constants/layout';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -31,7 +31,8 @@ interface FolderItem {
 export interface DirectoryTreePanelProps {
   mcuId?: string;
   conf: ConferenceSummary | null;
-  parts: ParticipantInfo[];
+  parts?: ParticipantInfo[];
+  onlineIdSet?: Set<string>;
   callingIds?: Set<string>;
   directory: DirectoryEntry[];
   groups?: ConferenceGroupNode[];
@@ -51,6 +52,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
   mcuId = '',
   conf,
   parts,
+  onlineIdSet,
   callingIds,
   directory,
   groups = EMPTY_GROUPS,
@@ -63,6 +65,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
   onDialAddress,
 }) => {
   const [query, setQuery] = useState('');
+  const deferredQuery = useDeferredValue(query);
   const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
   const [selectedEntryKey, setSelectedEntryKey] = useState<string>('');
   const [groupPrompt, setGroupPrompt] = useState<{ scope: 'ab' | 'conf'; mode: 'create' | 'rename'; parentId?: string | null; id?: string; initial?: string; title: string } | null>(null);
@@ -121,24 +124,27 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
     [hierarchyWidth]
   );
 
-  const partMap = useMemo(() => {
-    const m = new Map<string, ParticipantInfo>();
-    for (const p of parts) {
-      const id = String(p.id);
-      const bare = stripProtoPrefix(id);
-      if (!m.has(id) || p.online) m.set(id, p);
-      if (!m.has(bare) || p.online) m.set(bare, p);
+  const effectiveOnlineSet = useMemo(() => {
+    if (onlineIdSet) return onlineIdSet;
+    const s = new Set<string>();
+    if (parts) {
+      for (const p of parts) {
+        if (!p.online) continue;
+        const id = String(p.id);
+        s.add(id);
+        s.add(stripProtoPrefix(id));
+      }
     }
-    return m;
-  }, [parts]);
+    return s;
+  }, [onlineIdSet, parts]);
 
   const abTree = useMemo(
-    () => buildAddressBookTree(sharedAddressbook?.groups || [], sharedAddressbook?.entries || [], query),
-    [sharedAddressbook, query]
+    () => buildAddressBookTree(sharedAddressbook?.groups || [], sharedAddressbook?.entries || [], deferredQuery),
+    [sharedAddressbook, deferredQuery]
   );
 
   const folders = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     const out: Array<{ id: string; name: string; items: FolderItem[] }> = [];
 
     if (abTree.ungrouped.length) {
@@ -172,7 +178,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
     out.push({ id: 'mcu_dir', name: 'Thiết bị Vinteo MCU', items: mcuItems });
 
     return out;
-  }, [abTree.ungrouped, directory, query]);
+  }, [abTree.ungrouped, directory, deferredQuery]);
 
   const toFolderItem = (e: AddressEntry): FolderItem => ({
     key: `ab:${e.id}`,
@@ -184,6 +190,18 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
     protocol: e.protocol || 'SIP',
     online: null,
   });
+
+  const abBranchItemsMap = useMemo(() => {
+    const map = new Map<string, FolderItem[]>();
+    const walk = (nodes: AddressTreeNode[]) => {
+      for (const n of nodes) {
+        map.set(`abg_${n.group.id}`, n.allEntries.map(toFolderItem));
+        if (n.children.length) walk(n.children);
+      }
+    };
+    walk(abTree.roots);
+    return map;
+  }, [abTree.roots]);
 
   const dirMap = useMemo(() => {
     const m = new Map<string, DirectoryEntry>();
@@ -277,7 +295,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
   } = useListVirtualizer(selectedItems, {
     rowHeight: 26,
     threshold: 80,
-    resetKey: `${effectiveNodeId}:${query}`,
+    resetKey: `${effectiveNodeId}:${deferredQuery}`,
   });
 
   return (
@@ -326,9 +344,9 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                 const fid = `abg_${node.group.id}`;
                 const isCollapsed = !!collapsedFolders[fid];
                 const isSel = effectiveNodeId === fid;
-                const branchItems = node.allEntries.map(toFolderItem);
+                const branchItems = abBranchItemsMap.get(fid) ?? [];
                 const dialableBranch = branchItems.filter(
-                  (it) => !partMap.get(it.address)?.online && !(callingIds && callingIds.has(it.address))
+                  (it) => !effectiveOnlineSet.has(it.address) && !(callingIds && callingIds.has(it.address))
                 );
                 const canDragBranch = !!conf?.active && !touchMode && dialableBranch.length > 0;
                 return (
@@ -505,8 +523,12 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                             else onDialAddress?.(it.address, it.protocol);
                           });
                         },
-                        onNewSubgroup: () =>
-                          setGroupPrompt({ scope: 'ab', mode: 'create', parentId: null, title: 'Tạo nhóm danh bạ mới' }),
+                        ...(folder.id !== 'mcu_dir'
+                          ? {
+                              onNewSubgroup: () =>
+                                setGroupPrompt({ scope: 'ab', mode: 'create', parentId: null, title: 'Tạo nhóm danh bạ mới' }),
+                            }
+                          : {}),
                       })
                     );
                   }}
@@ -524,6 +546,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
         <div
           role="separator"
           aria-orientation="vertical"
+          className="rmx-v-resizer"
           title="Kéo để thay đổi độ rộng Hierarchy (nháy đúp để khôi phục)"
           onPointerDown={onHierarchyResizeDown}
           onDoubleClick={() => {
@@ -533,14 +556,6 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
             } catch {
               // ignore storage errors
             }
-          }}
-          style={{
-            width: 4,
-            flexShrink: 0,
-            cursor: 'col-resize',
-            borderLeft: '1px solid var(--border-default)',
-            borderRight: '1px solid var(--border-default)',
-            backgroundColor: 'var(--surface-sub)',
           }}
         />
 
@@ -595,13 +610,16 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                 ) : (
                   <>
                   {dirTopPad > 0 && (
-                    <tr aria-hidden="true">
-                      <td colSpan={5} style={{ height: dirTopPad, padding: 0, border: 0 }} />
+                    <tr aria-hidden="true" className="rmx-virtual-spacer-row">
+                      <td
+                        colSpan={5}
+                        className="rmx-virtual-skeleton"
+                        style={{ height: dirTopPad, '--rmx-skel-row-h': '26px' } as CSSProperties}
+                      />
                     </tr>
                   )}
                   {visibleDirItems.map((item) => {
-                    const inRoom = partMap.get(item.address);
-                    const isOnlineInRoom = !!inRoom?.online;
+                    const isOnlineInRoom = effectiveOnlineSet.has(item.address);
                     const isCalling = !!callingIds && (callingIds.has(item.address) || (item.number ? callingIds.has(item.number) : false));
                     const canDrag = !!conf?.active && !touchMode && !isOnlineInRoom && !isCalling;
                     const isPicked =
@@ -701,8 +719,12 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                     );
                   })}
                   {dirBottomPad > 0 && (
-                    <tr aria-hidden="true">
-                      <td colSpan={5} style={{ height: dirBottomPad, padding: 0, border: 0 }} />
+                    <tr aria-hidden="true" className="rmx-virtual-spacer-row">
+                      <td
+                        colSpan={5}
+                        className="rmx-virtual-skeleton"
+                        style={{ height: dirBottomPad, '--rmx-skel-row-h': '26px' } as CSSProperties}
+                      />
                     </tr>
                   )}
                   </>

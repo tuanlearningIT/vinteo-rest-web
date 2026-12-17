@@ -240,7 +240,7 @@ function buildRealVmrs(
       activeParticipants: liveCount,
       systemLocation: 'Default',
       defaultLayout: pref.defaultLayout || layout,
-      maxBandwidthKbps: pref.maxBandwidthKbps || c.maxBandwidthTx || 2048,
+      maxBandwidthKbps: pref.maxBandwidthKbps || c.anonymousBandwidth || c.maxBandwidthTx || 2048,
       description: `Phòng hội nghị Vinteo #${alias}`,
     };
   });

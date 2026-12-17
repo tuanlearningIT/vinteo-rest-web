@@ -347,7 +347,7 @@ export const TimeGridView: FC<TimeGridViewProps> = ({
             {/* Single Scrollable Container so Sticky Headers & 24h Grid Share Exact Column Widths */}
             <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto relative">
                 <div className={dates.length > 3 ? 'min-w-[640px]' : 'min-w-0'}>
-                <div ref={stickyHeaderRef} className="sticky top-0 z-40 bg-[var(--cal-surface)]">
+                <div ref={stickyHeaderRef} className="sticky top-0 z-20 bg-[var(--cal-surface)]">
                     {/* Day Column Headers */}
                     <div className="shrink-0 flex border-b border-[var(--cal-border)] bg-[var(--cal-surface)]">
                         <div

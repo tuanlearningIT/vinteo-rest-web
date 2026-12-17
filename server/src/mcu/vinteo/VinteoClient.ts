@@ -112,7 +112,8 @@ export class VinteoClient {
 
     const json = parseJson(res.text);
     const ok = res.status >= 200 && res.status < 300;
-    if (!ok || (json && json.status && json.status !== 'success')) {
+    const isJsendFail = Boolean(json && typeof json === 'object' && (json.status === 'fail' || json.status === 'error'));
+    if (!ok || isJsendFail) {
       const vendorStatus = json?.status;
       const fieldErrors = vendorStatus === 'fail' && json?.data && typeof json.data === 'object' ? json.data : undefined;
       const msg = json?.message || (fieldErrors && Object.values(fieldErrors).join('; ')) || snippet(res.text) || `HTTP ${res.status}`;
@@ -123,8 +124,9 @@ export class VinteoClient {
 
     const totalHeader = res.headers['x-total-count'];
     const parsedTotal = totalHeader != null && String(totalHeader).trim() !== '' ? Number(totalHeader) : NaN;
+    const isJsendSuccess = Boolean(json && typeof json === 'object' && json.status === 'success' && 'data' in json);
     return {
-      data: json && typeof json === 'object' && 'status' in json ? json.data : json,
+      data: isJsendSuccess ? json.data : json,
       total: Number.isFinite(parsedTotal) ? parsedTotal : undefined,
       httpStatus: res.status,
     };

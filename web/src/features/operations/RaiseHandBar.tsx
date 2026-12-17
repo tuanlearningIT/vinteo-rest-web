@@ -1,0 +1,409 @@
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState, type FC } from 'react';
+import { createPortal } from 'react-dom';
+import { ChevronDown, Hand, Search, Trash2, X } from 'lucide-react';
+import { Z_INDEX } from '@/styles/zIndex';
+import type { ParticipantInfo } from '@/types/vinteo';
+
+const MAX_INLINE_CHIPS = 4;
+const POPOVER_PAGE_SIZE = 60;
+
+export interface RaiseHandBarProps {
+  raisedHands: ParticipantInfo[];
+  onGiveFloor: (id: string) => void;
+  onDismissFloor: (ids: string[]) => void;
+}
+
+const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
+  raisedHands,
+  onGiveFloor,
+  onDismissFloor,
+}) => {
+  const [popoverOpen, setPopoverOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
+  const [displayLimit, setDisplayLimit] = useState(POPOVER_PAGE_SIZE);
+  const [popoverPos, setPopoverPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
+
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+
+  const count = raisedHands.length;
+  const overflowCount = Math.max(0, count - MAX_INLINE_CHIPS);
+  const inlineHands = useMemo(() => raisedHands.slice(0, MAX_INLINE_CHIPS), [raisedHands]);
+
+  const effectiveOpen = popoverOpen && count > 0;
+
+  useEffect(() => {
+    if (!effectiveOpen) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target;
+      if (
+        t instanceof Node &&
+        !triggerRef.current?.contains(t) &&
+        !popoverRef.current?.contains(t)
+      ) {
+        setPopoverOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPopoverOpen(false);
+    };
+    const onResize = () => setPopoverOpen(false);
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [effectiveOpen]);
+
+  const filteredHands = useMemo(() => {
+    if (!effectiveOpen) return [];
+    const q = deferredSearch.trim().toLowerCase();
+    if (!q) return raisedHands;
+    const out: ParticipantInfo[] = [];
+    for (let i = 0; i < raisedHands.length; i++) {
+      const p = raisedHands[i];
+      if ((p.name || '').toLowerCase().includes(q) || String(p.id).toLowerCase().includes(q)) {
+        out.push(p);
+      }
+    }
+    return out;
+  }, [effectiveOpen, deferredSearch, raisedHands]);
+
+  if (count === 0) return null;
+
+  const togglePopover = () => {
+    if (effectiveOpen) {
+      setPopoverOpen(false);
+      return;
+    }
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (rect) {
+      const width = 340;
+      const maxLeft = Math.max(8, window.innerWidth - width - 12);
+      setPopoverPos({
+        top: Math.min(window.innerHeight - 120, rect.bottom + 4),
+        left: Math.max(8, Math.min(rect.left, maxLeft)),
+      });
+    }
+    setSearch('');
+    setDisplayLimit(POPOVER_PAGE_SIZE);
+    setPopoverOpen(true);
+  };
+
+  const handleDismissAll = () => {
+    onDismissFloor(raisedHands.map((p) => p.id));
+    setPopoverOpen(false);
+  };
+
+  const visiblePopoverRows = filteredHands.slice(0, displayLimit);
+
+  return (
+    <div
+      className="ops-panel"
+      data-testid="raise-hand-bar"
+      style={{
+        padding: '4px 8px',
+        minHeight: 34,
+        display: 'flex',
+        alignItems: 'center',
+        flexWrap: 'nowrap',
+        gap: 6,
+        backgroundColor: 'var(--badge-amber-bg)',
+        borderTop: 'none',
+        borderLeft: 'none',
+        borderRight: 'none',
+        borderBottom: '1px solid var(--badge-amber-border)',
+        boxShadow: 'none',
+        flexShrink: 0,
+      }}
+    >
+      <span
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 5,
+          fontSize: 11.5,
+          fontWeight: 700,
+          color: 'var(--badge-amber-text)',
+          whiteSpace: 'nowrap',
+          flexShrink: 0,
+        }}
+      >
+        <Hand size={13} /> Xin phát biểu ({count}):
+      </span>
+
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          flexWrap: 'nowrap',
+          gap: 5,
+          minWidth: 0,
+          flex: 1,
+          overflow: 'hidden',
+        }}
+      >
+        {inlineHands.map((p) => {
+          const label = p.name || p.id;
+          return (
+            <div
+              key={p.id}
+              data-testid={`raise-hand-chip-${p.id}`}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'stretch',
+                flexShrink: 1,
+                minWidth: 0,
+                maxWidth: 160,
+              }}
+            >
+              <button
+                type="button"
+                className="ops-btn ops-btn--xs ops-btn--amber"
+                style={{
+                  borderTopRightRadius: 0,
+                  borderBottomRightRadius: 0,
+                  borderRight: 'none',
+                  justifyContent: 'flex-start',
+                  minWidth: 0,
+                  maxWidth: 138,
+                  paddingRight: 6,
+                }}
+                title={`Cho ${label} phát biểu (bật mic + Giảng viên)`}
+                onClick={() => onGiveFloor(p.id)}
+              >
+                <Hand size={10} style={{ flexShrink: 0 }} />
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+                  {label}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="ops-btn ops-btn--xs ops-btn--amber"
+                style={{
+                  borderTopLeftRadius: 0,
+                  borderBottomLeftRadius: 0,
+                  borderLeft: '1px solid rgba(255, 255, 255, 0.28)',
+                  padding: '0 5px',
+                  minWidth: 20,
+                  flexShrink: 0,
+                  justifyContent: 'center',
+                }}
+                aria-label={`Xóa yêu cầu xin phát biểu của ${label}`}
+                title={`Xóa yêu cầu xin phát biểu của ${label}`}
+                onClick={() => onDismissFloor([p.id])}
+              >
+                <X size={10} />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+
+      {overflowCount > 0 && (
+        <button
+          ref={triggerRef}
+          type="button"
+          className="ops-btn ops-btn--xs"
+          data-testid="raise-hand-overflow-btn"
+          aria-haspopup="dialog"
+          aria-expanded={effectiveOpen}
+          style={{
+            flexShrink: 0,
+            fontWeight: 700,
+            color: 'var(--badge-amber-text)',
+            borderColor: 'var(--badge-amber-border)',
+            backgroundColor: 'var(--surface-panel)',
+            gap: 3,
+          }}
+          onClick={togglePopover}
+          title={`Xem và quản lý toàn bộ ${count} yêu cầu xin phát biểu`}
+        >
+          <span>+{overflowCount} nữa</span>
+          <ChevronDown size={11} />
+        </button>
+      )}
+
+      {count > 1 && (
+        <button
+          type="button"
+          className="ops-btn ops-btn--xs ops-btn--ghost"
+          style={{
+            flexShrink: 0,
+            color: 'var(--badge-amber-text)',
+            padding: '0 6px',
+            gap: 4,
+            fontWeight: 600,
+          }}
+          title="Xóa tất cả yêu cầu xin phát biểu"
+          onClick={handleDismissAll}
+        >
+          <Trash2 size={11} />
+          <span>Xóa tất cả</span>
+        </button>
+      )}
+
+      {effectiveOpen &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            role="dialog"
+            aria-label="Danh sách xin phát biểu"
+            data-testid="raise-hand-popover"
+            className="ops-popover"
+            style={{
+              position: 'fixed',
+              top: popoverPos.top,
+              left: popoverPos.left,
+              width: 340,
+              maxHeight: 380,
+              zIndex: Z_INDEX.popover,
+              display: 'flex',
+              flexDirection: 'column',
+              padding: 8,
+              gap: 6,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>
+                <Hand size={13} color="var(--badge-amber-text)" />
+                Xin phát biểu ({count})
+              </span>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <button
+                  type="button"
+                  className="ops-btn ops-btn--xs ops-btn--red-soft"
+                  onClick={handleDismissAll}
+                >
+                  <Trash2 size={10} /> Xóa tất cả
+                </button>
+                <button
+                  type="button"
+                  className="ops-icon-btn"
+                  style={{ width: 22, height: 22 }}
+                  aria-label="Đóng danh sách xin phát biểu"
+                  onClick={() => setPopoverOpen(false)}
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            </div>
+
+            <div className="ops-search-box" style={{ height: 26, flexShrink: 0 }}>
+              <Search size={12} color="var(--text-dim)" />
+              <input
+                className="ops-bare-input"
+                style={{ fontSize: 11.5 }}
+                placeholder={`Tìm trong ${count} điểm cầu xin phát biểu...`}
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setDisplayLimit(POPOVER_PAGE_SIZE);
+                }}
+                autoFocus
+              />
+              {search && (
+                <button type="button" className="ops-search-clear" onClick={() => setSearch('')}>
+                  <X size={11} />
+                </button>
+              )}
+            </div>
+
+            <div
+              style={{
+                flex: 1,
+                minHeight: 0,
+                maxHeight: 260,
+                overflowY: 'auto',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 3,
+                paddingRight: 2,
+              }}
+            >
+              {visiblePopoverRows.length === 0 ? (
+                <div style={{ padding: 14, textAlign: 'center', fontSize: 11.5, color: 'var(--text-muted)' }}>
+                  Không tìm thấy điểm cầu phù hợp.
+                </div>
+              ) : (
+                <>
+                  {visiblePopoverRows.map((p) => {
+                    const label = p.name || p.id;
+                    return (
+                      <div
+                        key={p.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 6,
+                          padding: '4px 6px',
+                          borderRadius: 'var(--radius-sm)',
+                          border: '1px solid var(--border-subtle)',
+                          backgroundColor: 'var(--surface-panel-alt)',
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onGiveFloor(p.id)}
+                          title={`Cho ${label} phát biểu (bật mic + Giảng viên)`}
+                          style={{
+                            flex: 1,
+                            minWidth: 0,
+                            border: 'none',
+                            background: 'transparent',
+                            padding: 0,
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                            color: 'var(--text-primary)',
+                          }}
+                        >
+                          <Hand size={11} color="var(--badge-amber-text)" style={{ flexShrink: 0 }} />
+                          <span style={{ fontSize: 11.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {label}
+                          </span>
+                          <span className="ops-mono" style={{ fontSize: 10, color: 'var(--text-dim)', flexShrink: 0 }}>
+                            {p.id}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className="ops-icon-btn"
+                          style={{ width: 20, height: 20, flexShrink: 0 }}
+                          aria-label={`Xóa yêu cầu xin phát biểu của ${label}`}
+                          title="Xóa yêu cầu xin phát biểu"
+                          onClick={() => onDismissFloor([p.id])}
+                        >
+                          <X size={11} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                  {filteredHands.length > displayLimit && (
+                    <button
+                      type="button"
+                      className="ops-btn ops-btn--xs"
+                      style={{ justifyContent: 'center', marginTop: 2 }}
+                      onClick={() => setDisplayLimit((n) => n + POPOVER_PAGE_SIZE)}
+                    >
+                      Xem thêm ({filteredHands.length - displayLimit} còn lại)
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
+    </div>
+  );
+};
+
+export const RaiseHandBar = memo(RaiseHandBarComponent);

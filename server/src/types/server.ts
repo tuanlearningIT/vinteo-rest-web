@@ -44,6 +44,7 @@ export interface StoredUser {
   disabled: boolean;
   createdAt: number;
   lastLoginAt: number | null;
+  mustChangePassword?: boolean;
 }
 
 export interface StoredOAuthApiKeyEntry extends OAuthApiKeyEntry {

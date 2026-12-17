@@ -88,16 +88,20 @@ textarea::placeholder {
   height: calc(100vh / var(--ui-zoom, 1));
   width: 100%;
   overflow: hidden;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: var(--topbar-h) minmax(0, 1fr) var(--footer-h);
+  display: flex;
+  flex-direction: column;
   background-color: var(--bg-canvas);
+}
+
+.ops-cockpit-shell > :not(.cockpit-body) {
+  flex-shrink: 0;
 }
 
 .cockpit-body {
   display: flex;
   flex-direction: row;
   flex-wrap: nowrap;
+  flex: 1 1 0%;
   min-height: 0;
   min-width: 0;
   overflow: hidden;
@@ -150,32 +154,48 @@ textarea::placeholder {
   grid-template-columns: minmax(0, 1fr);
 }
 
-.cockpit-resizer {
-  width: 5px;
+.cockpit-resizer,
+.rmx-v-resizer {
+  width: 1px;
   flex-shrink: 0;
   cursor: col-resize;
   position: relative;
-  background-color: transparent;
+  background-color: var(--border-default);
   user-select: none;
   touch-action: none;
+  z-index: 12;
 }
 
-.cockpit-resizer::after {
+.cockpit-resizer::before,
+.rmx-v-resizer::before {
   content: '';
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 2px;
-  width: 1px;
-  background-color: var(--border-subtle);
-  transition: background-color 0.12s ease, width 0.12s ease, left 0.12s ease;
+  left: -3px;
+  right: -3px;
+  cursor: col-resize;
+}
+
+.cockpit-resizer::after,
+.rmx-v-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -1px;
+  width: 3px;
+  background-color: var(--accent-primary);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
 }
 
 .cockpit-resizer:hover::after,
-.cockpit-resizer:active::after {
-  left: 1px;
-  width: 3px;
-  background-color: var(--accent-primary);
+.cockpit-resizer:active::after,
+.rmx-v-resizer:hover::after,
+.rmx-v-resizer:active::after {
+  opacity: 1;
 }
 
 .cockpit-center {
@@ -184,7 +204,7 @@ textarea::placeholder {
   display: flex;
   flex-direction: column;
   overflow-y: auto;
-  padding: 6px 8px 8px;
+  padding: 0;
   contain: layout style;
 }
 
@@ -214,40 +234,12 @@ textarea::placeholder {
   border-radius: var(--radius-md);
 }
 
-@keyframes speakingPulse {
-  0% {
-    box-shadow: 0 0 0 0 var(--status-success-ring), inset 0 0 0 1px var(--status-success);
-  }
-
-  50% {
-    box-shadow: 0 0 0 4px var(--status-success-ring), inset 0 0 0 1px var(--status-success);
-  }
-
-  100% {
-    box-shadow: 0 0 0 0 var(--status-success-ring), inset 0 0 0 1px var(--status-success);
-  }
-}
-
 .slot-speaking {
-  animation: speakingPulse 1.4s ease-in-out infinite;
-}
-
-@keyframes liveDotPulse {
-
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-
-  50% {
-    opacity: 0.45;
-    transform: scale(0.82);
-  }
+  box-shadow: 0 0 0 2px var(--status-success-ring), inset 0 0 0 1px var(--status-success);
 }
 
 .ops-live-dot {
-  animation: liveDotPulse 1.6s ease-in-out infinite;
+  box-shadow: 0 0 0 2px var(--status-success-ring);
 }
 
 @keyframes opsSpin {

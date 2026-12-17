@@ -1,12 +1,11 @@
 import { memo, useEffect, useRef, useState, type CSSProperties, type FC } from 'react';
 import { AlertTriangle, CheckCircle2, Wifi, WifiOff, X } from 'lucide-react';
 import { Z_INDEX } from '@/styles/zIndex';
-import type { AlertItem, VinteoLicenseSummary } from '@/types/vinteo';
+import type { VinteoLicenseSummary } from '@/types/vinteo';
 import { formatTimeVi } from '@/utils/formatters';
 
 export interface ClusterStatusFooterProps {
   online: boolean;
-  alerts?: AlertItem[];
   portUsed?: number;
   portTotal?: number;
   licenseSummary?: VinteoLicenseSummary | null;
@@ -16,7 +15,6 @@ export interface ClusterStatusFooterProps {
 
 const ClusterStatusFooterComponent: FC<ClusterStatusFooterProps> = ({
   online,
-  alerts = [],
   portUsed = 0,
   portTotal = 0,
   licenseSummary = null,
@@ -24,12 +22,12 @@ const ClusterStatusFooterComponent: FC<ClusterStatusFooterProps> = ({
   cpuPct = null,
 }) => {
   const [showLicense, setShowLicense] = useState(false);
-  const footerRef = useRef<HTMLElement | null>(null);
+  const licenseWrapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!showLicense) return;
     const onDown = (e: MouseEvent) => {
-      if (footerRef.current && e.target instanceof Node && !footerRef.current.contains(e.target)) {
+      if (licenseWrapRef.current && e.target instanceof Node && !licenseWrapRef.current.contains(e.target)) {
         setShowLicense(false);
       }
     };
@@ -46,7 +44,6 @@ const ClusterStatusFooterComponent: FC<ClusterStatusFooterProps> = ({
     };
   }, [showLicense]);
 
-  const latest = alerts[0] || null;
   const effUsed = licenseSummary ? licenseSummary.totalUsed : portUsed;
   const effTotal = licenseSummary ? licenseSummary.totalLimit : portTotal;
   const pct = effTotal > 0 ? Math.min(100, Math.round((effUsed / effTotal) * 100)) : 0;
@@ -65,20 +62,15 @@ const ClusterStatusFooterComponent: FC<ClusterStatusFooterProps> = ({
     : 'Cổng kết nối đang sử dụng / Tổng giấy phép';
 
   return (
-    <footer ref={footerRef} style={styles.footer}>
+    <footer style={styles.footer}>
       <div style={styles.zone}>
-        <span style={styles.connBadge}>
-          {online ? <Wifi size={11} color="var(--text-success)" /> : <WifiOff size={11} color="var(--status-danger)" />}
-          <span style={{ color: online ? 'var(--text-success)' : 'var(--badge-red-text)', fontWeight: 600 }}>
-            {online ? 'Backend đã kết nối' : 'Mất kết nối Backend'}
-          </span>
+        <span
+          style={styles.connBadge}
+          title={online ? 'Backend đã kết nối' : 'Mất kết nối Backend'}
+          aria-label={online ? 'Backend đã kết nối' : 'Mất kết nối Backend'}
+        >
+          {online ? <Wifi size={12} color="var(--text-success)" /> : <WifiOff size={12} color="var(--status-danger)" />}
         </span>
-
-        {latest && (
-          <span style={styles.ticker} title={latest.text}>
-            · {latest.text}
-          </span>
-        )}
       </div>
 
       <div style={styles.zone}>
@@ -98,30 +90,91 @@ const ClusterStatusFooterComponent: FC<ClusterStatusFooterProps> = ({
           </span>
         )}
 
-        <button
-          type="button"
-          style={styles.portBtn}
-          title={licenseTooltip}
-          onClick={() => setShowLicense((v) => !v)}
-        >
-          <span style={{ color: 'var(--text-muted)', fontSize: 10.5, fontWeight: 600 }}>{primaryLabel}</span>
-          {activeBuckets.length > 1 ? (
-            <span className="ops-mono ops-tabular" style={{ display: 'inline-flex', gap: 6, fontSize: 10, fontWeight: 700, color: 'var(--text-primary)' }}>
-              {activeBuckets.map((b) => (
-                <span key={b.key} style={styles.bucketChip}>
-                  {b.label} {b.used}/{b.total}
-                </span>
-              ))}
-            </span>
-          ) : (
-            <div style={styles.portGaugeBox}>
-              <div style={{ ...styles.portGaugeFill, width: `${pct}%`, backgroundColor: gaugeColor }} />
-              <span className="ops-mono ops-tabular" style={styles.portGaugeLabel}>
-                {effUsed} / {effTotal || '—'}
+        <div ref={licenseWrapRef} style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+          <button
+            type="button"
+            style={styles.portBtn}
+            title={licenseTooltip}
+            onClick={() => setShowLicense((v) => !v)}
+          >
+            <span style={{ color: 'var(--text-muted)', fontSize: 10.5, fontWeight: 600 }}>{primaryLabel}</span>
+            {activeBuckets.length > 1 ? (
+              <span className="ops-mono ops-tabular" style={{ display: 'inline-flex', gap: 6, fontSize: 10, fontWeight: 700, color: 'var(--text-primary)' }}>
+                {activeBuckets.map((b) => (
+                  <span key={b.key} style={styles.bucketChip}>
+                    {b.label} {b.used}/{b.total}
+                  </span>
+                ))}
               </span>
+            ) : (
+              <div style={styles.portGaugeBox}>
+                <div style={{ ...styles.portGaugeFill, width: `${pct}%`, backgroundColor: gaugeColor }} />
+                <span className="ops-mono ops-tabular" style={styles.portGaugeLabel}>
+                  {effUsed} / {effTotal || '—'}
+                </span>
+              </div>
+            )}
+          </button>
+          {showLicense && (
+            <div className="ops-popover" style={styles.licensePopover}>
+              <div style={styles.alertsHeader}>
+                <span style={{ fontWeight: 700, fontSize: 12 }}>
+                  Chi tiết Giấy phép Vinteo MCU
+                </span>
+                <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" onClick={() => setShowLicense(false)}>
+                  <X size={12} />
+                </button>
+              </div>
+              {licenseSummary ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text-muted)' }}>
+                    <span>
+                      Loại license:{' '}
+                      <strong style={{ color: 'var(--text-primary)', textTransform: 'uppercase' }}>
+                        {licenseSummary.type}
+                      </strong>
+                    </span>
+                    <span>
+                      Điểm cầu online:{' '}
+                      <strong className="ops-mono" style={{ color: 'var(--text-primary)' }}>
+                        {licenseSummary.onlineParticipants}
+                      </strong>
+                    </span>
+                  </div>
+                  {activeBuckets.length === 0 ? (
+                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Không có nhóm giấy phép nào được cấp.</div>
+                  ) : (
+                    activeBuckets.map((b) => {
+                      const bpct = b.total > 0 ? Math.min(100, Math.round((b.used / b.total) * 100)) : 0;
+                      const bcolor =
+                        bpct > 85 ? 'var(--status-danger)' : bpct > 65 ? 'var(--status-warning)' : 'var(--accent-primary)';
+                      return (
+                        <div key={b.key} style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
+                            <span style={{ fontWeight: 600 }}>{b.label}</span>
+                            <span className="ops-mono ops-tabular" style={{ fontWeight: 700 }}>
+                              {b.used} / {b.total} ({bpct}%)
+                            </span>
+                          </div>
+                          <div style={{ height: 6, backgroundColor: 'var(--surface-sub)', borderRadius: 3, overflow: 'hidden', border: '1px solid var(--border-subtle)' }}>
+                            <div style={{ height: '100%', width: `${bpct}%`, backgroundColor: bcolor }} />
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                  <div className="ops-mono" style={{ fontSize: 10, color: 'var(--text-dim)', textAlign: 'right' }}>
+                    Nguồn: /api/v2/system/licenses · Cập nhật {formatTimeVi(licenseSummary.updatedAt)}
+                  </div>
+                </div>
+              ) : (
+                <div style={{ padding: '10px 4px', fontSize: 11.5, color: 'var(--text-muted)' }}>
+                  Chưa chọn MCU hoặc không đọc được thông tin giấy phép từ Vinteo.
+                </div>
+              )}
             </div>
           )}
-        </button>
+        </div>
 
         <span
           style={{
@@ -140,66 +193,6 @@ const ClusterStatusFooterComponent: FC<ClusterStatusFooterProps> = ({
           )}
         </span>
       </div>
-
-      {showLicense && (
-        <div className="ops-popover" style={styles.licensePopover}>
-          <div style={styles.alertsHeader}>
-            <span style={{ fontWeight: 700, fontSize: 12 }}>
-              Chi tiết Giấy phép Vinteo MCU
-            </span>
-            <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" onClick={() => setShowLicense(false)}>
-              <X size={12} />
-            </button>
-          </div>
-          {licenseSummary ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text-muted)' }}>
-                <span>
-                  Loại license:{' '}
-                  <strong style={{ color: 'var(--text-primary)', textTransform: 'uppercase' }}>
-                    {licenseSummary.type}
-                  </strong>
-                </span>
-                <span>
-                  Điểm cầu online:{' '}
-                  <strong className="ops-mono" style={{ color: 'var(--text-primary)' }}>
-                    {licenseSummary.onlineParticipants}
-                  </strong>
-                </span>
-              </div>
-              {activeBuckets.length === 0 ? (
-                <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Không có nhóm giấy phép nào được cấp.</div>
-              ) : (
-                activeBuckets.map((b) => {
-                  const bpct = b.total > 0 ? Math.min(100, Math.round((b.used / b.total) * 100)) : 0;
-                  const bcolor =
-                    bpct > 85 ? 'var(--status-danger)' : bpct > 65 ? 'var(--status-warning)' : 'var(--accent-primary)';
-                  return (
-                    <div key={b.key} style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
-                        <span style={{ fontWeight: 600 }}>{b.label}</span>
-                        <span className="ops-mono ops-tabular" style={{ fontWeight: 700 }}>
-                          {b.used} / {b.total} ({bpct}%)
-                        </span>
-                      </div>
-                      <div style={{ height: 6, backgroundColor: 'var(--surface-sub)', borderRadius: 3, overflow: 'hidden', border: '1px solid var(--border-subtle)' }}>
-                        <div style={{ height: '100%', width: `${bpct}%`, backgroundColor: bcolor }} />
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-              <div className="ops-mono" style={{ fontSize: 10, color: 'var(--text-dim)', textAlign: 'right' }}>
-                Nguồn: /api/v2/system/licenses · Cập nhật {formatTimeVi(licenseSummary.updatedAt)}
-              </div>
-            </div>
-          ) : (
-            <div style={{ padding: '10px 4px', fontSize: 11.5, color: 'var(--text-muted)' }}>
-              Chưa chọn MCU hoặc không đọc được thông tin giấy phép từ Vinteo.
-            </div>
-          )}
-        </div>
-      )}
     </footer>
   );
 };
@@ -222,9 +215,8 @@ const styles: Record<string, CSSProperties> = {
     userSelect: 'none',
     whiteSpace: 'nowrap',
   },
-  zone: { display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, overflow: 'hidden' },
+  zone: { display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 },
   connBadge: { display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' },
-  ticker: { color: 'var(--text-muted)', fontSize: 10.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 360 },
   portBtn: {
     display: 'inline-flex',
     alignItems: 'center',
@@ -246,8 +238,8 @@ const styles: Record<string, CSSProperties> = {
   },
   licensePopover: {
     position: 'absolute',
-    right: 8,
-    bottom: 'calc(100% + 6px)',
+    right: 0,
+    bottom: 'calc(100% + 8px)',
     width: 310,
     maxWidth: 'calc(100vw / var(--ui-zoom, 1) - 24px)',
     padding: 12,

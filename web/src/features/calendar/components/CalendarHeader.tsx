@@ -102,8 +102,18 @@ export const CalendarHeader: FC<CalendarHeaderProps> = ({
                 setAdvFilterOpen(false);
             }
         };
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                setViewMenuOpen(false);
+                setAdvFilterOpen(false);
+            }
+        };
         document.addEventListener('mousedown', onDocClick);
-        return () => document.removeEventListener('mousedown', onDocClick);
+        window.addEventListener('keydown', onKey);
+        return () => {
+            document.removeEventListener('mousedown', onDocClick);
+            window.removeEventListener('keydown', onKey);
+        };
     }, [advFilterOpen, viewMenuOpen]);
 
     return (

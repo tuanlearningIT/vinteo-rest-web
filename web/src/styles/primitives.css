@@ -547,9 +547,10 @@
 .rmx-table-wrap {
   width: 100%;
   overflow: auto;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
+  border: 0;
+  border-radius: 0;
   background-color: var(--surface-panel);
+  contain: layout style;
 }
 
 .rmx-grid-wrap {
@@ -557,6 +558,7 @@
   overflow: auto;
   background-color: var(--surface-panel);
   border: 0;
+  contain: layout style;
 }
 
 .rmx-table-wrap::-webkit-scrollbar-track:vertical,
@@ -578,7 +580,8 @@
 .rmx-grid {
   width: max-content;
   min-width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: 11px;
   text-align: left;
 }
@@ -589,7 +592,8 @@
 
 .rmx-table {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: 11px;
   text-align: left;
 }
@@ -599,6 +603,7 @@
   top: 0;
   z-index: 2;
   background-color: var(--rmx-table-head-bg);
+  background-clip: padding-box;
   color: var(--text-secondary);
   font-size: 10px;
   font-weight: 700;
@@ -613,9 +618,30 @@
   border-right: none;
 }
 
+.rmx-table tbody tr.rmx-virtual-spacer-row,
+.rmx-table tbody tr.rmx-virtual-spacer-row:hover {
+  background-color: transparent;
+}
+
+/* Static lightweight row skeleton: zero continuous CPU/GPU animation while still replacing blank void on fast scroll */
+.rmx-virtual-skeleton {
+  padding: 0 !important;
+  border: none !important;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 8px,
+    rgba(148, 163, 184, 0.16) 8px,
+    rgba(148, 163, 184, 0.16) 19px,
+    transparent 19px,
+    transparent var(--rmx-skel-row-h, 28px)
+  );
+  background-size: 100% var(--rmx-skel-row-h, 28px);
+  pointer-events: none;
+}
+
 .rmx-table tbody tr {
   border: none;
-  transition: background-color 0.1s ease;
 }
 
 .rmx-table tbody tr:nth-child(even) {
@@ -914,9 +940,26 @@
   container-type: inline-size;
 }
 
-@container (max-width: 420px) {
-  .ops-cmd-strip .ops-cmd-label {
+.ops-cmd-layout-wrap {
+  width: 96px;
+  flex-shrink: 0;
+}
+
+@container (max-width: 680px) {
+  .ops-cmd-strip .ops-cmd-label,
+  .ops-cmd-strip .ops-cmd-chevron {
     display: none;
+  }
+
+  .ops-cmd-strip .ops-cmd-layout-wrap {
+    width: auto;
+  }
+
+  .ops-cmd-strip .ops-btn--sm {
+    padding: 0 7px;
+    min-width: 28px;
+    justify-content: center;
+    gap: 0;
   }
 }
 

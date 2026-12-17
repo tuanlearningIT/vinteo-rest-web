@@ -71,6 +71,13 @@ const LOGO_MIMES: Record<string, string> = {
   '.svg': 'image/svg+xml',
 };
 
+const BG_MIMES: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+};
+
 const DANGEROUS_SVG_PATTERNS = [
   /<script\b/i,
   /\bon[a-z]+\s*=/i,
@@ -173,6 +180,10 @@ export async function createJsonStore(dataDir: string) {
         const u = patch.logoUrl.trim();
         if (u === '' || u.startsWith('/') || /^https?:\/\//i.test(u)) clean.logoUrl = u.slice(0, 512);
       }
+      if (typeof patch.backgroundUrl === 'string') {
+        const u = patch.backgroundUrl.trim();
+        if (u === '' || u.startsWith('/') || /^https?:\/\//i.test(u)) clean.backgroundUrl = u.slice(0, 512);
+      }
       data.branding = { ...data.branding, ...clean };
       await persist();
       return data.branding;
@@ -209,6 +220,43 @@ export async function createJsonStore(dataDir: string) {
         try {
           const buf = await readFile(path.join(dataDir, `brand-logo${ext}`));
           return { buf, mime, isSvg: ext === '.svg' };
+        } catch { /* next */ }
+      }
+      return null;
+    },
+    async saveBackground(base64Data: string, extHint = '.jpg'): Promise<BrandingConfig> {
+      const normalized = extHint.toLowerCase();
+      const ext = BG_MIMES[normalized] ? normalized : '.jpg';
+      const cleanedB64 = String(base64Data || '').replace(/\s+/g, '');
+      if (!cleanedB64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleanedB64)) {
+        throw new Error('Dữ liệu hình nền base64 không hợp lệ');
+      }
+      const buf = Buffer.from(cleanedB64, 'base64');
+      if (!buf.length || buf.length > 2 * 1024 * 1024) {
+        throw new Error('Hình nền không hợp lệ hoặc vượt quá 2MB');
+      }
+      validateLogoBuffer(buf, ext);
+      for (const e of Object.keys(BG_MIMES)) {
+        await unlink(path.join(dataDir, `brand-bg${e}`)).catch(() => {});
+      }
+      await writeFile(path.join(dataDir, `brand-bg${ext}`), buf);
+      data.branding = { ...data.branding, backgroundUrl: `/api/branding/background?v=${Date.now()}` };
+      await persist();
+      return data.branding;
+    },
+    async deleteBackground(): Promise<BrandingConfig> {
+      for (const e of Object.keys(BG_MIMES)) {
+        await unlink(path.join(dataDir, `brand-bg${e}`)).catch(() => {});
+      }
+      data.branding = { ...data.branding, backgroundUrl: '' };
+      await persist();
+      return data.branding;
+    },
+    async readBackground(): Promise<{ buf: Buffer; mime: string } | null> {
+      for (const [ext, mime] of Object.entries(BG_MIMES)) {
+        try {
+          const buf = await readFile(path.join(dataDir, `brand-bg${ext}`));
+          return { buf, mime };
         } catch { /* next */ }
       }
       return null;

@@ -1,5 +1,12 @@
 // SSE Client for /api/events?watch=<mcu>:<conf>
-import type { ConferenceDetail, ConferenceGroupNode, ConferenceSummary, McuStatus } from '@/types/vinteo';
+import type {
+  ConferenceDetail,
+  ConferenceGroupNode,
+  ConferenceLayout,
+  ConferenceSummary,
+  McuStatus,
+  ParticipantInfo,
+} from '@/types/vinteo';
 
 export interface SseConferencesEvent {
   mcu: string;
@@ -7,9 +14,12 @@ export interface SseConferencesEvent {
 }
 
 export interface SseConferenceEvent {
+  id?: string;
   mcu: string;
   conf: string;
   conference?: ConferenceSummary;
+  participants?: ParticipantInfo[];
+  layout?: ConferenceLayout | null;
   detail?: ConferenceDetail;
 }
 

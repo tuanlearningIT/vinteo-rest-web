@@ -10,6 +10,8 @@ export type RouteHandler = (ctx: RouteContext) => Promise<unknown> | unknown;
 export interface RouteOptions {
   /** Declarative RBAC requirement: Permission string, 'login' (authenticated), or null/undefined (no extra check). */
   perm?: Permission | 'login' | null;
+  /** Optional custom JSON body size limit in bytes (defaults to 1MB). */
+  maxBodyBytes?: number;
 }
 
 interface RouteEntry {
@@ -17,6 +19,7 @@ interface RouteEntry {
   re: RegExp;
   keys: string[];
   perm?: Permission | 'login' | null;
+  maxBodyBytes?: number;
   handler: RouteHandler;
 }
 
@@ -44,7 +47,7 @@ export function createRouter(authGuard?: RouterAuthGuard) {
         }) +
         '/?$'
     );
-    routes.push({ method, re, keys, perm: options.perm, handler });
+    routes.push({ method, re, keys, perm: options.perm, maxBodyBytes: options.maxBodyBytes, handler });
   };
 
   const make = (method: string): RegisterFn =>
@@ -74,7 +77,9 @@ export function createRouter(authGuard?: RouterAuthGuard) {
           if (r.perm && authGuard) {
             authGuard.requirePerm(req, r.perm === 'login' ? undefined : r.perm);
           }
-          const body = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method || '') ? await readJson(req) : undefined;
+          const body = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method || '')
+            ? await readJson(req, r.maxBodyBytes)
+            : undefined;
           const out = await r.handler({ req, res, params, query: Object.fromEntries(url.searchParams), body });
           if (!res.writableEnded && !res.headersSent) sendJson(res, out === undefined ? 204 : 200, out);
         } catch (err) {

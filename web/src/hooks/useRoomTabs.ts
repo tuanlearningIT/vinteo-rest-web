@@ -43,6 +43,10 @@ export function useRoomTabs() {
     });
   }, []);
 
+  const deselectTab = useCallback(() => {
+    setState((prev) => (prev.activeConfId ? { ...prev, activeConfId: '' } : prev));
+  }, []);
+
   const resetTabs = useCallback(() => {
     setState({ openTabs: [], activeConfId: '' });
   }, []);
@@ -52,6 +56,7 @@ export function useRoomTabs() {
     activeConfId: state.activeConfId,
     selectTab,
     closeTab,
+    deselectTab,
     ensureDefaultTab,
     pruneTabs,
     resetTabs,

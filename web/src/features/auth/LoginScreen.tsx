@@ -33,8 +33,10 @@ export const LoginScreen: FC<LoginScreenProps> = ({ branding, onLogin }) => {
     }
   };
 
+  const bgUrl = branding?.backgroundUrl || loginBgUrl;
+
   return (
-    <div style={styles.backdrop}>
+    <div style={{ ...styles.backdrop, backgroundImage: `url(${bgUrl})` }}>
       <div style={styles.scrim} aria-hidden="true" />
       <form onSubmit={(e) => void handleSubmit(e)} className="ops-panel" style={styles.card}>
         <div style={styles.brandBlock}>

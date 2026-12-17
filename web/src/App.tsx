@@ -1,4 +1,14 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import {
+  lazy,
+  memo,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { Loader2 } from 'lucide-react';
 import { PromptDialog } from '@/components/PromptDialog';
 import {
@@ -16,8 +26,17 @@ import { useResizableSidebars, useRoomTabs, useThemeMode, useTouchMode } from '@
 import { AppHeader, RightStudioRail, RoomWorkspace, type RoomWorkspaceActions } from '@/pages/ops-cockpit';
 import { useSystemStatusQuery } from '@/queries';
 import { opsApi } from '@/services';
-import type { AdminModuleKey } from '@/types/vinteo';
+import type {
+  AdminModuleKey,
+  ConferenceGroupNode,
+  ConferenceSummary,
+  DirectoryEntry,
+  ParticipantInfo,
+  SharedAddressbook,
+  TemplateItem,
+} from '@/types/vinteo';
 import { readStorage, writeStorage } from '@/utils/formatters';
+import { buildOnlineIdSet, computeOnlineIdKey } from '@/utils/participantList';
 
 const AdminModalShell = lazy(() => import('@/pages/admin-console/AdminModalShell'));
 const CalendarPage = lazy(() => import('@/features/calendar').then((m) => ({ default: m.CalendarPage })));
@@ -31,21 +50,159 @@ function isCalendarHash(): boolean {
 }
 
 const LEFT_COLLAPSED_KEY = 'vinteo_ops_left_collapsed_v1';
+const EMPTY_PARTS: ParticipantInfo[] = [];
+
+interface CockpitWorkspaceRegionProps {
+  selectedMcu: string;
+  confs: ConferenceSummary[];
+  openTabs: string[];
+  activeConfId: string;
+  activeConf: ConferenceSummary | null;
+  selectTab: (id: string) => void;
+  closeTab: (id: string) => void;
+  openCreateConf: () => void;
+  directory: DirectoryEntry[];
+  groups: ConferenceGroupNode[];
+  refreshGroups: () => Promise<void>;
+  sharedAb: SharedAddressbook;
+  templates: TemplateItem[];
+  touchMode: boolean;
+  backgroundUrl?: string;
+  rightOpen: boolean;
+  toggleRight: () => void;
+  startResizeRight: (e: ReactPointerEvent<HTMLDivElement>) => void;
+  resetRightWidth: () => void;
+  actions: RoomWorkspaceActions;
+  run: <T>(label: string, fn: () => Promise<T>) => Promise<T | null>;
+  say: (msg: string, level?: 'info' | 'warn' | 'error') => void;
+}
+
+/**
+ * Isolated subscriber to high-frequency SSE conference detail updates.
+ * Keeping useConferenceDetail here ensures AppHeader, ClusterSidebar, and ClusterStatusFooter
+ * NEVER re-render on participant/telemetry SSE ticks (crucial for >100 participants).
+ */
+const CockpitWorkspaceRegion = memo(function CockpitWorkspaceRegion({
+  selectedMcu,
+  confs,
+  openTabs,
+  activeConfId,
+  activeConf,
+  selectTab,
+  closeTab,
+  openCreateConf,
+  directory,
+  groups,
+  refreshGroups,
+  sharedAb,
+  templates,
+  touchMode,
+  backgroundUrl,
+  rightOpen,
+  toggleRight,
+  startResizeRight,
+  resetRightWidth,
+  actions,
+  run,
+  say,
+}: CockpitWorkspaceRegionProps) {
+  const detail = useConferenceDetail(selectedMcu, activeConfId);
+  const parts = detail?.participants || EMPTY_PARTS;
+
+  // Derive a stable Set of online IDs so RightStudioRail / DirectoryTreePanel only re-render on join/leave
+  const onlineIdKey = useMemo(() => computeOnlineIdKey(parts), [parts]);
+  const onlineIdSet = useMemo(() => buildOnlineIdSet(onlineIdKey), [onlineIdKey]);
+
+  const handleInviteNumber = useCallback((num: string) => {
+    void actions.invite([num]);
+  }, [actions]);
+  const handleInviteGroup = useCallback((groupId: string, label?: string) => {
+    void actions.inviteGroup(groupId, label);
+  }, [actions]);
+  const handleDialAddress = useCallback((addr: string, proto: string) => {
+    void actions.dial(addr, proto);
+  }, [actions]);
+
+  return (
+    <>
+      <main className="cockpit-main">
+        <RoomWorkspace
+          mcuId={selectedMcu}
+          confs={confs}
+          openTabs={openTabs}
+          activeConfId={activeConfId}
+          onSelectTab={selectTab}
+          onCloseTab={closeTab}
+          onCreateConf={openCreateConf}
+          conf={activeConf}
+          detail={detail}
+          parts={parts}
+          directory={directory}
+          groups={groups}
+          onGroupsChanged={refreshGroups}
+          sharedAddressbook={sharedAb}
+          templates={templates}
+          touchMode={touchMode}
+          backgroundUrl={backgroundUrl}
+          rightOpen={rightOpen}
+          onToggleRight={toggleRight}
+          actions={actions}
+          run={run}
+          say={say}
+        />
+      </main>
+
+      {rightOpen && (
+        <>
+          <div
+            className="cockpit-resizer"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Điều chỉnh độ rộng thanh bên phải"
+            onPointerDown={startResizeRight}
+            onDoubleClick={resetRightWidth}
+            style={{ touchAction: 'none' }}
+            title="Kéo để thay đổi độ rộng · Nhấp đúp để khôi phục mặc định"
+          />
+          <RightStudioRail
+            mcuId={selectedMcu}
+            confId={activeConfId}
+            conf={activeConf}
+            confs={confs}
+            onlineIdSet={onlineIdSet}
+            directory={directory}
+            groups={groups}
+            onGroupsChanged={refreshGroups}
+            sharedAddressbook={sharedAb}
+            templates={templates}
+            touchMode={touchMode}
+            backgroundUrl={backgroundUrl}
+            onInviteNumber={handleInviteNumber}
+            onInviteGroup={handleInviteGroup}
+            onDialAddress={handleDialAddress}
+            onRunTemplate={actions.runTemplate}
+            onCloseRightRail={toggleRight}
+            run={run}
+          />
+        </>
+      )}
+    </>
+  );
+});
 
 export default function App() {
   const { theme, toggleTheme } = useThemeMode();
   const { touchMode, toggleTouch } = useTouchMode();
   const { startResizeLeft, startResizeRight, resetLeftWidth, resetRightWidth } = useResizableSidebars();
-  const { openTabs, activeConfId, selectTab, closeTab, ensureDefaultTab, pruneTabs, resetTabs } = useRoomTabs();
+  const { openTabs, activeConfId, selectTab, closeTab, deselectTab, ensureDefaultTab, pruneTabs, resetTabs } = useRoomTabs();
 
-  const { booting, user, hasPerm, branding, setBrandingLocal, login, logout } = useOpsAuth();
+  const { booting, user, hasPerm, branding, setBrandingLocal, clearMustChangePassword, login, logout } = useOpsAuth();
   const { mcus, selectedMcu, setSelectedMcu, activeMcu, busy, portUsed, portTotal, licenseSummary, refreshAll, refreshMcuData } = useOpsInfra();
   const { online, alerts, unreadAlerts, say, run, markAlertsRead, clearAlerts } = useOpsAlerts();
   const { directory, groups, sharedAb, templates, refreshGroups } = useOpsDirectory();
   const roomStore = useOpsRoomStore();
 
   const confs = useConferencesForMcu(selectedMcu);
-  const detail = useConferenceDetail(selectedMcu, activeConfId);
   const { data: systemStatus = null } = useSystemStatusQuery(selectedMcu, !!user && !!selectedMcu);
 
   const [leftCollapsed, setLeftCollapsed] = useState(() => readStorage(LEFT_COLLAPSED_KEY) === '1');
@@ -53,41 +210,24 @@ export default function App() {
   const [activeModule, setActiveModule] = useState<AdminModuleKey | null>(null);
   const [showChangePw, setShowChangePw] = useState(false);
   const [showCreateConfPrompt, setShowCreateConfPrompt] = useState(false);
-  const [selState, setSelState] = useState<{ confId: string; ids: string[] }>({ confId: '', ids: [] });
-  const selParts = selState.confId === activeConfId ? selState.ids : [];
-  const setSelParts: Dispatch<SetStateAction<string[]>> = useCallback(
-    (updater) => {
-      setSelState((prev) => {
-        const cur = prev.confId === activeConfId ? prev.ids : [];
-        const next = typeof updater === 'function' ? updater(cur) : updater;
-        if (prev.confId === activeConfId && next === prev.ids) return prev;
-        return { confId: activeConfId, ids: next };
-      });
-    },
-    [activeConfId]
-  );
 
   const autoOpenedMcuRef = useRef('');
 
-  // Persist leftCollapsed cleanly in effect (no impure writeStorage inside setState updater)
   useEffect(() => {
     writeStorage(LEFT_COLLAPSED_KEY, leftCollapsed ? '1' : '0');
   }, [leftCollapsed]);
 
-  // Reset room tabs when switching MCU
   useEffect(() => {
     autoOpenedMcuRef.current = '';
     resetTabs();
   }, [selectedMcu, resetTabs]);
 
-  // Prune zombie tabs when conferences list updates
   useEffect(() => {
     if (confs.length > 0) {
       pruneTabs(new Set(confs.map((c) => String(c.id))));
     }
   }, [confs, pruneTabs]);
 
-  // Open first conference automatically once per MCU load (don't re-open after user closes last tab)
   useEffect(() => {
     if (selectedMcu && autoOpenedMcuRef.current !== selectedMcu && !activeConfId && confs.length > 0) {
       autoOpenedMcuRef.current = selectedMcu;
@@ -95,7 +235,6 @@ export default function App() {
     }
   }, [selectedMcu, activeConfId, confs, ensureDefaultTab]);
 
-  // Sync SSE watch target + fetch active conference detail
   useEffect(() => {
     roomStore.setWatch(selectedMcu, activeConfId);
     if (selectedMcu && activeConfId) {
@@ -107,11 +246,11 @@ export default function App() {
     () => confs.find((c) => String(c.id) === String(activeConfId)) || null,
     [confs, activeConfId]
   );
-  const parts = detail?.participants || [];
 
   const toggleLeft = useCallback(() => setLeftCollapsed((v) => !v), []);
   const toggleRight = useCallback(() => setRightOpen((v) => !v), []);
   const openCreateConf = useCallback(() => setShowCreateConfPrompt(true), []);
+  const openChangePw = useCallback(() => setShowChangePw(true), []);
   const handleRefreshMcu = useCallback(() => void refreshMcuData(true), [refreshMcuData]);
 
   const [showCalendar, setShowCalendar] = useState<boolean>(() => isCalendarHash());
@@ -157,6 +296,49 @@ export default function App() {
     setRightOpen(true);
   }, [resetLeftWidth, resetRightWidth]);
 
+  const handleLogout = useCallback(async () => {
+    setActiveModule(null);
+    await logout();
+  }, [logout]);
+
+  const handleSelectSidebarConf = useCallback(
+    (id: string) => {
+      if (!id) deselectTab();
+      else selectTab(id);
+    },
+    [deselectTab, selectTab]
+  );
+
+  const sidebarConfAction = useMemo(
+    () => ({
+      startStop: (cid: string, on: boolean) => {
+        void run(on ? 'Bật phòng' : 'Tắt phòng', () =>
+          on ? opsApi.start(selectedMcu, cid) : opsApi.stop(selectedMcu, cid)
+        ).then(() => refreshMcuData(true));
+      },
+      lock: (cid: string, locked: boolean) => {
+        void run(locked ? 'Khóa phòng' : 'Mở khóa phòng', () =>
+          opsApi.lockConference(selectedMcu, cid, locked)
+        ).then(() => refreshMcuData(true));
+      },
+      openBannerOverlay: (cid: string) => {
+        selectTab(cid);
+        window.dispatchEvent(new CustomEvent('ops:open-room-config'));
+      },
+      openSettings: (cid: string) => {
+        selectTab(cid);
+        window.dispatchEvent(new CustomEvent('ops:open-room-config'));
+      },
+      deleteConf: (cid: string) => {
+        void run('Xóa phòng', () => opsApi.deleteConference(selectedMcu, cid)).then(() => {
+          closeTab(cid);
+          void refreshMcuData(true);
+        });
+      },
+    }),
+    [selectedMcu, run, refreshMcuData, selectTab, closeTab]
+  );
+
   const actions: RoomWorkspaceActions = useMemo(
     () => ({
       startStop: async (on) => {
@@ -166,9 +348,15 @@ export default function App() {
         );
         await Promise.all([refreshMcuData(true), roomStore.refreshDetail(selectedMcu, activeConfId)]);
       },
-      lockConference: async (locked) => {
+      lockConference: async (lockedOrOpts) => {
         if (!selectedMcu || !activeConfId) return;
-        await run(locked ? 'Khóa phòng' : 'Mở khóa phòng', () => opsApi.lockConference(selectedMcu, activeConfId, locked));
+        const isLocking =
+          typeof lockedOrOpts === 'boolean'
+            ? lockedOrOpts
+            : lockedOrOpts.locked ?? lockedOrOpts.openConference === false;
+        await run(isLocking ? 'Khóa / Cập nhật bảo mật phòng' : 'Mở khóa phòng', () =>
+          opsApi.lockConference(selectedMcu, activeConfId, lockedOrOpts)
+        );
         await Promise.all([refreshMcuData(true), roomStore.refreshDetail(selectedMcu, activeConfId)]);
       },
       muteGuests: async (on) => {
@@ -263,7 +451,10 @@ export default function App() {
                 if (action === 'videoOut') return { ...p, media: { ...p.media, videoOut: val } };
                 if (action === 'lecturer') return { ...p, isLecturer: val };
                 if (action === 'giveFloor') return { ...p, isLecturer: true, requestingFloor: false, media: { ...p.media, mic: true } };
+                if (action === 'dismissFloor') return { ...p, requestingFloor: false };
                 if (action === 'disconnect') return { ...p, online: false, speaking: false };
+                if (action === 'hide') return { ...p, hidden: true };
+                if (action === 'show') return { ...p, hidden: false };
                 return p;
               }),
             };
@@ -286,7 +477,6 @@ export default function App() {
       move: async (toConf, ids) => {
         if (!selectedMcu || !activeConfId) return;
         await run('Điều chuyển điểm cầu', () => opsApi.move(selectedMcu, toConf, activeConfId, ids));
-        setSelParts([]);
         await roomStore.refreshDetail(selectedMcu, activeConfId);
       },
       invite: async (numbers) => {
@@ -329,7 +519,7 @@ export default function App() {
         await Promise.all([refreshMcuData(true), roomStore.refreshDetail(m, c)]);
       },
     }),
-    [selectedMcu, activeConfId, run, say, refreshMcuData, roomStore, setSelParts]
+    [selectedMcu, activeConfId, run, say, refreshMcuData, roomStore]
   );
 
   if (booting) {
@@ -345,19 +535,21 @@ export default function App() {
     return <LoginScreen branding={branding} onLogin={login} />;
   }
 
-  // Non-console roles (user / auditor) -> PortalView
   if (!hasPerm('console')) {
     return (
       <Suspense fallback={null}>
         <PortalView
           theme={theme}
           onToggleTheme={toggleTheme}
-          onOpenChangePassword={() => setShowChangePw(true)}
+          onOpenChangePassword={openChangePw}
         />
         {showChangePw && (
           <ChangePasswordModal
             onClose={() => setShowChangePw(false)}
-            onSuccess={(m) => say(m)}
+            onSuccess={(m) => {
+              clearMustChangePassword();
+              say(m);
+            }}
           />
         )}
       </Suspense>
@@ -391,17 +583,14 @@ export default function App() {
         onResetLayout={resetLayout}
         onOpenModule={setActiveModule}
         onOpenCalendar={handleOpenCalendar}
-        onOpenChangePassword={() => setShowChangePw(true)}
+        onOpenChangePassword={openChangePw}
         activeMcuHost={activeMcu?.host}
         activeMcuBaseUrl={activeMcu?.baseUrl}
         alerts={alerts}
         unreadAlerts={unreadAlerts}
         onMarkAlertsRead={markAlertsRead}
         onClearAlerts={clearAlerts}
-        onLogout={async () => {
-          setActiveModule(null);
-          await logout();
-        }}
+        onLogout={handleLogout}
       />
 
       <div className="cockpit-body">
@@ -413,41 +602,13 @@ export default function App() {
           onSelectMcu={setSelectedMcu}
           conferences={confs}
           selectedConf={activeConfId}
-          onSelectConf={(id) => {
-            if (!id && activeConfId) closeTab(activeConfId);
-            else if (id) selectTab(id);
-          }}
+          onSelectConf={handleSelectSidebarConf}
           onCreateConf={openCreateConf}
           onRefresh={handleRefreshMcu}
           busy={busy}
           systemStatus={systemStatus}
           licenseSummary={licenseSummary}
-          onConfAction={{
-            startStop: (cid, on) => {
-              void run(on ? 'Bật phòng' : 'Tắt phòng', () =>
-                on ? opsApi.start(selectedMcu, cid) : opsApi.stop(selectedMcu, cid)
-              ).then(() => refreshMcuData(true));
-            },
-            lock: (cid, locked) => {
-              void run(locked ? 'Khóa phòng' : 'Mở khóa phòng', () =>
-                opsApi.lockConference(selectedMcu, cid, locked)
-              ).then(() => refreshMcuData(true));
-            },
-            openBannerOverlay: (cid) => {
-              selectTab(cid);
-              window.dispatchEvent(new CustomEvent('ops:open-room-config'));
-            },
-            openSettings: (cid) => {
-              selectTab(cid);
-              window.dispatchEvent(new CustomEvent('ops:open-room-config'));
-            },
-            deleteConf: (cid) => {
-              void run('Xóa phòng', () => opsApi.deleteConference(selectedMcu, cid)).then(() => {
-                closeTab(cid);
-                void refreshMcuData(true);
-              });
-            },
-          }}
+          onConfAction={sidebarConfAction}
         />
 
         {!leftCollapsed && (
@@ -463,78 +624,34 @@ export default function App() {
           />
         )}
 
-        <main className="cockpit-main">
-          <RoomWorkspace
-            mcuId={selectedMcu}
-            confs={confs}
-            openTabs={openTabs}
-            activeConfId={activeConfId}
-            onSelectTab={selectTab}
-            onCloseTab={closeTab}
-            onCreateConf={openCreateConf}
-            conf={activeConf}
-            detail={detail}
-            parts={parts}
-            selParts={selParts}
-            setSelParts={setSelParts}
-            directory={directory}
-            groups={groups}
-            onGroupsChanged={refreshGroups}
-            sharedAddressbook={sharedAb}
-            templates={templates}
-            touchMode={touchMode}
-            rightOpen={rightOpen}
-            onToggleRight={toggleRight}
-            actions={actions}
-            run={run}
-            say={say}
-          />
-        </main>
-
-        {rightOpen && (
-          <>
-            <div
-              className="cockpit-resizer"
-              role="separator"
-              aria-orientation="vertical"
-              aria-label="Điều chỉnh độ rộng thanh bên phải"
-              onPointerDown={startResizeRight}
-              onDoubleClick={resetRightWidth}
-              style={{ touchAction: 'none' }}
-              title="Kéo để thay đổi độ rộng · Nhấp đúp để khôi phục mặc định"
-            />
-            <RightStudioRail
-              mcuId={selectedMcu}
-              confId={activeConfId}
-              conf={activeConf}
-              confs={confs}
-              parts={parts}
-              directory={directory}
-              groups={groups}
-              onGroupsChanged={refreshGroups}
-              sharedAddressbook={sharedAb}
-              templates={templates}
-              touchMode={touchMode}
-              onInviteNumber={(num) => {
-                void actions.invite([num]);
-              }}
-              onInviteGroup={(groupId, label) => {
-                void actions.inviteGroup(groupId, label);
-              }}
-              onDialAddress={(addr, proto) => {
-                void actions.dial(addr, proto);
-              }}
-              onRunTemplate={actions.runTemplate}
-              onCloseRightRail={toggleRight}
-              run={run}
-            />
-          </>
-        )}
+        <CockpitWorkspaceRegion
+          selectedMcu={selectedMcu}
+          confs={confs}
+          openTabs={openTabs}
+          activeConfId={activeConfId}
+          activeConf={activeConf}
+          selectTab={selectTab}
+          closeTab={closeTab}
+          openCreateConf={openCreateConf}
+          directory={directory}
+          groups={groups}
+          refreshGroups={refreshGroups}
+          sharedAb={sharedAb}
+          templates={templates}
+          touchMode={touchMode}
+          backgroundUrl={branding.backgroundUrl}
+          rightOpen={rightOpen}
+          toggleRight={toggleRight}
+          startResizeRight={startResizeRight}
+          resetRightWidth={resetRightWidth}
+          actions={actions}
+          run={run}
+          say={say}
+        />
       </div>
 
       <ClusterStatusFooter
         online={online}
-        alerts={alerts}
         portUsed={portUsed}
         portTotal={portTotal}
         licenseSummary={licenseSummary}
@@ -567,7 +684,10 @@ export default function App() {
         <Suspense fallback={null}>
           <ChangePasswordModal
             onClose={() => setShowChangePw(false)}
-            onSuccess={(m) => say(m)}
+            onSuccess={(m) => {
+              clearMustChangePassword();
+              say(m);
+            }}
           />
         </Suspense>
       )}

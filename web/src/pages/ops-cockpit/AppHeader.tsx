@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type FC } from 'react';
+import { memo, useEffect, useRef, useState, type CSSProperties, type FC } from 'react';
 import {
   Activity,
   Bell,
@@ -9,7 +9,6 @@ import {
   Code2,
   FileClock,
   FileText,
-  Film,
   HelpCircle,
   History,
   Key,
@@ -73,7 +72,7 @@ export interface AppHeaderProps {
   onClearAlerts?: () => void;
 }
 
-export const AppHeader: FC<AppHeaderProps> = ({
+const AppHeaderComponent: FC<AppHeaderProps> = ({
   branding,
   user,
   theme,
@@ -101,7 +100,10 @@ export const AppHeader: FC<AppHeaderProps> = ({
   useEffect(() => {
     if (!openMenu) return;
     const onDown = (e: MouseEvent) => {
-      if (barRef.current && e.target instanceof Node && !barRef.current.contains(e.target)) setOpenMenu(null);
+      const wrap = e.target instanceof Element ? e.target.closest('[data-header-menu]') : null;
+      if (!wrap || wrap.getAttribute('data-header-menu') !== openMenu) {
+        setOpenMenu(null);
+      }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpenMenu(null);
@@ -149,7 +151,7 @@ export const AppHeader: FC<AppHeaderProps> = ({
         <span style={styles.divider} />
 
         {/* Menu: Hiển thị */}
-        <div style={styles.menuWrap}>
+        <div style={styles.menuWrap} data-header-menu="view">
           <button
             type="button"
             aria-haspopup="menu"
@@ -190,7 +192,7 @@ export const AppHeader: FC<AppHeaderProps> = ({
         </div>
 
         {/* Menu: Quản trị */}
-        <div style={styles.menuWrap}>
+        <div style={styles.menuWrap} data-header-menu="admin">
           <button
             type="button"
             aria-haspopup="menu"
@@ -223,11 +225,6 @@ export const AppHeader: FC<AppHeaderProps> = ({
                 </button>
               )}
               <div style={styles.dropDivider} />
-              {hasPerm('recordings.view') && (
-                <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('recordings')}>
-                  <Film size={13} color="var(--text-accent)" /> Bản ghi cuộc họp (Recordings)
-                </button>
-              )}
               {hasPerm('audit.view') && (
                 <button type="button" className="ops-menu-item" style={styles.dropItem} onClick={() => openAdmin('audit')}>
                   <FileClock size={13} color="var(--text-muted)" /> Nhật ký kiểm toán (Audit)
@@ -297,7 +294,7 @@ export const AppHeader: FC<AppHeaderProps> = ({
         </div>
 
         {/* Menu: Trợ giúp */}
-        <div style={styles.menuWrap}>
+        <div style={styles.menuWrap} data-header-menu="help">
           <button
             type="button"
             aria-haspopup="menu"
@@ -325,7 +322,7 @@ export const AppHeader: FC<AppHeaderProps> = ({
       </div>
 
       <div style={styles.zone}>
-        <div style={styles.menuWrap}>
+        <div style={styles.menuWrap} data-header-menu="alerts">
           <button
             type="button"
             aria-label="Cảnh báo hệ thống"
@@ -435,7 +432,7 @@ export const AppHeader: FC<AppHeaderProps> = ({
           {theme === 'dark' ? <Sun size={14} color="var(--icon-sun)" /> : <Moon size={14} color="var(--icon-moon)" />}
         </button>
 
-        <div style={styles.menuWrap}>
+        <div style={styles.menuWrap} data-header-menu="user">
           <button
             type="button"
             aria-haspopup="menu"
@@ -486,6 +483,8 @@ export const AppHeader: FC<AppHeaderProps> = ({
     </header>
   );
 };
+
+export const AppHeader = memo(AppHeaderComponent);
 
 const styles: Record<string, CSSProperties> = {
   bar: {

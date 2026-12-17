@@ -1,15 +1,20 @@
-import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FC } from 'react';
-import { ArrowLeftRight, AudioLines, MicOff, Pin, Star, Trash2, UserPlus, X } from 'lucide-react';
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FC, type MouseEvent as ReactMouseEvent } from 'react';
+import { ArrowLeftRight, AudioLines, MicOff, Pin, Search, Star, Trash2, UserPlus, X } from 'lucide-react';
+import { ContextMenu, useContextMenu } from '@/components/context-menu';
+import { buildStageSlotMenuItems } from '@/components/context-menu/contextMenuActions';
 import { RmxModal } from '@/components/RmxModal';
 import { MOSAICS, type ConferenceDetail, type ConferenceSummary, type DragPayload, type ParticipantInfo } from '@/types/vinteo';
 import { allowDrop, clearDrag, getDrag, hasDragPayload, hasGroupDragPayload, setDrag } from '@/utils/dnd';
+import { resolveStageSlots, type ResolvedStageResult } from '@/utils/participantList';
 
 const EMPTY_SLOTS: Array<string | null> = [];
+const PICKER_PAGE_STEP = 60;
 
 export interface SlotStageViewProps {
   conf: ConferenceSummary | null;
   detail: ConferenceDetail | null;
   parts: ParticipantInfo[];
+  resolvedStage?: ResolvedStageResult;
   compact?: boolean;
   expanded?: boolean;
   stageHeight?: number | null;
@@ -21,6 +26,11 @@ export interface SlotStageViewProps {
   onSwap?: (a: number, b: number) => void;
   onClearAll?: () => void;
   onMosaic?: (code: string) => void;
+  onAction?: (action: string, ids: string[], on?: boolean) => void | Promise<void>;
+  onOpenInvite?: () => void;
+  onOpenAdvanced?: (p: ParticipantInfo) => void;
+  onShowTiter?: (p: ParticipantInfo) => void;
+  backgroundUrl?: string;
   say?: (msg: string, level?: 'info' | 'warn' | 'error') => void;
 }
 
@@ -28,6 +38,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
   conf,
   detail,
   parts,
+  resolvedStage,
   compact = false,
   expanded = false,
   stageHeight = null,
@@ -37,11 +48,20 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
   onPlace,
   onClear,
   onSwap,
+  onClearAll,
+  onAction,
+  onOpenInvite,
+  onOpenAdvanced,
+  onShowTiter,
+  backgroundUrl,
   say,
 }) => {
   const [overIdx, setOverIdx] = useState<number | null>(null);
   const [pickerCellIdx, setPickerCellIdx] = useState<number | null>(null);
+  const [pickerQuery, setPickerQuery] = useState('');
+  const [pickerLimit, setPickerLimit] = useState(PICKER_PAGE_STEP);
   const [cellMenuIdx, setCellMenuIdx] = useState<number | null>(null);
+  const { menuState, openMenu, closeMenu } = useContextMenu();
 
   const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holdFiredRef = useRef(false);
@@ -50,55 +70,43 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
   const mosaic = code ? MOSAICS[code] ?? null : null;
   const cells = detail?.layout?.cells ?? EMPTY_SLOTS;
   const onScreen = detail?.layout?.onScreen ?? EMPTY_SLOTS;
-  const byId = useMemo(() => Object.fromEntries(parts.map((p) => [p.id, p])), [parts]);
+  const byId = useMemo(() => {
+    const m = new Map<string, ParticipantInfo>();
+    for (let i = 0; i < parts.length; i++) m.set(parts[i].id, parts[i]);
+    return m;
+  }, [parts]);
   const totalSlots = mosaic?.cells?.length || 0;
 
-  const { resolvedSlots, overflowParts } = useMemo(() => {
-    if (!totalSlots) {
-      return {
-        resolvedSlots: [] as Array<{ pid: string | null; pinned: boolean; source: 'pinned' | 'mcu' | 'auto' | 'empty' }>,
-        overflowParts: [] as ParticipantInfo[],
-      };
-    }
-    const used = new Set<string>();
-    const result: Array<{ pid: string | null; pinned: boolean; source: 'pinned' | 'mcu' | 'auto' | 'empty' }> = Array.from(
-      { length: totalSlots },
-      () => ({ pid: null, pinned: false, source: 'empty' as const })
-    );
+  const computedStage = useMemo(
+    () => resolvedStage ?? resolveStageSlots(parts, cells, onScreen, totalSlots),
+    [resolvedStage, parts, cells, onScreen, totalSlots]
+  );
+  const { resolvedSlots, overflowParts, onlineCount } = computedStage;
+  const hasAnyPinned = useMemo(() => cells.some(Boolean), [cells]);
 
-    // 1. Pinned cells take top priority
-    for (let i = 0; i < totalSlots; i++) {
-      const pid = cells[i] || null;
-      if (pid) {
-        result[i] = { pid, pinned: true, source: 'pinned' };
-        used.add(pid);
-      }
+  const pickerMatches = useMemo(() => {
+    if (pickerCellIdx === null) return [];
+    const q = pickerQuery.trim().toLowerCase();
+    const out: ParticipantInfo[] = [];
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i];
+      if (q && !(p.name || '').toLowerCase().includes(q) && !String(p.id).toLowerCase().includes(q)) continue;
+      out.push(p);
     }
+    return out;
+  }, [pickerCellIdx, pickerQuery, parts]);
 
-    // 2. Actual MCU nowOnScreen positions for unpinned cells
-    for (let i = 0; i < totalSlots; i++) {
-      if (result[i].pid) continue;
-      const pid = onScreen[i] || null;
-      if (pid && !used.has(pid) && (!byId[pid] || byId[pid].online)) {
-        result[i] = { pid, pinned: false, source: 'mcu' };
-        used.add(pid);
-      }
-    }
+  const pickerDisplayed = useMemo(
+    () => pickerMatches.slice(0, pickerLimit),
+    [pickerMatches, pickerLimit]
+  );
+  const hasMorePicker = pickerMatches.length > pickerDisplayed.length;
 
-    // 3. Fallback: auto-fill remaining online participants (lecturer -> speaking -> online order)
-    const remaining = parts
-      .filter((p) => p.online && !used.has(p.id))
-      .sort((a, b) => Number(!!b.isLecturer) - Number(!!a.isLecturer) || Number(!!b.speaking) - Number(!!a.speaking));
-    let nextIdx = 0;
-    for (let i = 0; i < totalSlots && nextIdx < remaining.length; i++) {
-      if (result[i].pid) continue;
-      const p = remaining[nextIdx++];
-      result[i] = { pid: p.id, pinned: false, source: 'auto' };
-      used.add(p.id);
-    }
-
-    return { resolvedSlots: result, overflowParts: remaining.slice(nextIdx) };
-  }, [totalSlots, cells, onScreen, parts, byId]);
+  const closePickerModal = () => {
+    setPickerCellIdx(null);
+    setPickerQuery('');
+    setPickerLimit(PICKER_PAGE_STEP);
+  };
 
   const placePayload = (idx: number, d: DragPayload) => {
     if (d.kind === 'cell') {
@@ -177,6 +185,43 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
     setPickerCellIdx(idx);
   };
 
+  const handleCellContextMenu = (
+    e: ReactMouseEvent<HTMLDivElement>,
+    idx: number,
+    slot: { pid: string | null; pinned: boolean },
+    p: ParticipantInfo | null
+  ) => {
+    const pid = slot.pid;
+    openMenu(
+      e,
+      buildStageSlotMenuItems(idx, slot, p, {
+        confActive: !!conf?.active,
+        hasAnyPinned,
+        onPinHere: () => {
+          if (pid) onPlace?.(idx, { kind: 'participant', id: pid }, p?.name || pid);
+        },
+        onUnpinHere: () => onClear?.(idx),
+        onPickParticipant: () => {
+          if (!conf?.active) {
+            say?.('Hội nghị chưa bật. Bật phòng trước khi đặt điểm cầu vào ô.', 'error');
+            return;
+          }
+          setPickerCellIdx(idx);
+        },
+        onInviteRoom: onOpenInvite,
+        onClearAllPins: onClearAll,
+        onMic: pid && onAction ? (on) => void onAction('mic', [pid], on) : undefined,
+        onCamera: pid && onAction ? (on) => void onAction('camera', [pid], on) : undefined,
+        onSetLecturer: pid && onAction ? (on) => void onAction('lecturer', [pid], on) : undefined,
+        onToggleHidden: pid && onAction ? (hide) => void onAction(hide ? 'hide' : 'show', [pid], hide) : undefined,
+        onShowTiter: p && onShowTiter ? () => onShowTiter(p) : undefined,
+        onOpenAdvanced: p && onOpenAdvanced ? () => onOpenAdvanced(p) : undefined,
+        onDisconnect: pid && onAction ? () => void onAction('disconnect', [pid], false) : undefined,
+        onRedial: pid && onAction ? () => void onAction('call', [pid], true) : undefined,
+      })
+    );
+  };
+
   if (compact) return null;
 
   return (
@@ -191,11 +236,19 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
       }
     >
       <div
-        style={
-          expanded || stageHeight !== null
+        data-testid="stage-backdrop"
+        style={{
+          ...(expanded || stageHeight !== null
             ? { ...styles.stageWrap, flex: 1, minHeight: 0, overflow: 'hidden', alignItems: 'stretch' }
-            : styles.stageWrap
-        }
+            : styles.stageWrap),
+          ...(backgroundUrl
+            ? {
+                backgroundImage: `linear-gradient(color-mix(in srgb, var(--surface-panel) 80%, transparent), color-mix(in srgb, var(--surface-panel) 84%, transparent)), url(${backgroundUrl})`,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
+              }
+            : undefined),
+        }}
       >
         {!mosaic || mosaic.auto ? (
           <div style={styles.autoBox}>
@@ -203,7 +256,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
               Bố cục Tự động (Auto Mosaic)
             </div>
             <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}>
-              MCU Vinteo tự động chia ô theo số lượng điểm cầu đang bật camera ({parts.filter((p) => p.online).length} trực tuyến).
+              MCU Vinteo tự động chia ô theo số lượng điểm cầu đang bật camera ({onlineCount} trực tuyến).
               Chọn một bố cục cố định ở thanh trên để ghim từng vị trí.
             </div>
           </div>
@@ -222,7 +275,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
               const slot = resolvedSlots[idx] || { pid: null, pinned: false, source: 'empty' as const };
               const pid = slot.pid;
               const isPinned = slot.pinned;
-              const p = pid ? byId[pid] : null;
+              const p = pid ? byId.get(pid) ?? null : null;
               const isHover = overIdx === idx;
               const isPickedCell = touchPick?.kind === 'cell' && touchPick.index === idx;
               const isTouchTarget = touchMode && !!touchPick && !isPickedCell;
@@ -238,7 +291,23 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
               return (
                 <div
                   key={idx}
+                  data-testid={`stage-slot-${idx + 1}`}
+                  data-slot-occupied={pid ? 'true' : 'false'}
                   draggable={!touchMode && !!pid}
+                  title={
+                    pid
+                      ? `${p?.name || pid} — Chuột phải để thao tác · Kéo thả để hoán đổi ô`
+                      : `Ô #${idx + 1} trống — Chuột phải hoặc nháy đúp để đặt điểm cầu`
+                  }
+                  onContextMenu={(e) => handleCellContextMenu(e, idx, slot, p)}
+                  onDoubleClick={() => {
+                    if (touchMode || pid) return;
+                    if (!conf?.active) {
+                      say?.('Hội nghị chưa bật. Bật phòng trước khi đặt điểm cầu vào ô.', 'error');
+                      return;
+                    }
+                    setPickerCellIdx(idx);
+                  }}
                   onDragStart={(e) => {
                     if (touchMode || !pid) return;
                     if (isPinned) {
@@ -511,7 +580,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
           <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
             Ngoài sân khấu ({overflowParts.length}):
           </span>
-          {overflowParts.slice(0, 24).map((p) => {
+          {overflowParts.slice(0, 16).map((p) => {
             const isPicked = touchPick?.kind === 'participant' && touchPick.id === p.id;
             return (
               <div
@@ -540,13 +609,13 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
               </div>
             );
           })}
-          {overflowParts.length > 24 && (
-            <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>+{overflowParts.length - 24} điểm cầu khác</span>
+          {overflowParts.length > 16 && (
+            <span style={{ fontSize: 10.5, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>+{overflowParts.length - 16} điểm cầu khác</span>
           )}
         </div>
       )}
 
-      {/* Touch Picker Modal: chọn điểm cầu để đặt vào ô trống #N */}
+      {/* Picker Modal: chọn điểm cầu để đặt vào ô #N */}
       {pickerCellIdx !== null && (
         <RmxModal
           title={
@@ -556,41 +625,120 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
             </>
           }
           ariaLabel={`Đặt điểm cầu vào ô #${pickerCellIdx + 1}`}
-          width={420}
+          width={440}
           closeOnBackdrop
-          onClose={() => setPickerCellIdx(null)}
-          bodyStyle={{ padding: 8, display: 'flex', flexDirection: 'column', gap: 6 }}
+          onClose={closePickerModal}
+          bodyStyle={{ padding: 0, display: 'flex', flexDirection: 'column', maxHeight: '65vh', overflow: 'hidden' }}
           footer={
-            <button type="button" className="ops-btn ops-btn--sm" onClick={() => setPickerCellIdx(null)}>
+            <button type="button" className="ops-btn ops-btn--sm" onClick={closePickerModal}>
               Đóng
             </button>
           }
         >
-          {parts.length === 0 ? (
-            <div style={{ padding: 20, textAlign: 'center', fontSize: 12.5, color: 'var(--text-muted)' }}>
-              Chưa có điểm cầu nào trong phòng họp.
-            </div>
-          ) : (
-            parts.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                className="ops-btn"
-                style={{ justifyContent: 'space-between', minHeight: 42, padding: '6px 12px', width: '100%' }}
-                onClick={() => {
-                  onPlace?.(pickerCellIdx, { kind: 'participant', id: p.id }, p.name || p.id);
-                  setPickerCellIdx(null);
+          <div
+            data-testid="slot-picker-search"
+            style={{
+              padding: '8px 10px',
+              borderBottom: '1px solid var(--border-subtle)',
+              backgroundColor: 'var(--surface-sub)',
+              flexShrink: 0,
+            }}
+          >
+            <div className="ops-search-box" style={{ height: 30, backgroundColor: 'var(--surface-panel)' }}>
+              <Search size={12} color="var(--text-dim)" />
+              <input
+                className="ops-bare-input"
+                placeholder={`Tìm trong ${parts.length} điểm cầu...`}
+                aria-label="Tìm điểm cầu đặt vào ô"
+                value={pickerQuery}
+                onChange={(e) => {
+                  setPickerQuery(e.target.value);
+                  setPickerLimit(PICKER_PAGE_STEP);
                 }}
-              >
-                <span style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {p.name || p.id}
-                </span>
-                <span className={`ops-badge ${p.online ? 'ops-badge--emerald' : ''}`}>
-                  {p.online ? 'Đang kết nối' : 'Chưa kết nối'}
-                </span>
-              </button>
-            ))
-          )}
+              />
+              {pickerQuery && (
+                <button
+                  type="button"
+                  className="ops-search-clear"
+                  aria-label="Xóa từ khóa tìm điểm cầu"
+                  onClick={() => {
+                    setPickerQuery('');
+                    setPickerLimit(PICKER_PAGE_STEP);
+                  }}
+                >
+                  <X size={11} />
+                </button>
+              )}
+            </div>
+          </div>
+          <div
+            data-testid="slot-picker-list"
+            style={{
+              flex: 1,
+              minHeight: 0,
+              overflowY: 'auto',
+              padding: '8px 10px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+            }}
+          >
+            {pickerDisplayed.length === 0 ? (
+              <div style={{ padding: 20, textAlign: 'center', fontSize: 12.5, color: 'var(--text-muted)' }}>
+                Không tìm thấy điểm cầu phù hợp.
+              </div>
+            ) : (
+              <>
+                {pickerDisplayed.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className="ops-btn"
+                    style={{ justifyContent: 'space-between', minHeight: 38, padding: '6px 12px', width: '100%', flexShrink: 0 }}
+                    onClick={() => {
+                      onPlace?.(pickerCellIdx, { kind: 'participant', id: p.id }, p.name || p.id);
+                      closePickerModal();
+                    }}
+                  >
+                    <span style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {p.name || p.id}
+                    </span>
+                    <span className={`ops-badge ${p.online ? 'ops-badge--emerald' : ''}`}>
+                      {p.online ? 'Đang kết nối' : 'Chưa kết nối'}
+                    </span>
+                  </button>
+                ))}
+                {hasMorePicker && (
+                  <div
+                    data-testid="slot-picker-more"
+                    style={{
+                      marginTop: 2,
+                      paddingTop: 8,
+                      borderTop: '1px solid var(--border-subtle)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      fontSize: 11,
+                      color: 'var(--text-muted)',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <span>
+                      Đang hiển thị {pickerDisplayed.length} / {pickerMatches.length} điểm cầu
+                    </span>
+                    <button
+                      type="button"
+                      className="ops-btn ops-btn--sm"
+                      onClick={() => setPickerLimit((n) => n + PICKER_PAGE_STEP)}
+                    >
+                      Xem thêm
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
         </RmxModal>
       )}
 
@@ -610,7 +758,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
             style={{ minHeight: 42, justifyContent: 'center' }}
             onClick={() => {
               const pid = cells[cellMenuIdx];
-              if (pid) onTouchPick?.({ kind: 'cell', index: cellMenuIdx, label: byId[pid]?.name || pid });
+              if (pid) onTouchPick?.({ kind: 'cell', index: cellMenuIdx, label: byId.get(pid)?.name || pid });
               setCellMenuIdx(null);
             }}
           >
@@ -630,6 +778,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
         </RmxModal>
       )}
 
+      <ContextMenu open={menuState.open} x={menuState.x} y={menuState.y} items={menuState.items} onClose={closeMenu} />
     </section>
   );
 };

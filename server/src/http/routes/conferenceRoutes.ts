@@ -15,7 +15,10 @@ const PARTICIPANT_ACTIONS = new Set([
   'lecturer',
   'role',
   'giveFloor',
+  'dismissFloor',
   'stopPresentation',
+  'show',
+  'hide',
 ]);
 
 function parseIds(body: any): string[] {
@@ -23,6 +26,13 @@ function parseIds(body: any): string[] {
   const list = (Array.isArray(v) ? v : v != null ? [v] : []).map(String).filter(Boolean);
   if (!list.length) throw new HttpError(400, 'Chưa chọn thành viên nào');
   return list;
+}
+
+function clampNum(val: unknown, min: number, max: number): number | undefined {
+  if (val === undefined || val === null || val === '') return undefined;
+  const n = Number(val);
+  if (!Number.isFinite(n)) return undefined;
+  return Math.max(min, Math.min(max, Math.round(n)));
 }
 
 export function registerConferenceRoutes(r: ApiRouter, { hub, userOf }: ApiDeps) {
@@ -38,6 +48,11 @@ export function registerConferenceRoutes(r: ApiRouter, { hub, userOf }: ApiDeps)
   r.get('/api/mcus/:mcu/conferences', { perm: 'console' }, async ({ params, query }) => {
     mcuOf(hub, params);
     return query.refresh ? hub.refreshConferences(params.mcu) : hub.snapshotConferences(params.mcu);
+  });
+
+  // Generate quick PIN via Vinteo v2 (/api/v2/conferences/pin) — register before :conf param route
+  r.get('/api/mcus/:mcu/conferences/pin', { perm: 'console' }, async ({ params }) => {
+    return mcuOf(hub, params).adapter.generatePin();
   });
 
   r.get('/api/mcus/:mcu/conferences/:conf', { perm: 'console' }, async ({ params }) => {
@@ -74,27 +89,48 @@ export function registerConferenceRoutes(r: ApiRouter, { hub, userOf }: ApiDeps)
     )
   );
 
+  r.get('/api/mcus/:mcu/conferences/:conf/recording-config', { perm: 'console' }, ({ params }) =>
+    mcuOf(hub, params).adapter.getRecordingConfig(params.conf)
+  );
+
+  r.patch('/api/mcus/:mcu/conferences/:conf/recording-config', { perm: 'console' }, ({ req, params, body }) =>
+    hub.act(actCtx(req, params, 'recording.config.update', body), (a) =>
+      a.updateRecordingConfig(params.conf, body || {})
+    )
+  );
+
   r.post('/api/mcus/:mcu/conferences/:conf/lecturer-mode', { perm: 'console' }, ({ req, params, body }) =>
     hub.act(actCtx(req, params, body?.on ? 'lecturerMode.enable' : 'lecturerMode.disable'), (a) =>
       a.setLecturerMode(params.conf, !!body?.on)
     )
   );
 
-  r.post('/api/mcus/:mcu/conferences/:conf/lock', { perm: 'console' }, ({ req, params, body }) =>
-    hub.act(actCtx(req, params, body?.locked ? 'conference.lock' : 'conference.unlock'), (a) =>
-      a.updateConference(params.conf, { locked: !!body?.locked })
-    )
-  );
+  // Vinteo 2.42.4 Lock: maps onto openConference + pin + allowAnonymousCalls (never sends invalid `locked`)
+  r.post('/api/mcus/:mcu/conferences/:conf/lock', { perm: 'console' }, ({ req, params, body }) => {
+    const patch: Record<string, unknown> = {};
+    if (body?.openConference !== undefined) {
+      patch.openConference = Boolean(body.openConference);
+    } else if (body?.locked !== undefined) {
+      patch.openConference = !body.locked;
+    }
+    if (body?.allowAnonymousCalls !== undefined) {
+      patch.allowAnonymousCalls = Boolean(body.allowAnonymousCalls);
+    }
+    if (body?.pin !== undefined) {
+      const p = body.pin === null ? null : String(body.pin).trim();
+      patch.pin = p === '' ? null : p;
+    }
+    const locking = patch.openConference === false;
+    return hub.act(actCtx(req, params, locking ? 'conference.lock' : 'conference.unlock', patch), (a) =>
+      a.updateConference(params.conf, patch)
+    );
+  });
 
+  // Native Vinteo 2.42.4 mute-guests via notLecturer: true (and listAllParticipants fallback)
   r.post('/api/mcus/:mcu/conferences/:conf/mute-guests', { perm: 'console' }, ({ req, params, body }) =>
-    hub.act(actCtx(req, params, 'conference.muteGuests', { on: !!body?.on }), async (a) => {
-      const list = await a.listParticipants(params.conf);
-      const guests = (list.items || [])
-        .filter((p: { online?: boolean; isModerator?: boolean; isLecturer?: boolean }) => p.online && !p.isModerator && !p.isLecturer)
-        .map((p: { id: string | number }) => String(p.id));
-      if (guests.length > 0) await a.setMic(params.conf, guests, !body?.on);
-      return { ok: true, count: guests.length };
-    })
+    hub.act(actCtx(req, params, 'conference.muteGuests', { on: !!body?.on }), (a) =>
+      a.muteGuests(params.conf, !!body?.on)
+    )
   );
 
   r.post('/api/mcus/:mcu/conferences/:conf/presentation', { perm: 'console' }, ({ req, params, body }) =>
@@ -109,14 +145,98 @@ export function registerConferenceRoutes(r: ApiRouter, { hub, userOf }: ApiDeps)
     )
   );
 
-  r.put('/api/mcus/:mcu/conferences/:conf/media-config', { perm: 'console' }, ({ req, params, body }) =>
-    hub.act(actCtx(req, params, 'conference.mediaConfig', body), (a) =>
-      a.updateConference(params.conf, {
-        audioChannels: body?.audioChannels,
-        maxBandwidthTx: body?.maxBandwidthTx,
-        maxBandwidthRx: body?.maxBandwidthRx,
-        imageOverlay: body?.imageOverlay,
-      })
+  r.get('/api/mcus/:mcu/conferences/:conf/webcast-config', { perm: 'console' }, ({ params }) =>
+    mcuOf(hub, params).adapter.getWebcastConfig(params.conf)
+  );
+
+  r.patch('/api/mcus/:mcu/conferences/:conf/webcast-config', { perm: 'console' }, ({ req, params, body }) =>
+    hub.act(actCtx(req, params, 'webcast.config.update', body), (a) =>
+      a.updateWebcastConfig(params.conf, body || {})
+    )
+  );
+
+  r.get('/api/mcus/:mcu/conferences/:conf/webcast/requests', { perm: 'console' }, ({ params }) =>
+    mcuOf(hub, params).adapter.listWebcastParticipationRequests(params.conf)
+  );
+
+  r.post('/api/mcus/:mcu/conferences/:conf/webcast/requests/:account/accept', { perm: 'console' }, ({ req, params }) =>
+    hub.act(actCtx(req, params, 'webcast.request.accept', { account: params.account }), (a) =>
+      a.acceptWebcastParticipation(params.conf, params.account)
+    )
+  );
+
+  r.post('/api/mcus/:mcu/conferences/:conf/webcast/move/:account', { perm: 'console' }, ({ req, params }) =>
+    hub.act(actCtx(req, params, 'webcast.request.move', { account: params.account }), (a) =>
+      a.moveWebcastParticipant(params.conf, params.account)
+    )
+  );
+
+  // Vinteo 2.42.4 Media Config: only valid PatchConferenceNumber fields
+  r.put('/api/mcus/:mcu/conferences/:conf/media-config', { perm: 'console' }, ({ req, params, body }) => {
+    const patch: Record<string, unknown> = {};
+    const bw = clampNum(body?.anonymousBandwidth ?? body?.maxBandwidthTx, 64, 16384);
+    if (bw !== undefined) patch.anonymousBandwidth = bw;
+    if (typeof body?.anonymousResolution === 'string' && body.anonymousResolution.trim()) {
+      patch.anonymousResolution = body.anonymousResolution.trim();
+    }
+    const fps = clampNum(body?.anonymousFPS, 5, 60);
+    if (fps !== undefined) patch.anonymousFPS = fps;
+    for (const k of [
+      'micOff',
+      'reCall',
+      'displayWatermark',
+      'showSelfVideo',
+      'recordingIndication',
+      'autoLayout',
+      'cropVideo',
+    ] as const) {
+      if (body?.[k] !== undefined) patch[k] = Boolean(body[k]);
+    }
+    return hub.act(actCtx(req, params, 'conference.mediaConfig', patch), (a) =>
+      a.updateConference(params.conf, patch)
+    );
+  });
+
+  // Room Audio Channels (v2)
+  r.get('/api/mcus/:mcu/conferences/:conf/audio-channels', { perm: 'console' }, ({ params }) =>
+    mcuOf(hub, params).adapter.getConferenceAudioChannels(params.conf)
+  );
+
+  r.patch('/api/mcus/:mcu/conferences/:conf/audio-channels', { perm: 'console' }, ({ req, params, body }) =>
+    hub.act(actCtx(req, params, 'conference.audioChannels.update', body), (a) =>
+      a.updateConferenceAudioChannels(params.conf, body || {})
+    )
+  );
+
+  // Moderator (v2) & Conference Chat (v1)
+  r.get('/api/mcus/:mcu/conferences/:conf/moderator', { perm: 'console' }, ({ params }) =>
+    mcuOf(hub, params).adapter.getConferenceModerator(params.conf)
+  );
+
+  r.patch('/api/mcus/:mcu/conferences/:conf/moderator', { perm: 'console' }, ({ req, params, body }) =>
+    hub.act(actCtx(req, params, 'conference.moderator.update', body), (a) =>
+      a.setConferenceModerator(params.conf, body || {})
+    )
+  );
+
+  r.get('/api/mcus/:mcu/conferences/:conf/chat', { perm: 'console' }, ({ params, query }) =>
+    mcuOf(hub, params).adapter.listChatMessages(params.conf, {
+      limit: Number(query.limit) || 100,
+      offset: Number(query.offset) || 0,
+    })
+  );
+
+  r.post('/api/mcus/:mcu/conferences/:conf/chat', { perm: 'console' }, ({ req, params, body }) => {
+    const msg = String(body?.message ?? body?.text ?? '').trim();
+    if (!msg) throw new HttpError(400, 'Thiếu nội dung tin nhắn');
+    return hub.act(actCtx(req, params, 'conference.chat.send', { message: msg }), (a) =>
+      a.sendChatMessage(params.conf, msg, userOf(req) || 'Operator')
+    );
+  });
+
+  r.delete('/api/mcus/:mcu/conferences/:conf/chat/:msgId', { perm: 'console' }, ({ req, params }) =>
+    hub.act(actCtx(req, params, 'conference.chat.delete', { msgId: params.msgId }), (a) =>
+      a.deleteChatMessage(params.conf, params.msgId)
     )
   );
 
@@ -155,12 +275,94 @@ export function registerConferenceRoutes(r: ApiRouter, { hub, userOf }: ApiDeps)
         case 'giveFloor':
           await a.setMic(c, [list[0]], true);
           return a.setLecturer(c, list[0], true);
+        case 'dismissFloor':
+          return a.dismissFloorRequests(c, list);
         case 'stopPresentation':
-          return a.setPresentation(c, false);
+          for (const pid of list) {
+            await a.stopParticipantPresentation(c, pid);
+          }
+          return { ok: true, stopped: list };
+        case 'show':
+          return a.showParticipants(c, list);
+        case 'hide':
+          return a.hideParticipants(c, list);
         default:
           return null;
       }
     });
+  });
+
+  // Advanced Participant Controls (Part 3)
+  r.get('/api/mcus/:mcu/conferences/:conf/participants/:pid/settings', { perm: 'console' }, ({ params }) =>
+    mcuOf(hub, params).adapter.getParticipantSettings(params.conf, params.pid)
+  );
+
+  r.patch('/api/mcus/:mcu/conferences/:conf/participants/:pid/settings', { perm: 'console' }, ({ req, params, body }) =>
+    hub.act(actCtx(req, params, 'participant.settings.update', { pid: params.pid, ...body }), (a) =>
+      a.updateParticipantSettings(params.conf, params.pid, body || {})
+    )
+  );
+
+  r.patch('/api/mcus/:mcu/conferences/:conf/participants/:pid/watermark', { perm: 'console' }, ({ req, params, body }) => {
+    const watermark = String(body?.watermark ?? '').trim();
+    return hub.act(actCtx(req, params, 'participant.watermark.update', { pid: params.pid, watermark }), (a) =>
+      a.updateParticipantWatermark(params.conf, params.pid, watermark)
+    );
+  });
+
+  r.post('/api/mcus/:mcu/conferences/:conf/participants/:pid/titer', { perm: 'console' }, ({ req, params, body }) =>
+    hub.act(actCtx(req, params, 'participant.showTiter', { pid: params.pid }), (a) =>
+      a.showCaption(params.conf, params.pid, {
+        text: typeof body?.text === 'string' ? body.text.trim() : undefined,
+        duration: clampNum(body?.duration, 1, 120),
+      })
+    )
+  );
+
+  r.post('/api/mcus/:mcu/conferences/:conf/participants/:pid/status-bar', { perm: 'console' }, ({ req, params, body }) =>
+    hub.act(actCtx(req, params, 'participant.statusBar', { pid: params.pid }), (a) =>
+      a.showParticipantStatusBar(params.conf, params.pid, body || {})
+    )
+  );
+
+  r.get('/api/mcus/:mcu/conferences/:conf/participants/:pid/audio-channels', { perm: 'console' }, ({ params }) =>
+    mcuOf(hub, params).adapter.getParticipantAudioChannels(params.conf, params.pid)
+  );
+
+  r.patch('/api/mcus/:mcu/conferences/:conf/participants/:pid/audio-channels', { perm: 'console' }, ({ req, params, body }) =>
+    hub.act(actCtx(req, params, 'participant.audioChannels.update', { pid: params.pid, ...body }), (a) =>
+      a.updateParticipantAudioChannels(params.conf, params.pid, body || {})
+    )
+  );
+
+  r.get('/api/mcus/:mcu/conferences/:conf/participants/:pid/layout', { perm: 'console' }, ({ params }) =>
+    mcuOf(hub, params).adapter.getPersonalLayout(params.conf, params.pid)
+  );
+
+  r.post('/api/mcus/:mcu/conferences/:conf/participants/:pid/layout', { perm: 'console' }, ({ req, params, body }) => {
+    const layout = String(body?.layout ?? body?.mosaic ?? 'auto');
+    if (layout !== 'auto' && !MOSAICS[layout]) throw new HttpError(400, `Mã layout ${layout} không hợp lệ`);
+    return hub.act(actCtx(req, params, 'participant.personalLayout.set', { pid: params.pid, layout }), (a) =>
+      a.setPersonalLayout(params.conf, params.pid, {
+        layout,
+        cells: Array.isArray(body?.cells) ? body.cells : [],
+        lecturerFlags: Array.isArray(body?.lecturerFlags) ? body.lecturerFlags : undefined,
+        hideSelf: body?.hideSelf !== undefined ? Boolean(body.hideSelf) : undefined,
+      })
+    );
+  });
+
+  r.get('/api/mcus/:mcu/conferences/:conf/participants/:pid/snapshot', { perm: 'console' }, async ({ params, query, res }) => {
+    const adapter = mcuOf(hub, params).adapter;
+    const { contentType, buffer } = await adapter.fetchSnapshot(params.conf, params.pid, {
+      direction: query.direction === 'out' ? 'out' : 'in',
+    });
+    res.writeHead(200, {
+      'Content-Type': contentType || 'image/jpeg',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    res.end(buffer);
   });
 
   r.post('/api/mcus/:mcu/conferences/:conf/invite', { perm: 'console' }, ({ req, params, body }) => {
@@ -170,7 +372,7 @@ export function registerConferenceRoutes(r: ApiRouter, { hub, userOf }: ApiDeps)
       .filter(Boolean);
     if (!numbers.length) throw new HttpError(400, 'Chưa chọn ai để mời');
     return hub.act(actCtx(req, params, 'participant.invite', { numbers }), async (a) => {
-      const current = new Map((await a.listParticipants(params.conf)).items.map((p: any) => [p.id, p]));
+      const current = new Map((await a.listAllParticipants(params.conf)).items.map((p: any) => [p.id, p]));
       const fresh = numbers.filter((n: string) => !current.has(n));
       if (fresh.length) await a.addParticipants(params.conf, fresh);
       const toCall = numbers.filter((n: string) => !current.get(n)?.online);
@@ -318,7 +520,7 @@ export function registerConferenceRoutes(r: ApiRouter, { hub, userOf }: ApiDeps)
     const m = mcuOf(hub, params);
     const monitorName = (m.cfg.monitor?.displayName || 'Giám sát').trim().toLowerCase();
     return hub.act(actCtx(req, params, 'monitor.stop'), async (a) => {
-      const { items } = await a.listParticipants(params.conf, { limit: 500 });
+      const { items } = await a.listAllParticipants(params.conf);
       const targets = items.filter((p: any) => {
         const proto = String(p.protocol ?? '').toUpperCase();
         const name = String(p.name ?? '').trim().toLowerCase();

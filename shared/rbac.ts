@@ -54,4 +54,5 @@ export interface AuthUser {
   disabled: boolean;
   createdAt: number | null;
   lastLoginAt: number | null;
+  mustChangePassword?: boolean;
 }
