@@ -40,3 +40,7 @@ server/config.json
 *.njsproj
 *.sln
 *.sw?
+
+server/package-lock.json
+package-lock.json
+web/package-lock.json
