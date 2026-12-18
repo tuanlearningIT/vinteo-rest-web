@@ -36,7 +36,7 @@ export const VmrConfigModal: FC<VmrConfigModalProps> = ({ vmr, systemLocations, 
 
     return (
         <div
-            className="fixed inset-0 z-[var(--z-modal)] bg-[var(--surface-overlay)] flex items-center justify-center p-4"
+            className="fixed inset-0 z-[var(--z-modal)] bg-transparent flex items-center justify-center p-4"
             role="dialog"
             aria-modal="true"
             aria-label={t('calendar.vmrConfig.ariaLabel', { alias: vmr.alias })}
@@ -49,7 +49,7 @@ export const VmrConfigModal: FC<VmrConfigModalProps> = ({ vmr, systemLocations, 
             >
                 <div className="px-4 py-3 border-b border-[var(--cal-border)] flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                        <Server size={14} className="text-[var(--cal-accent-bg)]" aria-hidden="true" />
+                        <Server size={14} color="var(--icon-sky)" aria-hidden="true" />
                         <strong className="text-sm text-[var(--cal-text)]">
                             {t('calendar.vmrConfig.title', { alias: vmr.alias })}
                         </strong>

@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { PromptDialog } from '@/components/PromptDialog';
 import {
   useConferenceDetail,
@@ -23,7 +24,16 @@ import {
 import { LoginScreen } from '@/features/auth/LoginScreen';
 import { ClusterSidebar, ClusterStatusFooter } from '@/features/cluster';
 import { useResizableSidebars, useRoomTabs, useThemeMode, useTouchMode } from '@/hooks';
-import { AppHeader, RightStudioRail, RoomWorkspace, useRoomCallingState, type RoomWorkspaceActions } from '@/pages/ops-cockpit';
+import {
+  AppHeader,
+  ConferenceInfoModal,
+  ConferenceLockModal,
+  RightStudioRail,
+  RoomWorkspace,
+  useRoomCallingState,
+  type RoomConfigRequest,
+  type RoomWorkspaceActions,
+} from '@/pages/ops-cockpit';
 import { useSystemStatusQuery } from '@/queries';
 import { opsApi } from '@/services';
 import type {
@@ -85,6 +95,7 @@ interface CockpitWorkspaceRegionProps {
   startResizeRight: (e: ReactPointerEvent<HTMLDivElement>) => void;
   resetRightWidth: () => void;
   actions: RoomWorkspaceActions;
+  configRequest: RoomConfigRequest | null;
   run: <T>(label: string, fn: () => Promise<T>) => Promise<T | null>;
   say: (msg: string, level?: 'info' | 'warn' | 'error') => void;
 }
@@ -115,6 +126,7 @@ const CockpitWorkspaceRegion = memo(function CockpitWorkspaceRegion({
   startResizeRight,
   resetRightWidth,
   actions,
+  configRequest,
   run,
   say,
 }: CockpitWorkspaceRegionProps) {
@@ -129,7 +141,10 @@ const CockpitWorkspaceRegion = memo(function CockpitWorkspaceRegion({
   );
 
   // Derive a stable Set of online IDs so RightStudioRail / DirectoryTreePanel only re-render on join/leave
-  const onlineIdKey = useMemo(() => computeOnlineIdKey(parts), [parts]);
+  const onlineIdKey = useMemo(
+    () => (effectiveConf?.active ? computeOnlineIdKey(parts) : ''),
+    [effectiveConf?.active, parts]
+  );
   const onlineIdSet = useMemo(() => buildOnlineIdSet(onlineIdKey), [onlineIdKey]);
 
   const handleOptimisticDisconnect = useCallback(
@@ -267,6 +282,7 @@ const CockpitWorkspaceRegion = memo(function CockpitWorkspaceRegion({
           onToggleRight={toggleRight}
           actions={actions}
           callingState={callingState}
+          configRequest={configRequest}
           run={run}
           say={say}
         />
@@ -333,6 +349,17 @@ export default function App() {
   const [activeModule, setActiveModule] = useState<AdminModuleKey | null>(null);
   const [showChangePw, setShowChangePw] = useState(false);
   const [showCreateConfPrompt, setShowCreateConfPrompt] = useState(false);
+  const [infoConfId, setInfoConfId] = useState<string | null>(null);
+  const [confirmStopConfId, setConfirmStopConfId] = useState<string | null>(null);
+  const [lockTargetConf, setLockTargetConf] = useState<{
+    id: string;
+    openConf: boolean;
+    pin: string;
+    allowAnon: boolean;
+  } | null>(null);
+  const [lockModalBusy, setLockModalBusy] = useState(false);
+  const [roomConfigRequest, setRoomConfigRequest] = useState<RoomConfigRequest | null>(null);
+  const configSeqRef = useRef(0);
 
   const autoOpenedMcuRef = useRef('');
   const directoryRef = useRef(directory);
@@ -437,25 +464,45 @@ export default function App() {
     [deselectTab, selectTab]
   );
 
+  const openRoomConfigPanel = useCallback(
+    (cid: string, subTab: 'banner' | 'media') => {
+      selectTab(cid);
+      configSeqRef.current += 1;
+      setRoomConfigRequest({ confId: cid, subTab, seq: configSeqRef.current });
+    },
+    [selectTab]
+  );
+
   const sidebarConfAction = useMemo(
     () => ({
-      startStop: (cid: string, on: boolean) => {
-        void run(on ? t('room.actions.startRoom') : t('room.actions.stopRoom'), () =>
-          on ? opsApi.start(selectedMcu, cid) : opsApi.stop(selectedMcu, cid)
-        ).then(() => refreshMcuData(true));
+      onOpenInfo: (cid: string) => {
+        setInfoConfId(cid);
       },
-      lock: (cid: string, locked: boolean) => {
-        void run(locked ? t('room.actions.lockRoom') : t('room.actions.unlockRoom'), () =>
-          opsApi.lockConference(selectedMcu, cid, locked)
-        ).then(() => refreshMcuData(true));
+      startStop: (cid: string, on: boolean) => {
+        if (!on) {
+          setConfirmStopConfId(cid);
+          return;
+        }
+        void run(t('room.actions.startRoom'), () => opsApi.start(selectedMcu, cid)).then(() => {
+          void refreshMcuData(true);
+          if (cid === activeConfId) void roomStore.refreshDetail(selectedMcu, cid);
+        });
+      },
+      lock: (cid: string) => {
+        const target = confs.find((c) => String(c.id) === String(cid));
+        const currentlyLocked = !!(target?.locked || target?.openConference === false);
+        setLockTargetConf({
+          id: cid,
+          openConf: !currentlyLocked,
+          pin: target?.pin ?? '',
+          allowAnon: target?.allowAnonymousCalls !== false,
+        });
       },
       openBannerOverlay: (cid: string) => {
-        selectTab(cid);
-        window.dispatchEvent(new CustomEvent('ops:open-room-config'));
+        openRoomConfigPanel(cid, 'banner');
       },
       openSettings: (cid: string) => {
-        selectTab(cid);
-        window.dispatchEvent(new CustomEvent('ops:open-room-config'));
+        openRoomConfigPanel(cid, 'media');
       },
       deleteConf: (cid: string) => {
         void run(t('room.actions.deleteRoom'), () => opsApi.deleteConference(selectedMcu, cid)).then(() => {
@@ -464,7 +511,17 @@ export default function App() {
         });
       },
     }),
-    [selectedMcu, run, refreshMcuData, selectTab, closeTab, t]
+    [selectedMcu, activeConfId, confs, run, refreshMcuData, roomStore, openRoomConfigPanel, closeTab, t]
+  );
+
+  const infoConf = useMemo(
+    () => (infoConfId ? confs.find((c) => String(c.id) === String(infoConfId)) || null : null),
+    [infoConfId, confs]
+  );
+
+  const confirmStopConf = useMemo(
+    () => (confirmStopConfId ? confs.find((c) => String(c.id) === String(confirmStopConfId)) || null : null),
+    [confirmStopConfId, confs]
   );
 
   const actions: RoomWorkspaceActions = useMemo(
@@ -754,7 +811,7 @@ export default function App() {
   if (booting) {
     return (
       <div style={{ height: 'calc(100vh / var(--ui-zoom, 1))', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, color: 'var(--text-muted)', fontSize: 13 }}>
-        <Loader2 size={16} className="ops-spin" />
+        <Loader2 size={16} color="var(--icon-sky)" className="ops-spin" />
         {t('app.booting')}
       </div>
     );
@@ -872,6 +929,7 @@ export default function App() {
           startResizeRight={startResizeRight}
           resetRightWidth={resetRightWidth}
           actions={actions}
+          configRequest={roomConfigRequest}
           run={run}
           say={say}
         />
@@ -933,6 +991,72 @@ export default function App() {
               await refreshMcuData(true);
               selectTab(String(created.id));
             }
+          }}
+        />
+      )}
+
+      {infoConf && (
+        <ConferenceInfoModal
+          conf={infoConf}
+          isOpenInWorkspace={String(activeConfId) === String(infoConf.id)}
+          onOpenRoom={() => selectTab(String(infoConf.id))}
+          onClose={() => setInfoConfId(null)}
+        />
+      )}
+
+      {lockTargetConf && selectedMcu && (
+        <ConferenceLockModal
+          mcuId={selectedMcu}
+          openConf={lockTargetConf.openConf}
+          pin={lockTargetConf.pin}
+          allowAnon={lockTargetConf.allowAnon}
+          busy={lockModalBusy}
+          onChangeOpenConf={(openConf) =>
+            setLockTargetConf((cur) => (cur ? { ...cur, openConf } : cur))
+          }
+          onChangePin={(pin) =>
+            setLockTargetConf((cur) => (cur ? { ...cur, pin } : cur))
+          }
+          onChangeAllowAnon={(allowAnon) =>
+            setLockTargetConf((cur) => (cur ? { ...cur, allowAnon } : cur))
+          }
+          onClose={() => setLockTargetConf(null)}
+          onApply={async (opts) => {
+            const targetId = lockTargetConf.id;
+            const isLocking = opts.locked ?? opts.openConference === false;
+            setLockModalBusy(true);
+            try {
+              await run(isLocking ? t('room.actions.updateSecurity') : t('room.actions.unlockRoom'), () =>
+                opsApi.lockConference(selectedMcu, targetId, opts)
+              );
+              await Promise.all([
+                refreshMcuData(true),
+                targetId === activeConfId ? roomStore.refreshDetail(selectedMcu, targetId) : Promise.resolve(),
+              ]);
+              setLockTargetConf(null);
+            } finally {
+              setLockModalBusy(false);
+            }
+          }}
+          say={say}
+        />
+      )}
+
+      {confirmStopConf && selectedMcu && (
+        <ConfirmDialog
+          title={t('room.stopRoomConfirmTitle')}
+          message={t('room.stopRoomConfirmMsg', { name: confirmStopConf.name || confirmStopConf.id })}
+          confirmLabel={t('room.stopRoomConfirmBtn')}
+          danger
+          onCancel={() => setConfirmStopConfId(null)}
+          onConfirm={async () => {
+            const targetId = String(confirmStopConf.id);
+            setConfirmStopConfId(null);
+            await run(t('room.actions.stopRoom'), () => opsApi.stop(selectedMcu, targetId));
+            await Promise.all([
+              refreshMcuData(true),
+              targetId === activeConfId ? roomStore.refreshDetail(selectedMcu, targetId) : Promise.resolve(),
+            ]);
           }}
         />
       )}

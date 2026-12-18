@@ -387,6 +387,23 @@ export class McuHub {
     }
   }
 
+  undismissParticipants(mcuId: string, confId: string, ids: string[]): void {
+    if (!ids.length) return;
+    const key = `${mcuId}:${confId}`;
+    const set = this.dismissedParticipants.get(key);
+    if (!set) return;
+    for (const raw of ids) {
+      const s = String(raw ?? '').trim();
+      if (!s) continue;
+      set.delete(s);
+      if (!EPHEMERAL_WEBRTC_ID_RE.test(s)) {
+        const canon = canonicalCallTargetId(s);
+        if (canon) set.delete(canon);
+      }
+    }
+    if (set.size === 0) this.dismissedParticipants.delete(key);
+  }
+
   dismissFloorRequests(mcuId: string, confId: string, ids: string[]): void {
     if (!ids.length) return;
     const key = `${mcuId}:${confId}`;

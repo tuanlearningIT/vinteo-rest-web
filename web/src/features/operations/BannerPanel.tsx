@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FC } from 'react';
+import { useCallback, useEffect, useRef, useState, type FC } from 'react';
 import {
   Circle,
   Headphones,
@@ -47,6 +47,7 @@ export interface BannerPanelProps {
   onToggleRecording?: (on: boolean) => Promise<void> | void;
   onSendMessage: (text: string, ids?: string[], style?: BannerStyleOptions) => Promise<boolean | void>;
   onSaveMediaConfig?: (cfg: ConferenceMediaConfig) => Promise<void>;
+  requestedSubTab?: { confId: string; subTab: 'banner' | 'media'; seq: number } | null;
   say?: (msg: string, level?: 'info' | 'warn' | 'error') => void;
 }
 
@@ -78,10 +79,12 @@ export const BannerPanel: FC<BannerPanelProps> = ({
   onToggleRecording,
   onSendMessage,
   onSaveMediaConfig,
+  requestedSubTab = null,
   say,
 }) => {
   const { t } = useTranslation();
   const [subTab, setSubTab] = useState<'banner' | 'media' | 'recording' | 'modchat'>('banner');
+  const lastHandledReqSeqRef = useRef<number>(0);
 
   // 1. Banner state
   const [bannerText, setBannerText] = useState('');
@@ -145,6 +148,17 @@ export const BannerPanel: FC<BannerPanelProps> = ({
   }, [conf.id, conf.anonymousBandwidth, conf.anonymousResolution, conf.anonymousFPS, conf.micOff, conf.reCall, conf.displayWatermark, conf.showSelfVideo, conf.autoLayout, conf.cropVideo, conf.recordingIndication, conf.maxBandwidthTx]);
 
   const confId = String(conf.id);
+
+  useEffect(() => {
+    if (!requestedSubTab || requestedSubTab.confId !== confId) return;
+    if (lastHandledReqSeqRef.current === requestedSubTab.seq) return;
+    lastHandledReqSeqRef.current = requestedSubTab.seq;
+    const targetSubTab = requestedSubTab.subTab;
+    const timer = window.setTimeout(() => {
+      setSubTab(targetSubTab);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [requestedSubTab, confId]);
 
   const loadMediaExtras = useCallback(async () => {
     if (!mcuId || !confId) return;
@@ -215,21 +229,24 @@ export const BannerPanel: FC<BannerPanelProps> = ({
           className={`ops-segmented__btn${subTab === 'banner' ? ' ops-segmented__btn--active' : ''}`}
           onClick={() => setSubTab('banner')}
         >
-          <MessageSquare size={11} /> {t('operations.bannerSubTabs.banner')}
+          <MessageSquare size={11} color="var(--icon-sky)" />
+          <span>{t('operations.bannerSubTabs.banner')}</span>
         </button>
         <button
           type="button"
           className={`ops-segmented__btn${subTab === 'media' ? ' ops-segmented__btn--active' : ''}`}
           onClick={() => setSubTab('media')}
         >
-          <SlidersHorizontal size={11} /> {t('operations.bannerSubTabs.media')}
+          <SlidersHorizontal size={11} color="var(--icon-indigo)" />
+          <span>{t('operations.bannerSubTabs.media')}</span>
         </button>
         <button
           type="button"
           className={`ops-segmented__btn${subTab === 'recording' ? ' ops-segmented__btn--active' : ''}`}
           onClick={() => setSubTab('recording')}
         >
-          <Video size={11} /> {t('operations.bannerSubTabs.recording')}
+          <Video size={11} color={conf.recording ? 'var(--icon-red)' : 'var(--icon-teal)'} />
+          <span>{t('operations.bannerSubTabs.recording')}</span>
           {conf.recording && <Circle size={7} fill="var(--status-danger)" color="var(--status-danger)" />}
         </button>
         <button
@@ -237,7 +254,8 @@ export const BannerPanel: FC<BannerPanelProps> = ({
           className={`ops-segmented__btn${subTab === 'modchat' ? ' ops-segmented__btn--active' : ''}`}
           onClick={() => setSubTab('modchat')}
         >
-          <ShieldCheck size={11} /> {t('operations.bannerSubTabs.modchat')}
+          <ShieldCheck size={11} color="var(--icon-amber)" />
+          <span>{t('operations.bannerSubTabs.modchat')}</span>
         </button>
       </div>
 
@@ -245,7 +263,7 @@ export const BannerPanel: FC<BannerPanelProps> = ({
       {subTab === 'banner' && (
         <div className="ops-subpanel" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 12 }}>
-            <MessageSquare size={13} color="var(--text-accent)" />
+            <MessageSquare size={13} color="var(--icon-sky)" />
             {t('operations.bannerHeading')}
           </div>
           <form
@@ -354,7 +372,7 @@ export const BannerPanel: FC<BannerPanelProps> = ({
           <div className="ops-subpanel" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 12 }}>
-                <SlidersHorizontal size={13} color="var(--text-accent)" />
+                <SlidersHorizontal size={13} color="var(--icon-indigo)" />
                 {t('operations.mediaSectionTitle')}
               </span>
               <span className="ops-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>#{conf.number || conf.id}</span>
@@ -439,9 +457,9 @@ export const BannerPanel: FC<BannerPanelProps> = ({
           <div className="ops-subpanel" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 12 }}>
-                <Headphones size={13} color="var(--text-accent)" />
+                <Headphones size={13} color="var(--icon-teal)" />
                 {t('operations.audioChannelsTitle')}
-                {loadingSub && <Loader2 size={11} className="ops-spin" />}
+                {loadingSub && <Loader2 size={11} color="var(--icon-sky)" className="ops-spin" />}
               </span>
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, cursor: 'pointer' }}>
                 <input
@@ -475,7 +493,7 @@ export const BannerPanel: FC<BannerPanelProps> = ({
                         })
                       }
                     >
-                      <Trash2 size={10} />
+                      <Trash2 size={10} color="var(--icon-red)" />
                     </button>
                   </div>
                 ))
@@ -536,7 +554,7 @@ export const BannerPanel: FC<BannerPanelProps> = ({
         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 1fr) minmax(300px, 1.4fr)', gap: 8 }}>
           <div className="ops-subpanel" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 12 }}>
-              <ShieldCheck size={13} color="var(--text-accent)" /> {t('operations.modSectionTitle')}
+              <ShieldCheck size={13} color="var(--icon-amber)" /> {t('operations.modSectionTitle')}
             </div>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11.5 }}>
               <span style={{ color: 'var(--text-secondary)' }}>{t('operations.modPrimaryLabel')}</span>
@@ -584,10 +602,10 @@ export const BannerPanel: FC<BannerPanelProps> = ({
           <div className="ops-subpanel" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 12 }}>
-                <MessageSquare size={13} color="var(--text-accent)" /> {t('operations.chatSectionTitle', { count: chatMsgs.length })}
+                <MessageSquare size={13} color="var(--icon-sky)" /> {t('operations.chatSectionTitle', { count: chatMsgs.length })}
               </span>
               <button type="button" className="ops-btn ops-btn--xs" onClick={() => void loadModChat()}>
-                <RefreshCw size={10} />
+                <RefreshCw size={10} color="var(--icon-sky)" />
               </button>
             </div>
             <div style={{ flex: 1, minHeight: 90, maxHeight: 150, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4, padding: 4, backgroundColor: 'var(--surface-sub)' }}>
@@ -611,7 +629,7 @@ export const BannerPanel: FC<BannerPanelProps> = ({
                         setChatMsgs((cur) => cur.filter((x) => x.id !== m.id));
                       }}
                     >
-                      <Trash2 size={10} />
+                      <Trash2 size={10} color="var(--icon-red)" />
                     </button>
                   </div>
                 ))

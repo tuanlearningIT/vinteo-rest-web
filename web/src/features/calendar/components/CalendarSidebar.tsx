@@ -114,13 +114,13 @@ export const CalendarSidebar: FC<CalendarSidebarProps> = ({
                 {
                     id: 'toggle-ep',
                     label: visible ? t('calendar.sidebar.hideEndpoint') : t('calendar.sidebar.showEndpoint'),
-                    icon: visible ? <EyeOff size={13} /> : <Eye size={13} />,
+                    icon: visible ? <EyeOff size={13} color="var(--icon-amber)" /> : <Eye size={13} color="var(--icon-sky)" />,
                     onSelect: () => onToggleEndpoint(ep.id),
                 },
                 {
                     id: 'copy-ep-addr',
                     label: t('calendar.sidebar.copyEndpointAddr'),
-                    icon: <Copy size={13} />,
+                    icon: <Copy size={13} color="var(--icon-indigo)" />,
                     hint: ep.address,
                     onSelect: () => void navigator.clipboard?.writeText(ep.address),
                 },
@@ -147,13 +147,13 @@ export const CalendarSidebar: FC<CalendarSidebarProps> = ({
             {
                 id: 'solo-vmr',
                 label: t('calendar.sidebar.soloVmr'),
-                icon: <Focus size={13} />,
+                icon: <Focus size={13} color="var(--icon-sky)" />,
                 onSelect: () => onSoloVmr(vmr.id),
             },
             {
                 id: 'toggle-vmr',
                 label: visible ? t('calendar.sidebar.hideVmr') : t('calendar.sidebar.showVmr'),
-                icon: visible ? <EyeOff size={13} /> : <Eye size={13} />,
+                icon: visible ? <EyeOff size={13} color="var(--icon-amber)" /> : <Eye size={13} color="var(--icon-sky)" />,
                 onSelect: () => onToggleVmr(vmr.id),
             },
             ...(isStatic && onOpenOpsConsole
@@ -161,7 +161,7 @@ export const CalendarSidebar: FC<CalendarSidebarProps> = ({
                       {
                           id: 'open-vmr-ops',
                           label: t('calendar.sidebar.openInConsole'),
-                          icon: <ExternalLink size={13} />,
+                          icon: <ExternalLink size={13} color="var(--icon-sky)" />,
                           onSelect: () => onOpenOpsConsole(vmr.alias),
                       } satisfies ContextMenuEntry,
                   ]
@@ -169,7 +169,7 @@ export const CalendarSidebar: FC<CalendarSidebarProps> = ({
             {
                 id: 'copy-vmr-alias',
                 label: t('calendar.sidebar.copyVmrAlias'),
-                icon: <Copy size={13} />,
+                icon: <Copy size={13} color="var(--icon-indigo)" />,
                 hint: vmr.alias,
                 onSelect: () => void navigator.clipboard?.writeText(vmr.alias),
             },
@@ -177,7 +177,7 @@ export const CalendarSidebar: FC<CalendarSidebarProps> = ({
             {
                 id: 'vmr-color-sub',
                 label: t('calendar.sidebar.changeColor'),
-                icon: <Palette size={13} />,
+                icon: <Palette size={13} color="var(--icon-indigo)" />,
                 children: colorChildren,
             },
             ...(isStatic
@@ -185,7 +185,7 @@ export const CalendarSidebar: FC<CalendarSidebarProps> = ({
                       {
                           id: 'cfg-vmr',
                           label: t('calendar.sidebar.configureVmr'),
-                          icon: <Settings size={13} />,
+                          icon: <Settings size={13} color="var(--icon-indigo)" />,
                           onSelect: () => onConfigureVmr(vmr),
                       } satisfies ContextMenuEntry,
                   ]
@@ -262,7 +262,7 @@ export const CalendarSidebar: FC<CalendarSidebarProps> = ({
                             className="w-full flex items-center justify-between px-1 py-1 bg-transparent border-0 text-[11px] font-bold uppercase tracking-wider text-[var(--cal-text-muted)] cursor-pointer hover:text-[var(--cal-text)]"
                         >
                             <span className="inline-flex items-center gap-1.5">
-                                <Video size={12} /> {t('calendar.sidebar.staticVmrs', { count: staticVmrs.length })}
+                                <Video size={12} color="var(--icon-teal)" /> {t('calendar.sidebar.staticVmrs', { count: staticVmrs.length })}
                             </span>
                             {staticOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                         </button>
@@ -417,7 +417,7 @@ export const CalendarSidebar: FC<CalendarSidebarProps> = ({
                             className="w-full flex items-center justify-between px-1 py-1 bg-transparent border-0 text-[11px] font-bold uppercase tracking-wider text-[var(--cal-text-muted)] cursor-pointer hover:text-[var(--cal-text)]"
                         >
                             <span className="inline-flex items-center gap-1.5">
-                                <Layers size={12} /> {t('calendar.sidebar.dynamicPool')}
+                                <Layers size={12} color="var(--icon-indigo)" /> {t('calendar.sidebar.dynamicPool')}
                             </span>
                             {poolOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                         </button>
@@ -462,7 +462,7 @@ export const CalendarSidebar: FC<CalendarSidebarProps> = ({
                             className="w-full flex items-center justify-between px-1 py-1 bg-transparent border-0 text-[11px] font-bold uppercase tracking-wider text-[var(--cal-text-muted)] cursor-pointer hover:text-[var(--cal-text)]"
                         >
                             <span className="inline-flex items-center gap-1.5">
-                                <Cpu size={12} /> {t('calendar.sidebar.endpoints', { count: endpoints.length })}
+                                <Cpu size={12} color="var(--icon-sky)" /> {t('calendar.sidebar.endpoints', { count: endpoints.length })}
                             </span>
                             {endpointsOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                         </button>
@@ -519,7 +519,7 @@ export const CalendarSidebar: FC<CalendarSidebarProps> = ({
                             className="w-full flex items-center justify-between px-1 py-1 bg-transparent border-0 text-[11px] font-bold uppercase tracking-wider text-[var(--cal-text-muted)] cursor-pointer hover:text-[var(--cal-text)]"
                         >
                             <span className="inline-flex items-center gap-1.5">
-                                <Calendar size={12} /> {t('calendar.sidebar.otherCalendars')}
+                                <Calendar size={12} color="var(--icon-emerald)" /> {t('calendar.sidebar.otherCalendars')}
                             </span>
                             {otherCalOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                         </button>

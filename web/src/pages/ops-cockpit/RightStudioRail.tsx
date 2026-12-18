@@ -194,7 +194,7 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}>
-                      <FileText size={12} color="var(--text-accent)" />
+                      <FileText size={12} color="var(--icon-indigo)" />
                       <div style={{ minWidth: 0, flex: 1 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                           <span

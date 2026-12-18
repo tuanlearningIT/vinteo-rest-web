@@ -24,7 +24,7 @@ export const SecurityLogsView: FC = () => {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1, minHeight: 0 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 13 }}>
-          <ShieldAlert size={14} color="var(--status-warning-end)" />
+          <ShieldAlert size={14} color="var(--icon-red)" />
           {t('admin.securityLogs.title')}
         </span>
       </div>

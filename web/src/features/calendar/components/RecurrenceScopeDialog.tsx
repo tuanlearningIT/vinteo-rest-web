@@ -24,7 +24,7 @@ export const RecurrenceScopeDialog: FC<RecurrenceScopeDialogProps> = ({
 
     return (
         <div
-            className="fixed inset-0 z-[var(--z-dialog)] bg-[var(--surface-overlay)] flex items-center justify-center p-4"
+            className="fixed inset-0 z-[var(--z-dialog)] bg-transparent flex items-center justify-center p-4"
             role="dialog"
             aria-modal="true"
             aria-label={t('calendar.recurrenceScope.dialogTitle', { action: actionLabel })}
@@ -39,7 +39,7 @@ export const RecurrenceScopeDialog: FC<RecurrenceScopeDialogProps> = ({
             >
                 <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                        <Repeat size={14} className="text-[var(--cal-accent-bg)]" aria-hidden="true" />
+                        <Repeat size={14} color="var(--icon-indigo)" aria-hidden="true" />
                         <strong className="text-sm text-[var(--cal-text)]">
                             {t('calendar.recurrenceScope.dialogTitle', { action: actionLabel })}
                         </strong>

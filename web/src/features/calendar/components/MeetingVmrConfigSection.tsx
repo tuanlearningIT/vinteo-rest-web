@@ -1,5 +1,5 @@
 import { useMemo, useState, type FC } from 'react';
-import { Check, Clock, Dice5, MessageSquare, PhoneOutgoing, Plus, Search, Shield, Trash2, Video, X } from 'lucide-react';
+import { Check, CircleDot, Clock, Dice5, MessageSquare, PhoneOutgoing, Plus, Search, Shield, Trash2, Video, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { SmartLayoutPicker } from '@/components/SmartLayoutPicker';
 import { generateDynamicVmrAlias, generateRandomPin } from '@/services/pexipSchedulerApi';
@@ -34,6 +34,8 @@ interface MeetingVmrConfigSectionProps {
     onKeepOpenWhileActiveChange: (val: boolean) => void;
     lobbyEnabled: boolean;
     onLobbyEnabledChange: (val: boolean) => void;
+    autoRecord: boolean;
+    onAutoRecordChange: (val: boolean) => void;
     bannerText: string;
     onBannerTextChange: (val: string) => void;
     hostPin: string;
@@ -76,6 +78,8 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
     onKeepOpenWhileActiveChange,
     lobbyEnabled,
     onLobbyEnabledChange,
+    autoRecord,
+    onAutoRecordChange,
     bannerText,
     onBannerTextChange,
     hostPin,
@@ -139,7 +143,7 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
             <div className="p-3 bg-[var(--cal-cell-muted)] border border-[var(--cal-border)] flex flex-col gap-2.5 min-w-0">
                 <div className="flex items-center justify-between flex-wrap gap-2">
                     <span className="font-bold text-[var(--cal-text)] inline-flex items-center gap-1.5">
-                        <Video size={13} className="text-[var(--cal-accent-bg)]" aria-hidden="true" />
+                        <Video size={13} color="var(--icon-teal)" aria-hidden="true" />
                         {t('calendar.modal.vmr.sectionTitle')}
                     </span>
                     <div className="inline-flex border border-[var(--cal-border)]">
@@ -199,7 +203,7 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                             onClick={() => onDynamicAliasChange(generateDynamicVmrAlias())}
                             className="h-8 px-2.5 shrink-0 inline-flex items-center gap-1 border border-[var(--cal-border)] bg-[var(--cal-surface)] text-[var(--cal-text-secondary)] hover:bg-[var(--cal-hover)] cursor-pointer"
                         >
-                            <Dice5 size={13} aria-hidden="true" /> {t('calendar.modal.vmr.generateAliasBtn')}
+                            <Dice5 size={13} color="var(--icon-indigo)" aria-hidden="true" /> {t('calendar.modal.vmr.generateAliasBtn')}
                         </button>
                     </div>
                 )}
@@ -269,7 +273,7 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                     )}
 
                     <div className="flex items-center gap-1.5 h-7 px-2 bg-[var(--cal-cell)] border border-[var(--cal-border)] focus-within:border-[var(--cal-accent-bg)]">
-                        <Search size={12} className="text-[var(--cal-text-muted)] shrink-0" aria-hidden="true" />
+                        <Search size={12} color="var(--icon-sky)" className="shrink-0" aria-hidden="true" />
                         <input
                             type="text"
                             value={epQuery}
@@ -288,7 +292,7 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                                 aria-label={t('calendar.modal.vmr.clearSearchAria')}
                                 className="border-0 bg-transparent p-0 text-[var(--cal-text-muted)] hover:text-[var(--cal-text)] cursor-pointer inline-flex"
                             >
-                                <X size={11} aria-hidden="true" />
+                                <X size={11} color="var(--icon-red)" aria-hidden="true" />
                             </button>
                         )}
                     </div>
@@ -321,7 +325,7 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                                                 }`}
                                             >
                                                 <span className="inline-flex items-center gap-1 min-w-0 flex-1">
-                                                    {picked && <Check size={11} className="shrink-0 text-[var(--cal-accent-bg)]" aria-hidden="true" />}
+                                                    {picked && <Check size={11} color="var(--icon-emerald)" className="shrink-0" aria-hidden="true" />}
                                                     <span className="truncate">{ep.name}</span>
                                                 </span>
                                                 <span className="font-mono text-[9.5px] opacity-70 shrink-0">
@@ -359,7 +363,7 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
 
             <div className="p-3 bg-[var(--cal-cell-muted)] border border-[var(--cal-border)] flex flex-col gap-2.5 min-w-0">
                 <span className="font-bold text-[var(--cal-text)] inline-flex items-center gap-1.5">
-                    <Clock size={13} className="text-[var(--cal-accent-bg)]" aria-hidden="true" />
+                    <Clock size={13} color="var(--icon-orange)" aria-hidden="true" />
                     {t('calendar.modal.vmr.lifecycleTitle')}
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -423,15 +427,24 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                             checked={lobbyEnabled}
                             onChange={(e) => onLobbyEnabledChange(e.target.checked)}
                         />
-                        <Shield size={12} aria-hidden="true" />
+                        <Shield size={12} color="var(--icon-amber)" aria-hidden="true" />
                         <span>{t('calendar.modal.vmr.lobbyEnabled')}</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 text-[var(--cal-text-secondary)] cursor-pointer">
+                        <input
+                            type="checkbox"
+                            checked={autoRecord}
+                            onChange={(e) => onAutoRecordChange(e.target.checked)}
+                        />
+                        <CircleDot size={13} color="var(--icon-red)" aria-hidden="true" />
+                        <span>{t('calendar.modal.vmr.autoRecord')}</span>
                     </label>
                 </div>
             </div>
 
             <div className="p-3 bg-[var(--cal-cell-muted)] border border-[var(--cal-border)] flex flex-col gap-2.5 min-w-0">
                 <span className="font-bold text-[var(--cal-text)] inline-flex items-center gap-1.5">
-                    <PhoneOutgoing size={13} className="text-[var(--cal-accent-bg)]" aria-hidden="true" />
+                    <PhoneOutgoing size={13} color="var(--icon-sky)" aria-hidden="true" />
                     {t('calendar.modal.vmr.configSectionTitle')}
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -452,7 +465,7 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                                 title={t('calendar.modal.vmr.generateHostPinTitle')}
                                 aria-label={t('calendar.modal.vmr.generateHostPinTitle')}
                             >
-                                <Dice5 size={12} aria-hidden="true" />
+                                <Dice5 size={12} color="var(--icon-indigo)" aria-hidden="true" />
                             </button>
                         </div>
                     </label>
@@ -474,7 +487,7 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                                 title={t('calendar.modal.vmr.generateGuestPinTitle')}
                                 aria-label={t('calendar.modal.vmr.generateGuestPinTitle')}
                             >
-                                <Dice5 size={12} aria-hidden="true" />
+                                <Dice5 size={12} color="var(--icon-indigo)" aria-hidden="true" />
                             </button>
                         </div>
                     </label>
@@ -525,7 +538,7 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
 
                 <div className="flex flex-col gap-1 min-w-0">
                     <span className="text-[11px] text-[var(--cal-text-muted)] inline-flex items-center gap-1">
-                        <MessageSquare size={11} aria-hidden="true" />
+                        <MessageSquare size={11} color="var(--icon-sky)" aria-hidden="true" />
                         {t('calendar.modal.vmr.bannerLabel')}
                     </span>
                     <input
@@ -562,7 +575,7 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                             onClick={onAddAutoDialout}
                             className="h-8 px-2.5 shrink-0 inline-flex items-center gap-1 border border-[var(--cal-border)] bg-[var(--cal-surface)] text-[var(--cal-text)] cursor-pointer"
                         >
-                            <Plus size={11} aria-hidden="true" /> {t('calendar.modal.vmr.addBtn')}
+                            <Plus size={11} color="var(--icon-emerald)" aria-hidden="true" /> {t('calendar.modal.vmr.addBtn')}
                         </button>
                     </div>
                     {autoDialouts.length > 0 && (
@@ -582,7 +595,7 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                                         aria-label={t('calendar.modal.vmr.removeAutoDialAria', { addr: target.address })}
                                         className="border-0 bg-transparent text-[var(--status-danger)] cursor-pointer p-0"
                                     >
-                                        <Trash2 size={10} aria-hidden="true" />
+                                        <Trash2 size={10} color="var(--icon-red)" aria-hidden="true" />
                                     </button>
                                 </span>
                             ))}

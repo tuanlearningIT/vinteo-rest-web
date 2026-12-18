@@ -85,7 +85,7 @@ export const EventContextMenu: FC<EventContextMenuProps> = ({
             list.push({
                 id: 'open-now',
                 label: t('calendar.contextMenu.openNow'),
-                icon: <Play size={14} strokeWidth={1.9} />,
+                icon: <Play size={14} strokeWidth={1.9} color="var(--icon-emerald)" />,
                 disabled: !flags.canOpenNow,
                 onSelect: () => onOpenRoomNow(event),
             });
@@ -94,7 +94,7 @@ export const EventContextMenu: FC<EventContextMenuProps> = ({
             list.push({
                 id: 'open-console',
                 label: t('calendar.contextMenu.openOpsConsole'),
-                icon: <ExternalLink size={14} strokeWidth={1.9} />,
+                icon: <ExternalLink size={14} strokeWidth={1.9} color="var(--icon-sky)" />,
                 disabled: !flags.canOpenOpsConsole,
                 onSelect: () => onOpenOpsConsole(event.vmrAlias),
             });
@@ -103,7 +103,7 @@ export const EventContextMenu: FC<EventContextMenuProps> = ({
             list.push({
                 id: 'extend-15m',
                 label: t('calendar.contextMenu.extend15m'),
-                icon: <Clock size={14} strokeWidth={1.9} />,
+                icon: <Clock size={14} strokeWidth={1.9} color="var(--icon-orange)" />,
                 disabled: !flags.canExtend,
                 onSelect: () => onExtend15m(event),
             });
@@ -112,7 +112,7 @@ export const EventContextMenu: FC<EventContextMenuProps> = ({
             list.push({
                 id: 'duplicate',
                 label: t('calendar.contextMenu.duplicate'),
-                icon: <CopyPlus size={14} strokeWidth={1.9} />,
+                icon: <CopyPlus size={14} strokeWidth={1.9} color="var(--icon-indigo)" />,
                 onSelect: () => onDuplicate(event),
             });
         }
@@ -120,7 +120,7 @@ export const EventContextMenu: FC<EventContextMenuProps> = ({
             list.push({
                 id: 'copy-alias',
                 label: t('calendar.contextMenu.copyAlias'),
-                icon: <Copy size={14} strokeWidth={1.9} />,
+                icon: <Copy size={14} strokeWidth={1.9} color="var(--icon-indigo)" />,
                 hint: event.vmrAlias,
                 dividerAfter: true,
                 onSelect: () => void navigator.clipboard?.writeText(event.vmrAlias),
@@ -132,13 +132,13 @@ export const EventContextMenu: FC<EventContextMenuProps> = ({
         list.push({
             id: 'edit',
             label: t('calendar.contextMenu.edit'),
-            icon: <Edit3 size={14} strokeWidth={1.9} />,
+            icon: <Edit3 size={14} strokeWidth={1.9} color="var(--icon-amber)" />,
             onSelect: () => onEdit(event),
         });
         list.push({
             id: 'delete',
             label: t('calendar.contextMenu.delete'),
-            icon: <Trash2 size={14} strokeWidth={1.9} />,
+            icon: <Trash2 size={14} strokeWidth={1.9} color="var(--icon-red)" />,
             danger: true,
             onSelect: () => onDelete(event),
         });
@@ -352,7 +352,7 @@ export const EventContextMenu: FC<EventContextMenuProps> = ({
                                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-tab-hover)] cursor-pointer'
                         }`}
                     >
-                        <RotateCcw size={11} />
+                        <RotateCcw size={11} color="var(--icon-orange)" />
                         <span>{t('calendar.contextMenu.resetVmrColor')}</span>
                     </button>
                 </div>

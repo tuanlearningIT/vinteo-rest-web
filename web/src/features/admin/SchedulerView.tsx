@@ -301,7 +301,7 @@ export const SchedulerView: FC<SchedulerViewProps> = ({ mcuId, confs, say, onOpe
               setModeTab('mcu');
             }}
           >
-            <Server size={12} /> {t('admin.scheduler.tabMcu', { count: mcuSchedules.length })}
+            <Server size={12} color="var(--icon-sky)" /> {t('admin.scheduler.tabMcu', { count: mcuSchedules.length })}
           </button>
           <button
             type="button"
@@ -311,14 +311,14 @@ export const SchedulerView: FC<SchedulerViewProps> = ({ mcuId, confs, say, onOpe
               setModeTab('console');
             }}
           >
-            <CalendarDays size={12} /> {t('admin.scheduler.tabConsole', { count: schedules.length })}
+            <CalendarDays size={12} color="var(--icon-indigo)" /> {t('admin.scheduler.tabConsole', { count: schedules.length })}
           </button>
         </div>
 
         {modeTab === 'mcu' && (
           <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
             <div className="ops-search-box" style={{ width: 210 }}>
-              <Search size={12} color="var(--text-dim)" />
+              <Search size={12} color="var(--icon-sky)" />
               <input
                 className="ops-bare-input"
                 placeholder={t('admin.scheduler.mcuSearchPlaceholder')}
@@ -331,7 +331,7 @@ export const SchedulerView: FC<SchedulerViewProps> = ({ mcuId, confs, say, onOpe
               className={`ops-btn ops-btn--sm ${showTempForm ? 'ops-btn--amber' : ''}`}
               onClick={() => setShowTempForm((v) => !v)}
             >
-              <Sparkles size={12} /> {t('admin.scheduler.tempBtn')}
+              <Sparkles size={12} color={showTempForm ? undefined : 'var(--icon-amber)'} /> {t('admin.scheduler.tempBtn')}
             </button>
           </div>
         )}
@@ -555,7 +555,7 @@ export const SchedulerView: FC<SchedulerViewProps> = ({ mcuId, confs, say, onOpe
                                   });
                                 }}
                               >
-                                <Pencil size={11} />
+                                <Pencil size={11} color="var(--icon-amber)" />
                               </button>
                               <button
                                 type="button"
@@ -586,7 +586,7 @@ export const SchedulerView: FC<SchedulerViewProps> = ({ mcuId, confs, say, onOpe
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', flexShrink: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
               <div className="ops-search-box" style={{ width: 240 }}>
-                <Search size={12} color="var(--text-dim)" />
+                <Search size={12} color="var(--icon-sky)" />
                 <input
                   className="ops-bare-input"
                   placeholder={t('admin.scheduler.searchConsolePlaceholder')}
@@ -670,27 +670,27 @@ export const SchedulerView: FC<SchedulerViewProps> = ({ mcuId, confs, say, onOpe
                               {
                                 id: 'sch-run',
                                 label: t('admin.scheduler.ctxRunNow'),
-                                icon: <Play size={13} color="var(--text-success)" />,
+                                icon: <Play size={13} color="var(--icon-emerald)" />,
                                 disabled: runningId === s.id,
                                 onSelect: () => void handleRunNow(s),
                               },
                               {
                                 id: 'sch-open',
                                 label: t('admin.scheduler.ctxOpenRoom'),
-                                icon: <ExternalLink size={13} color="var(--text-accent)" />,
+                                icon: <ExternalLink size={13} color="var(--icon-sky)" />,
                                 disabled: !confObj,
                                 onSelect: () => handleOpenRoom(s),
                               },
                               {
                                 id: 'sch-copy',
                                 label: t('admin.scheduler.ctxCopy'),
-                                icon: <Copy size={13} color="var(--text-muted)" />,
+                                icon: <Copy size={13} color="var(--icon-indigo)" />,
                                 onSelect: () => void navigator.clipboard?.writeText(`${s.title} (${s.conf})`),
                               },
                               {
                                 id: 'sch-del',
                                 label: t('admin.scheduler.ctxDelete'),
-                                icon: <Trash2 size={13} color="var(--status-danger)" />,
+                                icon: <Trash2 size={13} color="var(--icon-red)" />,
                                 danger: true,
                                 dividerBefore: true,
                                 onSelect: () => setDeleteTarget(s),
@@ -709,7 +709,7 @@ export const SchedulerView: FC<SchedulerViewProps> = ({ mcuId, confs, say, onOpe
                             <div className="ops-mono" style={{ fontSize: 11 }}>{fmtDateTime(s.startAt)}</div>
                             {(s.endAt || dur) && (
                               <div className="ops-mono" style={{ fontSize: 10.5, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
-                                <Clock size={10} />
+                                <Clock size={10} color="var(--icon-orange)" />
                                 {s.endAt ? fmtDateTime(s.endAt) : ''}
                                 {dur ? ` (${dur})` : ''}
                               </div>
@@ -718,7 +718,7 @@ export const SchedulerView: FC<SchedulerViewProps> = ({ mcuId, confs, say, onOpe
                           <td>
                             <div>{layoutLabel}</div>
                             <div style={{ fontSize: 10.5, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                              <Users size={10} /> {t('admin.scheduler.participantsCount', { count: s.participants?.length ?? 0 })}
+                              <Users size={10} color="var(--icon-amber)" /> {t('admin.scheduler.participantsCount', { count: s.participants?.length ?? 0 })}
                             </div>
                           </td>
                           <td style={{ fontSize: 11, color: 'var(--text-muted)' }}>

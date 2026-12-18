@@ -81,10 +81,10 @@ export const PortalView: FC<PortalViewProps> = ({ theme, onToggleTheme, onOpenCh
             title={t('portal.toggleTheme')}
             aria-label={t('portal.toggleTheme')}
           >
-            {theme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
+            {theme === 'dark' ? <Sun size={13} color="var(--icon-amber)" /> : <Moon size={13} color="var(--icon-indigo)" />}
           </button>
           <button type="button" className="ops-btn ops-btn--xs" onClick={onOpenChangePassword}>
-            <KeyRound size={12} /> {t('header.changePassword')}
+            <KeyRound size={12} color="var(--icon-amber)" /> {t('header.changePassword')}
           </button>
           <button type="button" className="ops-btn ops-btn--xs ops-btn--red-soft" onClick={() => void logout()}>
             <LogOut size={12} /> {t('header.logout')}
@@ -103,7 +103,7 @@ export const PortalView: FC<PortalViewProps> = ({ theme, onToggleTheme, onOpenCh
                 className={`ops-workbench-tab${activeTab === 'recordings' ? ' ops-workbench-tab--active' : ''}`}
                 onClick={() => setTab('recordings')}
               >
-                <Film size={13} /> {t('portal.recordingsTab')}
+                <Film size={13} color="var(--icon-teal)" /> {t('portal.recordingsTab')}
               </button>
             )}
             {canAudit && (
@@ -114,7 +114,7 @@ export const PortalView: FC<PortalViewProps> = ({ theme, onToggleTheme, onOpenCh
                 className={`ops-workbench-tab${activeTab === 'audit' ? ' ops-workbench-tab--active' : ''}`}
                 onClick={() => setTab('audit')}
               >
-                <FileClock size={13} /> {t('portal.auditTab')}
+                <FileClock size={13} color="var(--icon-indigo)" /> {t('portal.auditTab')}
               </button>
             )}
             {canAudit && (
@@ -125,7 +125,7 @@ export const PortalView: FC<PortalViewProps> = ({ theme, onToggleTheme, onOpenCh
                 className={`ops-workbench-tab${activeTab === 'cdr' ? ' ops-workbench-tab--active' : ''}`}
                 onClick={() => setTab('cdr')}
               >
-                <History size={13} /> {t('portal.cdrTab')}
+                <History size={13} color="var(--icon-orange)" /> {t('portal.cdrTab')}
               </button>
             )}
           </div>
@@ -134,7 +134,7 @@ export const PortalView: FC<PortalViewProps> = ({ theme, onToggleTheme, onOpenCh
             <Suspense
               fallback={
                 <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)', fontSize: 12 }}>
-                  <Loader2 size={15} className="ops-spin" /> {t('app.loadingData')}
+                  <Loader2 size={15} className="ops-spin" color="var(--icon-sky)" /> {t('app.loadingData')}
                 </div>
               }
             >

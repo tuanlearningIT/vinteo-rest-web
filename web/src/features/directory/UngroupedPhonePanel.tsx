@@ -7,7 +7,6 @@ import {
   type FC,
 } from 'react';
 import {
-  Info,
   Loader2,
   PhoneIncoming,
   PhoneMissed,
@@ -54,21 +53,9 @@ export interface UngroupedPhonePanelProps {
   onCancelCalling?: (id: string) => void;
 }
 
-function extractMcuHost(activeMcu: McuInfo | null, mcuId: string): string {
-  if (activeMcu?.host && activeMcu.host.trim()) return activeMcu.host.trim();
-  if (activeMcu?.baseUrl) {
-    try {
-      return new URL(activeMcu.baseUrl).host;
-    } catch {
-      return activeMcu.baseUrl;
-    }
-  }
-  return activeMcu?.name || mcuId || 'MCU';
-}
-
 const UngroupedPhonePanelComponent: FC<UngroupedPhonePanelProps> = ({
   mcuId,
-  activeMcu,
+  activeMcu: _activeMcu,
   conf,
   query,
   onlineIdSet,
@@ -163,8 +150,6 @@ const UngroupedPhonePanelComponent: FC<UngroupedPhonePanelProps> = ({
     [callingIds]
   );
 
-  const mcuHostLabel = useMemo(() => extractMcuHost(activeMcu, mcuId), [activeMcu, mcuId]);
-
   return (
     <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       {/* Header matching DirectoryTreePanel right pane */}
@@ -200,7 +185,7 @@ const UngroupedPhonePanelComponent: FC<UngroupedPhonePanelProps> = ({
             {
               id: 'rec-refresh',
               label: t('directory.phone.refreshHistory'),
-              icon: <RefreshCw size={13} color="var(--text-accent)" />,
+              icon: <RefreshCw size={13} color="var(--icon-sky)" />,
               onSelect: () => void refreshCdr(),
             },
             ...(localHistory.length > 0
@@ -208,7 +193,7 @@ const UngroupedPhonePanelComponent: FC<UngroupedPhonePanelProps> = ({
                 {
                   id: 'rec-clear-all',
                   label: t('directory.phone.clearHistory'),
-                  icon: <Trash2 size={13} color="var(--status-danger)" />,
+                  icon: <Trash2 size={13} color="var(--icon-red)" />,
                   danger: true,
                   dividerBefore: true,
                   onSelect: () => setConfirmClearHistory(true),
@@ -307,7 +292,7 @@ const UngroupedPhonePanelComponent: FC<UngroupedPhonePanelProps> = ({
                         {
                           id: 'rec-dial',
                           label: t('directory.phone.ctxDialNow', { name: item.name }),
-                          icon: <PhoneOutgoing size={13} color="var(--text-success)" />,
+                          icon: <PhoneOutgoing size={13} color="var(--icon-emerald)" />,
                           disabled: !conf?.active || onlineInRoom || calling,
                           onSelect: () => onDialTarget(item.target, item.protocol, item.name),
                         },
@@ -316,7 +301,7 @@ const UngroupedPhonePanelComponent: FC<UngroupedPhonePanelProps> = ({
                             {
                               id: 'rec-del',
                               label: t('directory.phone.ctxRemoveHistory'),
-                              icon: <Trash2 size={13} color="var(--status-danger)" />,
+                              icon: <Trash2 size={13} color="var(--icon-red)" />,
                               danger: true,
                               dividerBefore: true,
                               onSelect: () => {
@@ -332,15 +317,15 @@ const UngroupedPhonePanelComponent: FC<UngroupedPhonePanelProps> = ({
                   >
                     <td style={{ textAlign: 'center' }}>
                       {calling ? (
-                        <Loader2 size={10} className="ops-spin" color="var(--text-accent)" />
+                        <Loader2 size={10} className="ops-spin" color="var(--icon-sky)" />
                       ) : onlineInRoom ? (
                         <StatusDot state="online" size={6} title={t('directory.statusInRoomDot')} />
                       ) : isMissed ? (
-                        <PhoneMissed size={11} color="var(--status-danger)" />
+                        <PhoneMissed size={11} color="var(--icon-red)" />
                       ) : item.direction === 'incoming' ? (
-                        <PhoneIncoming size={11} color="var(--text-muted)" />
+                        <PhoneIncoming size={11} color="var(--icon-teal)" />
                       ) : (
-                        <PhoneOutgoing size={11} color="var(--text-secondary)" />
+                        <PhoneOutgoing size={11} color="var(--icon-emerald)" />
                       )}
                     </td>
                     <td

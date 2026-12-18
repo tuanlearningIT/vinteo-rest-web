@@ -107,7 +107,7 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
     if (holiday) {
         return (
             <div
-                className="fixed inset-0 z-[var(--z-modal)] bg-[var(--surface-overlay)] flex items-center justify-center p-4"
+                className="fixed inset-0 z-[var(--z-modal)] bg-transparent flex items-center justify-center p-4"
                 role="dialog"
                 aria-modal="true"
                 aria-label={event.title}
@@ -139,7 +139,7 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
                             </button>
                         </div>
                         <div className="flex items-center gap-2 text-[var(--cal-text-secondary)]">
-                            <Clock size={13} className="text-[var(--cal-text-muted)] shrink-0" />
+                            <Clock size={13} color="var(--icon-orange)" className="shrink-0" />
                             <span className="capitalize">{dateStr} · {t('calendar.eventPopover.allDayLabel')}</span>
                         </div>
                         {event.description && (
@@ -155,7 +155,7 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
 
     return (
         <div
-            className="fixed inset-0 z-[var(--z-modal)] bg-[var(--surface-overlay)] flex items-center justify-center p-4"
+            className="fixed inset-0 z-[var(--z-modal)] bg-transparent flex items-center justify-center p-4"
             role="dialog"
             aria-modal="true"
             aria-label={event.title}
@@ -187,7 +187,7 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
                             {event.title}
                         </h3>
                         <div className="text-xs text-[var(--cal-text-muted)] mt-1 flex items-center gap-1.5 flex-wrap">
-                            <Clock size={12} />
+                            <Clock size={12} color="var(--icon-orange)" />
                             <span>{dateStr}</span>
                             <span>·</span>
                             <span className="tabular-nums font-medium text-[var(--cal-text-secondary)]">
@@ -238,7 +238,7 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
                             </strong>
                         </div>
                         <div className="flex items-center gap-1">
-                            <Shield size={11} className="text-[var(--cal-accent-bg)]" />
+                            <Shield size={11} color="var(--icon-amber)" />
                             <span className="text-[var(--cal-text-dim)]">{t('calendar.eventPopover.lobbyLabel')} </span>
                             <strong className="text-[var(--cal-text)]">
                                 {event.lifecycle.lobbyEnabled
@@ -250,14 +250,14 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
 
                     {event.recurrence.frequency !== 'none' && (
                         <div className="flex items-center gap-1.5 text-[11px] text-[var(--cal-text-muted)]">
-                            <Repeat size={12} />
+                            <Repeat size={12} color="var(--icon-indigo)" />
                             <span>{t('calendar.eventPopover.recurrencePrefix', { summary: describeRecurrence(event.recurrence) })}</span>
                         </div>
                     )}
 
                     {bookedEndpoints.length > 0 && (
                         <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
-                            <Users size={12} className="text-[var(--cal-text-muted)] shrink-0" />
+                            <Users size={12} color="var(--icon-amber)" className="shrink-0" />
                             <span className="text-[var(--cal-text-muted)]">{t('calendar.eventPopover.bookedEndpoints')}</span>
                             {bookedEndpoints.map((ep) => (
                                 <span
@@ -292,11 +292,11 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
                                 >
                                     {copiedKey === row.key ? (
                                         <>
-                                            <Check size={10} className="text-emerald-500" /> {t('calendar.eventPopover.copied')}
+                                            <Check size={10} color="var(--icon-emerald)" /> {t('calendar.eventPopover.copied')}
                                         </>
                                     ) : (
                                         <>
-                                            <Copy size={10} /> {t('calendar.eventPopover.copy')}
+                                            <Copy size={10} color="var(--icon-indigo)" /> {t('calendar.eventPopover.copy')}
                                         </>
                                     )}
                                 </button>
@@ -332,7 +332,7 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
                                 onClick={() => onExtend15m(event)}
                                 className="h-8 px-2.5 inline-flex items-center gap-1 border border-[var(--cal-border)] bg-[var(--cal-cell)] hover:bg-[var(--cal-hover)] text-xs font-semibold text-[var(--cal-text)] cursor-pointer"
                             >
-                                <PlusCircle size={12} /> {t('calendar.eventPopover.extend15m')}
+                                <PlusCircle size={12} color="var(--icon-emerald)" /> {t('calendar.eventPopover.extend15m')}
                             </button>
                         )}
                     </div>
@@ -344,7 +344,7 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
                             className="h-8 px-2 inline-flex items-center gap-1 border border-[var(--cal-border)] bg-transparent hover:bg-[var(--cal-hover)] text-xs text-[var(--cal-text-secondary)] cursor-pointer"
                             title={t('calendar.eventPopover.editTitle')}
                         >
-                            <Edit3 size={12} /> {t('calendar.eventPopover.edit')}
+                            <Edit3 size={12} color="var(--icon-amber)" /> {t('calendar.eventPopover.edit')}
                         </button>
                         <button
                             type="button"
@@ -352,7 +352,7 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
                             className="h-8 px-2 inline-flex items-center gap-1 border border-[var(--cal-border)] bg-transparent hover:bg-[var(--cal-hover)] text-xs text-[var(--cal-text-secondary)] cursor-pointer"
                             title={t('calendar.eventPopover.duplicateTitle')}
                         >
-                            <CopyPlus size={12} />
+                            <CopyPlus size={12} color="var(--icon-indigo)" />
                         </button>
                         <button
                             type="button"

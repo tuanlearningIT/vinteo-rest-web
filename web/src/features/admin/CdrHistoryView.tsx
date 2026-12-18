@@ -201,14 +201,14 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say }) => {
             className={`ops-workbench-tab${tab === 'records' ? ' ops-workbench-tab--active' : ''}`}
             onClick={() => setTab('records')}
           >
-            <History size={12} /> {t('admin.cdr.tabDiag', { count: cdrList.length })}
+            <History size={12} color="var(--icon-orange)" /> {t('admin.cdr.tabDiag', { count: cdrList.length })}
           </button>
           <button
             type="button"
             className={`ops-workbench-tab${tab === 'reports' ? ' ops-workbench-tab--active' : ''}`}
             onClick={() => setTab('reports')}
           >
-            <FileSpreadsheet size={12} /> {t('admin.cdr.tabReports', { count: reports.length })}
+            <FileSpreadsheet size={12} color="var(--icon-emerald)" /> {t('admin.cdr.tabReports', { count: reports.length })}
           </button>
         </div>
       </div>
@@ -220,7 +220,7 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say }) => {
         <>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', flexShrink: 0 }}>
             <div className="ops-search-box" style={{ flex: 1, minWidth: 220 }}>
-              <Search size={13} color="var(--text-dim)" />
+              <Search size={13} color="var(--icon-sky)" />
               <input
                 className="ops-bare-input"
                 placeholder={t('admin.cdr.searchPlaceholder')}
@@ -247,7 +247,7 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say }) => {
               <Search size={12} /> {t('admin.cdr.lookupBtn')}
             </button>
             <button type="button" className="ops-btn ops-btn--sm" onClick={exportCsv} disabled={cdrList.length === 0}>
-              <Download size={12} /> {t('admin.cdr.exportCsvBtn')}
+              <Download size={12} color="var(--icon-teal)" /> {t('admin.cdr.exportCsvBtn')}
             </button>
           </div>
 
@@ -326,7 +326,7 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say }) => {
                                 title={t('admin.cdr.inspectTitle')}
                                 onClick={() => void openByePacket(id)}
                               >
-                                <FileText size={11} /> {t('admin.cdr.byeBtnLabel')}
+                                <FileText size={11} color="var(--icon-indigo)" /> {t('admin.cdr.byeBtnLabel')}
                               </button>
                             ) : (
                               '—'

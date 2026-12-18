@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState, type FC } from 'react';
-import { AlertTriangle, CheckCircle2, Wifi, WifiOff, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { translateLicenseBucket } from '@/i18n';
 import type { VinteoLicenseSummary } from '@/types/vinteo';
@@ -68,16 +68,7 @@ const ClusterStatusFooterComponent: FC<ClusterStatusFooterProps> = ({
     : t('cluster.footerLicenseFallbackTitle');
 
   return (
-    <footer className="h-[var(--footer-h)] bg-[var(--surface-sub)] border-t border-[var(--border-default)] px-2 flex items-center justify-between gap-2.5 text-[11px] relative z-[var(--z-footer)] select-none whitespace-nowrap">
-      <div className="flex items-center gap-2.5 min-w-0">
-        <span
-          className="inline-flex items-center gap-1 whitespace-nowrap"
-          title={online ? t('cluster.footerBackendOk') : t('cluster.footerBackendDown')}
-          aria-label={online ? t('cluster.footerBackendOk') : t('cluster.footerBackendDown')}
-        >
-          {online ? <Wifi size={12} color="var(--text-success)" /> : <WifiOff size={12} color="var(--status-danger)" />}
-        </span>
-      </div>
+    <footer className="h-[var(--footer-h)] bg-[var(--surface-sub)] border-t border-[var(--border-default)] px-2 flex items-center justify-end gap-2.5 text-[11px] relative z-[var(--z-footer)] select-none whitespace-nowrap">
 
       <div className="flex items-center gap-2.5 min-w-0">
         {cpuPct != null && (

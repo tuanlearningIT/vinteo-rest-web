@@ -137,7 +137,7 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
           flexShrink: 0,
         }}
       >
-        <Hand size={13} /> {t('operations.raiseHandTitle', { count })}
+        <Hand size={13} color="var(--icon-amber)" /> {t('operations.raiseHandTitle', { count })}
       </span>
 
       <div
@@ -257,7 +257,7 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
               title={t('operations.raiseHandClearAllTitle')}
               onClick={handleDismissAll}
             >
-              <Trash2 size={11} />
+              <Trash2 size={11} color="var(--icon-red)" />
               <span>{t('operations.raiseHandClearAll')}</span>
             </button>
           )}
@@ -287,7 +287,7 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>
-                <Hand size={13} color="var(--badge-amber-text)" />
+                <Hand size={13} color="var(--icon-amber)" />
                 {t('operations.raiseHandPopoverTitle', { count })}
               </span>
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -305,13 +305,13 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
                   aria-label={t('operations.raiseHandCloseAria')}
                   onClick={() => setPopoverOpen(false)}
                 >
-                  <X size={12} />
+                  <X size={12} color="var(--icon-red)" />
                 </button>
               </div>
             </div>
 
             <div className="ops-search-box" style={{ height: 26, flexShrink: 0 }}>
-              <Search size={12} color="var(--text-dim)" />
+              <Search size={12} color="var(--icon-sky)" />
               <input
                 className="ops-bare-input"
                 style={{ fontSize: 11.5 }}
@@ -382,7 +382,7 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
                             color: 'var(--text-primary)',
                           }}
                         >
-                          <Hand size={11} color="var(--badge-amber-text)" style={{ flexShrink: 0 }} />
+                          <Hand size={11} color="var(--icon-amber)" style={{ flexShrink: 0 }} />
                           <span
                             style={{ fontSize: 11.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
                             title={label}
@@ -401,7 +401,7 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
                           title={t('operations.raiseHandDismissAria', { name: label })}
                           onClick={() => onDismissFloor([p.id])}
                         >
-                          <X size={11} />
+                          <X size={11} color="var(--icon-red)" />
                         </button>
                       </div>
                     );

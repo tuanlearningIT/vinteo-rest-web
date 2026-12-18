@@ -130,7 +130,7 @@ export const CalendarHeader: FC<CalendarHeaderProps> = ({
                     title={sidebarOpen ? t('calendar.header.toggleSidebarClose') : t('calendar.header.toggleSidebarOpen')}
                     aria-label={t('calendar.header.toggleSidebarAria')}
                 >
-                    <Menu size={16} />
+                    <Menu size={16} color="var(--icon-sky)" />
                 </button>
 
                 {onExitCalendar && (
@@ -142,7 +142,7 @@ export const CalendarHeader: FC<CalendarHeaderProps> = ({
                             name: branding.appName || t('calendar.header.backToConsoleDefaultName'),
                         })}
                     >
-                        <ArrowLeft size={13} />
+                        <ArrowLeft size={13} color="var(--icon-sky)" />
                         <span className="hidden sm:inline">{t('calendar.header.backToConsole')}</span>
                     </button>
                 )}
@@ -188,7 +188,7 @@ export const CalendarHeader: FC<CalendarHeaderProps> = ({
                 {/* Search + Advanced filter */}
                 <div ref={advFilterRef} className="relative flex items-center">
                     <div className="flex items-center h-8 w-[160px] sm:w-[240px] md:w-[270px] px-2 gap-1.5 border border-[var(--cal-border)] bg-[var(--cal-cell)] focus-within:border-[var(--cal-accent-bg)]">
-                        <Search size={13} className="text-[var(--cal-text-dim)] shrink-0" />
+                        <Search size={13} color="var(--icon-sky)" className="shrink-0" />
                         <input
                             ref={searchInputRef}
                             type="text"
@@ -208,7 +208,7 @@ export const CalendarHeader: FC<CalendarHeaderProps> = ({
                                 className="p-0.5 border-0 bg-transparent text-[var(--cal-text-muted)] hover:text-[var(--cal-text)] cursor-pointer"
                                 aria-label={t('calendar.header.clearSearchAria')}
                             >
-                                <X size={12} />
+                                <X size={12} color="var(--icon-red)" />
                             </button>
                         )}
                         <button
@@ -221,7 +221,10 @@ export const CalendarHeader: FC<CalendarHeaderProps> = ({
                             title={t('calendar.header.advFilterTitle')}
                             aria-label={t('calendar.header.advFilterAria')}
                         >
-                            <SlidersHorizontal size={13} />
+                            <SlidersHorizontal
+                                size={13}
+                                color={activeAdvFilterCount > 0 || advFilterOpen ? 'var(--icon-sky)' : 'var(--icon-indigo)'}
+                            />
                             {activeAdvFilterCount > 0 && (
                                 <span className="text-[10px] font-bold tabular-nums">
                                     {activeAdvFilterCount}
@@ -431,7 +434,7 @@ export const CalendarHeader: FC<CalendarHeaderProps> = ({
                     title={t('calendar.header.settingsTitle')}
                     aria-label={t('calendar.header.settingsAria')}
                 >
-                    <Settings size={16} className="shrink-0" />
+                    <Settings size={16} color="var(--icon-sky)" className="shrink-0" />
                 </button>
             </div>
         </header>

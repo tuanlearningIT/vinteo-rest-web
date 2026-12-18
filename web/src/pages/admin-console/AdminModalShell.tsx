@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState, type ComponentType, type FC } from 'react';
+import { Suspense, useEffect, useRef, useState, type ComponentType, type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Activity,
@@ -27,6 +27,7 @@ import {
 import { useViewportTier } from '@/hooks/useViewportTier';
 import type { AdminModuleKey, AuthUser, BrandingConfig, ConferenceSummary, Permission } from '@/types/vinteo';
 import { lazyWithRetry } from '@/utils/lazyWithRetry';
+import { isTopmostModal } from '@/utils/modalStack';
 
 const SchedulerView = lazyWithRetry(() => import('@/features/admin/SchedulerView'));
 const AddressBookAdminView = lazyWithRetry(() => import('@/features/admin/AddressBookAdminView'));
@@ -67,27 +68,28 @@ interface NavDef {
   titleKey: string;
   perm?: Permission;
   Icon: ComponentType<{ size?: number; color?: string }>;
+  iconColor: string;
 }
 
 const NAV_ITEMS: NavDef[] = [
-  { key: 'conferences', group: 'mcu', labelKey: 'admin.shell.nav.conferences', titleKey: 'admin.shell.nav.conferencesTitle', perm: 'console', Icon: Server },
-  { key: 'addressbook', group: 'mcu', labelKey: 'admin.shell.nav.addressbook', titleKey: 'admin.shell.nav.addressbookTitle', perm: 'console', Icon: BookUser },
-  { key: 'schedule', group: 'mcu', labelKey: 'admin.shell.nav.schedule', titleKey: 'admin.shell.nav.scheduleTitle', perm: 'console', Icon: CalendarClock },
-  { key: 'recordings', group: 'mcu', labelKey: 'admin.shell.nav.recordings', titleKey: 'admin.shell.nav.recordingsTitle', perm: 'recordings.view', Icon: Film },
-  { key: 'cdr', group: 'mcu', labelKey: 'admin.shell.nav.cdr', titleKey: 'admin.shell.nav.cdrTitle', perm: 'audit.view', Icon: History },
-  { key: 'gateways', group: 'mcu', labelKey: 'admin.shell.nav.gateways', titleKey: 'admin.shell.nav.gatewaysTitle', perm: 'admin', Icon: Network },
-  { key: 'webhooks', group: 'mcu', labelKey: 'admin.shell.nav.webhooks', titleKey: 'admin.shell.nav.webhooksTitle', perm: 'admin', Icon: Webhook },
-  { key: 'system-status', group: 'mcu', labelKey: 'admin.shell.nav.systemStatus', titleKey: 'admin.shell.nav.systemStatusTitle', perm: 'admin', Icon: Activity },
-  { key: 'licenses', group: 'mcu', labelKey: 'admin.shell.nav.licenses', titleKey: 'admin.shell.nav.licensesTitle', perm: 'admin', Icon: Key },
-  { key: 'settings', group: 'mcu', labelKey: 'admin.shell.nav.settings', titleKey: 'admin.shell.nav.settingsTitle', perm: 'admin', Icon: Sliders },
+  { key: 'conferences', group: 'mcu', labelKey: 'admin.shell.nav.conferences', titleKey: 'admin.shell.nav.conferencesTitle', perm: 'console', Icon: Server, iconColor: 'var(--icon-sky)' },
+  { key: 'addressbook', group: 'mcu', labelKey: 'admin.shell.nav.addressbook', titleKey: 'admin.shell.nav.addressbookTitle', perm: 'console', Icon: BookUser, iconColor: 'var(--icon-teal)' },
+  { key: 'schedule', group: 'mcu', labelKey: 'admin.shell.nav.schedule', titleKey: 'admin.shell.nav.scheduleTitle', perm: 'console', Icon: CalendarClock, iconColor: 'var(--icon-indigo)' },
+  { key: 'recordings', group: 'mcu', labelKey: 'admin.shell.nav.recordings', titleKey: 'admin.shell.nav.recordingsTitle', perm: 'recordings.view', Icon: Film, iconColor: 'var(--icon-teal)' },
+  { key: 'cdr', group: 'mcu', labelKey: 'admin.shell.nav.cdr', titleKey: 'admin.shell.nav.cdrTitle', perm: 'audit.view', Icon: History, iconColor: 'var(--icon-orange)' },
+  { key: 'gateways', group: 'mcu', labelKey: 'admin.shell.nav.gateways', titleKey: 'admin.shell.nav.gatewaysTitle', perm: 'admin', Icon: Network, iconColor: 'var(--icon-teal)' },
+  { key: 'webhooks', group: 'mcu', labelKey: 'admin.shell.nav.webhooks', titleKey: 'admin.shell.nav.webhooksTitle', perm: 'admin', Icon: Webhook, iconColor: 'var(--icon-orange)' },
+  { key: 'system-status', group: 'mcu', labelKey: 'admin.shell.nav.systemStatus', titleKey: 'admin.shell.nav.systemStatusTitle', perm: 'admin', Icon: Activity, iconColor: 'var(--icon-emerald)' },
+  { key: 'licenses', group: 'mcu', labelKey: 'admin.shell.nav.licenses', titleKey: 'admin.shell.nav.licensesTitle', perm: 'admin', Icon: Key, iconColor: 'var(--icon-amber)' },
+  { key: 'settings', group: 'mcu', labelKey: 'admin.shell.nav.settings', titleKey: 'admin.shell.nav.settingsTitle', perm: 'admin', Icon: Sliders, iconColor: 'var(--icon-sky)' },
 
-  { key: 'users', group: 'console', labelKey: 'admin.shell.nav.users', titleKey: 'admin.shell.nav.usersTitle', perm: 'admin', Icon: Shield },
-  { key: 'oauth-keys', group: 'console', labelKey: 'admin.shell.nav.oauthKeys', titleKey: 'admin.shell.nav.oauthKeysTitle', perm: 'admin', Icon: KeyRound },
-  { key: 'templates', group: 'console', labelKey: 'admin.shell.nav.templates', titleKey: 'admin.shell.nav.templatesTitle', perm: 'console', Icon: FileText },
-  { key: 'audit', group: 'console', labelKey: 'admin.shell.nav.audit', titleKey: 'admin.shell.nav.auditTitle', perm: 'audit.view', Icon: FileClock },
-  { key: 'security-logs', group: 'console', labelKey: 'admin.shell.nav.securityLogs', titleKey: 'admin.shell.nav.securityLogsTitle', perm: 'audit.view', Icon: ShieldAlert },
-  { key: 'developer-logs', group: 'console', labelKey: 'admin.shell.nav.developerLogs', titleKey: 'admin.shell.nav.developerLogsTitle', perm: 'audit.view', Icon: Code2 },
-  { key: 'branding', group: 'console', labelKey: 'admin.shell.nav.branding', titleKey: 'admin.shell.nav.brandingTitle', perm: 'admin', Icon: Palette },
+  { key: 'users', group: 'console', labelKey: 'admin.shell.nav.users', titleKey: 'admin.shell.nav.usersTitle', perm: 'admin', Icon: Shield, iconColor: 'var(--icon-amber)' },
+  { key: 'oauth-keys', group: 'console', labelKey: 'admin.shell.nav.oauthKeys', titleKey: 'admin.shell.nav.oauthKeysTitle', perm: 'admin', Icon: KeyRound, iconColor: 'var(--icon-indigo)' },
+  { key: 'templates', group: 'console', labelKey: 'admin.shell.nav.templates', titleKey: 'admin.shell.nav.templatesTitle', perm: 'console', Icon: FileText, iconColor: 'var(--icon-sky)' },
+  { key: 'audit', group: 'console', labelKey: 'admin.shell.nav.audit', titleKey: 'admin.shell.nav.auditTitle', perm: 'audit.view', Icon: FileClock, iconColor: 'var(--icon-indigo)' },
+  { key: 'security-logs', group: 'console', labelKey: 'admin.shell.nav.securityLogs', titleKey: 'admin.shell.nav.securityLogsTitle', perm: 'audit.view', Icon: ShieldAlert, iconColor: 'var(--icon-red)' },
+  { key: 'developer-logs', group: 'console', labelKey: 'admin.shell.nav.developerLogs', titleKey: 'admin.shell.nav.developerLogsTitle', perm: 'audit.view', Icon: Code2, iconColor: 'var(--icon-indigo)' },
+  { key: 'branding', group: 'console', labelKey: 'admin.shell.nav.branding', titleKey: 'admin.shell.nav.brandingTitle', perm: 'admin', Icon: Palette, iconColor: 'var(--icon-indigo)' },
 ];
 
 export const AdminModalShell: FC<AdminModalShellProps> = ({
@@ -105,6 +107,7 @@ export const AdminModalShell: FC<AdminModalShellProps> = ({
 }) => {
   const { t } = useTranslation();
   const { isNarrowViewport } = useViewportTier();
+  const overlayRef = useRef<HTMLDivElement | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const perms = user?.perms || [];
   const hasPerm = (p?: Permission) => !p || perms.includes(p);
@@ -121,7 +124,7 @@ export const AdminModalShell: FC<AdminModalShellProps> = ({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && isTopmostModal(overlayRef.current)) {
         if (mobileNavOpen) setMobileNavOpen(false);
         else onClose();
       }
@@ -132,11 +135,11 @@ export const AdminModalShell: FC<AdminModalShellProps> = ({
 
   const fallback = (
     <div style={{ padding: 28, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, color: 'var(--text-muted)', fontSize: 12 }}>
-      <Loader2 size={15} className="ops-spin" /> {t('admin.shell.loadingModule')}
+      <Loader2 size={15} className="ops-spin" color="var(--icon-sky)" /> {t('admin.shell.loadingModule')}
     </div>
   );
 
-  const renderNavBtn = ({ key, labelKey, Icon }: NavDef) => {
+  const renderNavBtn = ({ key, labelKey, Icon, iconColor }: NavDef) => {
     const active = key === activeKey;
     return (
       <button
@@ -153,7 +156,7 @@ export const AdminModalShell: FC<AdminModalShellProps> = ({
           setMobileNavOpen(false);
         }}
       >
-        <Icon size={14} color={active ? 'var(--text-accent)' : 'var(--text-muted)'} />
+        <Icon size={14} color={iconColor} />
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t(labelKey)}</span>
       </button>
     );
@@ -185,7 +188,7 @@ export const AdminModalShell: FC<AdminModalShellProps> = ({
   );
 
   return (
-    <div className="ops-modal-overlay" role="dialog" aria-modal="true" aria-label={t('admin.shell.modalTitle')} data-testid="admin-modal">
+    <div ref={overlayRef} className="ops-modal-overlay" role="dialog" aria-modal="true" aria-label={t('admin.shell.modalTitle')} data-testid="admin-modal">
       <div
         className={`ops-panel w-full max-w-[1280px] flex flex-col overflow-hidden !shadow-[var(--shadow-popover)] ${
           isNarrowViewport ? 'h-[calc(94vh/var(--ui-zoom,1))]' : 'h-[calc(88vh/var(--ui-zoom,1))]'
@@ -224,7 +227,7 @@ export const AdminModalShell: FC<AdminModalShellProps> = ({
                 <Menu size={14} />
               </button>
             )}
-            <Settings size={14} style={{ flexShrink: 0 }} />
+            <Settings size={14} color="var(--icon-sky)" style={{ flexShrink: 0 }} />
             <span
               style={{
                 overflow: 'hidden',
@@ -268,7 +271,7 @@ export const AdminModalShell: FC<AdminModalShellProps> = ({
               title={t(currentNav.labelKey)}
             >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0, overflow: 'hidden' }}>
-                <currentNav.Icon size={13} color="var(--text-accent)" />
+                <currentNav.Icon size={13} color={currentNav.iconColor} />
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {t(currentNav.labelKey)}
                 </span>

@@ -63,7 +63,7 @@ export const ScheduleView: FC<ScheduleViewProps> = ({
                 {
                     id: 'sched-new-meeting',
                     label: t('calendar.grid.scheduleView.newMeeting'),
-                    icon: <CalendarPlus size={13} />,
+                    icon: <CalendarPlus size={13} color="var(--icon-emerald)" />,
                     disabled: !onScheduleNew,
                     onSelect: () => onScheduleNew?.(),
                 },
@@ -82,7 +82,7 @@ export const ScheduleView: FC<ScheduleViewProps> = ({
                       {
                           id: 'sched-create-on-date',
                           label: t('calendar.grid.scheduleView.createOnDate'),
-                          icon: <CalendarPlus size={13} />,
+                          icon: <CalendarPlus size={13} color="var(--icon-emerald)" />,
                           onSelect: () => onCreateOnDate(date),
                       } satisfies ContextMenuEntry,
                   ]
@@ -92,7 +92,7 @@ export const ScheduleView: FC<ScheduleViewProps> = ({
                       {
                           id: 'sched-jump-day',
                           label: t('calendar.grid.scheduleView.openDayView'),
-                          icon: <Calendar size={13} />,
+                          icon: <Calendar size={13} color="var(--icon-sky)" />,
                           onSelect: () => onJumpToDay(date),
                       } satisfies ContextMenuEntry,
                   ]
@@ -231,7 +231,7 @@ export const ScheduleView: FC<ScheduleViewProps> = ({
                                                         </span>
                                                         {ev.endpointIds.length > 0 && (
                                                             <span className="hidden md:inline-flex items-center gap-0.5 text-[11px] text-[var(--cal-text-dim)] shrink-0">
-                                                                · <Users size={10} /> {ev.endpointIds.length}
+                                                                · <Users size={10} color="var(--icon-amber)" /> {ev.endpointIds.length}
                                                             </span>
                                                         )}
                                                     </>

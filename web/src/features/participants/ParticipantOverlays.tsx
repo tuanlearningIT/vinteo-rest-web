@@ -124,7 +124,7 @@ const ParticipantOverlaysComponent: FC<ParticipantOverlaysProps> = ({
                   onCloseTouchSheet();
                 }}
               >
-                <Star size={14} /> {touchSheetPart.isLecturer ? t('participants.lecturerOnTitle') : t('participants.lecturerOffTitle')}
+                <Star size={14} color={touchSheetPart.isLecturer ? 'currentColor' : 'var(--icon-amber)'} /> {touchSheetPart.isLecturer ? t('participants.lecturerOnTitle') : t('participants.lecturerOffTitle')}
               </button>
               <button
                 type="button"
@@ -135,7 +135,7 @@ const ParticipantOverlaysComponent: FC<ParticipantOverlaysProps> = ({
                   onCloseTouchSheet();
                 }}
               >
-                {touchSheetPart.media?.mic ? <MicOff size={14} /> : <Mic size={14} />}
+                {touchSheetPart.media?.mic ? <MicOff size={14} color="var(--icon-red)" /> : <Mic size={14} />}
                 {touchSheetPart.media?.mic ? t('participants.touchMicOff') : t('participants.touchMicOn')}
               </button>
               <button
@@ -147,7 +147,7 @@ const ParticipantOverlaysComponent: FC<ParticipantOverlaysProps> = ({
                   onCloseTouchSheet();
                 }}
               >
-                {touchSheetPart.media?.camera ? <VideoOff size={14} /> : <Video size={14} />}
+                {touchSheetPart.media?.camera ? <VideoOff size={14} color="var(--icon-red)" /> : <Video size={14} />}
                 {touchSheetPart.media?.camera ? t('participants.touchCamOff') : t('participants.touchCamOn')}
               </button>
               <button
@@ -159,7 +159,7 @@ const ParticipantOverlaysComponent: FC<ParticipantOverlaysProps> = ({
                   onCloseTouchSheet();
                 }}
               >
-                {touchSheetPart.media?.audioOut ? <VolumeX size={14} /> : <Volume2 size={14} />}
+                {touchSheetPart.media?.audioOut ? <VolumeX size={14} color="var(--icon-amber)" /> : <Volume2 size={14} />}
                 {touchSheetPart.media?.audioOut ? t('participants.touchAudioOff') : t('participants.touchAudioOn')}
               </button>
               <button
@@ -171,7 +171,7 @@ const ParticipantOverlaysComponent: FC<ParticipantOverlaysProps> = ({
                   onCloseTouchSheet();
                 }}
               >
-                {touchSheetPart.media?.videoOut ? <MonitorOff size={14} /> : <Monitor size={14} />}
+                {touchSheetPart.media?.videoOut ? <MonitorOff size={14} color="var(--icon-red)" /> : <Monitor size={14} />}
                 {touchSheetPart.media?.videoOut ? t('participants.touchVideoOff') : t('participants.touchVideoOn')}
               </button>
               {onOpenAdvanced && (

@@ -97,7 +97,7 @@ export const LoginScreen: FC<LoginScreenProps> = ({ branding, onLogin }) => {
                 {t('auth.usernameLabel')}
               </label>
               <div className="ops-input-group !h-9 !px-2.5 !gap-2 !rounded-[8px]">
-                <User size={14} color="var(--text-dim)" className="shrink-0" />
+                <User size={14} color="var(--icon-sky)" className="shrink-0" />
                 <input
                   id="login-username"
                   className="ops-bare-input flex-1 border-0 outline-none bg-transparent text-[var(--text-primary)] text-[12.5px] min-w-0"
@@ -118,7 +118,7 @@ export const LoginScreen: FC<LoginScreenProps> = ({ branding, onLogin }) => {
                 {t('auth.passwordLabel')}
               </label>
               <div className="ops-input-group !h-9 !px-2.5 !gap-2 !rounded-[8px]">
-                <Lock size={14} color="var(--text-dim)" className="shrink-0" />
+                <Lock size={14} color="var(--icon-amber)" className="shrink-0" />
                 <input
                   id="login-password"
                   className="ops-bare-input flex-1 border-0 outline-none bg-transparent text-[var(--text-primary)] text-[12.5px] min-w-0"
@@ -138,7 +138,7 @@ export const LoginScreen: FC<LoginScreenProps> = ({ branding, onLogin }) => {
                   aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
                   title={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
                 >
-                  {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
+                  {showPassword ? <EyeOff size={14} color="var(--icon-sky)" /> : <Eye size={14} color="var(--icon-sky)" />}
                 </button>
               </div>
             </div>
@@ -163,7 +163,7 @@ export const LoginScreen: FC<LoginScreenProps> = ({ branding, onLogin }) => {
           </button>
 
           <div className="flex items-center justify-center gap-1.5 pt-2.5 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)]">
-            <ShieldCheck size={13} color="var(--brand-accent, var(--accent-primary))" className="shrink-0" />
+            <ShieldCheck size={13} color="var(--icon-emerald)" className="shrink-0" />
             <span>{t('auth.rbacBadge')}</span>
           </div>
         </form>

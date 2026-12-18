@@ -172,6 +172,19 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
     const q = deferredQuery.trim().toLowerCase();
     const out: Array<{ id: string; name: string; items: FolderItem[]; badgeCount: number }> = [];
 
+    const mcuItems: FolderItem[] = directory
+      .filter((d) => !q || `${d.name || ''} ${d.number || ''} ${d.protocol || ''}`.toLowerCase().includes(q))
+      .map((d) => ({
+        key: `mcu:${d.number}`,
+        kind: 'account',
+        name: d.name || d.number,
+        number: String(d.number),
+        address: String(d.number),
+        protocol: d.protocol || 'H323',
+        online: !!d.online,
+      }));
+    out.push({ id: 'mcu_dir', name: t('directory.mcuDirName'), items: mcuItems, badgeCount: mcuItems.length });
+
     out.push({
       id: 'ab_other',
       name: t('directory.ungroupedName'),
@@ -187,19 +200,6 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
       })),
       badgeCount: recentCallCount,
     });
-
-    const mcuItems: FolderItem[] = directory
-      .filter((d) => !q || `${d.name || ''} ${d.number || ''} ${d.protocol || ''}`.toLowerCase().includes(q))
-      .map((d) => ({
-        key: `mcu:${d.number}`,
-        kind: 'account',
-        name: d.name || d.number,
-        number: String(d.number),
-        address: String(d.number),
-        protocol: d.protocol || 'H323',
-        online: !!d.online,
-      }));
-    out.push({ id: 'mcu_dir', name: t('directory.mcuDirName'), items: mcuItems, badgeCount: mcuItems.length });
 
     return out;
   }, [abTree.ungrouped, directory, deferredQuery, recentCallCount, t]);
@@ -334,7 +334,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
     <div style={{ flex: 1, minHeight: 0, minWidth: 0, width: '100%', display: 'flex', flexDirection: 'column' }}>
       <div className="rmx-pane-toolbar" style={{ padding: '4px 6px', minWidth: 0 }}>
         <div className="ops-search-box" style={{ height: 22, width: '100%', minWidth: 0 }}>
-          <Search size={11} color="var(--text-dim)" />
+          <Search size={11} color="var(--icon-sky)" />
           <input
             className="ops-bare-input"
             style={{ fontSize: 11 }}
@@ -365,7 +365,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                 {
                   id: 'abg-root-create',
                   label: t('directory.addGroupMenu'),
-                  icon: <FolderPlus size={13} color="var(--text-accent)" />,
+                  icon: <FolderPlus size={13} color="var(--icon-amber)" />,
                   onSelect: () => setGroupPrompt({ scope: 'ab', mode: 'create', parentId: null, title: t('directory.createAbGroupTitle') }),
                 },
               ]);
@@ -459,9 +459,9 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                         {node.children.length > 0 ? (isCollapsed ? <ChevronRight size={10} /> : <ChevronDown size={10} />) : null}
                       </button>
                       {isCollapsed ? (
-                        <Folder size={11} color={isSel ? 'var(--text-accent)' : 'var(--text-muted)'} />
+                        <Folder size={11} color="var(--icon-amber)" />
                       ) : (
-                        <FolderOpen size={11} color={isSel ? 'var(--text-accent)' : 'var(--text-muted)'} />
+                        <FolderOpen size={11} color="var(--icon-amber)" />
                       )}
                       <span
                         style={{ flex: 1, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
@@ -540,9 +540,9 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                         {gNode.children?.length ? (isCollapsed ? <ChevronRight size={10} /> : <ChevronDown size={10} />) : null}
                       </button>
                       {isCollapsed ? (
-                        <Folder size={11} color={isSel ? 'var(--text-accent)' : 'var(--text-muted)'} />
+                        <Folder size={11} color="var(--icon-amber)" />
                       ) : (
-                        <FolderOpen size={11} color={isSel ? 'var(--text-accent)' : 'var(--text-muted)'} />
+                        <FolderOpen size={11} color="var(--icon-amber)" />
                       )}
                       <span
                         style={{ flex: 1, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
@@ -601,7 +601,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                         {
                           id: 'ab-other-new-group',
                           label: t('directory.addGroupMenu'),
-                          icon: <FolderPlus size={13} color="var(--text-accent)" />,
+                          icon: <FolderPlus size={13} color="var(--icon-amber)" />,
                           onSelect: () =>
                             setGroupPrompt({ scope: 'ab', mode: 'create', parentId: null, title: t('directory.createAbGroupTitle') }),
                         },
@@ -626,9 +626,9 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                 >
                   <span style={{ width: 14, height: 14, flexShrink: 0 }} aria-hidden="true" />
                   {folder.id === 'ab_other' ? (
-                    <Clock size={11} color={isSel ? 'var(--text-accent)' : 'var(--text-muted)'} />
+                    <Clock size={11} color="var(--icon-orange)" />
                   ) : (
-                    <Folder size={11} color={isSel ? 'var(--text-accent)' : 'var(--text-muted)'} />
+                    <Folder size={11} color="var(--icon-teal)" />
                   )}
                   <span
                     style={{ flex: 1, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
@@ -694,20 +694,19 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
             onScroll={dirVirtualized ? handleDirScroll : undefined}
             onContextMenu={(e) => {
               if ((e.target as HTMLElement).closest('tbody tr[data-ab-entry="true"]')) return;
-              const activeGroupId = effectiveNodeId.startsWith('abg_')
-                ? effectiveNodeId.slice(4)
-                : flatAbGroups[0]?.group.id ?? null;
+              if (!effectiveNodeId.startsWith('abg_')) return;
+              const activeGroupId = effectiveNodeId.slice(4);
               openMenu(e, [
                 {
                   id: 'ab-empty-add-entry',
                   label: t('directory.addEntryMenu'),
-                  icon: <UserPlus size={13} color="var(--text-accent)" />,
+                  icon: <UserPlus size={13} color="var(--icon-emerald)" />,
                   onSelect: () => setEntryModal({ name: '', address: '', protocol: 'SIP', groupId: activeGroupId }),
                 },
                 {
                   id: 'ab-empty-add-group',
                   label: t('directory.addGroupMenu'),
-                  icon: <FolderPlus size={13} color="var(--text-accent)" />,
+                  icon: <FolderPlus size={13} color="var(--icon-amber)" />,
                   onSelect: () => setGroupPrompt({ scope: 'ab', mode: 'create', parentId: activeGroupId, title: t('directory.createAbGroupTitle') }),
                 },
               ]);
@@ -743,8 +742,10 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                   )}
                   {visibleDirItems.map((item) => {
                     const canonAddr = canonicalCallTargetId(item.address);
-                    const isOnlineInRoom = effectiveOnlineSet.has(item.address) || effectiveOnlineSet.has(canonAddr);
+                    const isOnlineInRoom =
+                      !!conf?.active && (effectiveOnlineSet.has(item.address) || effectiveOnlineSet.has(canonAddr));
                     const isCalling =
+                      !!conf?.active &&
                       !!callingIds &&
                       (callingIds.has(item.address) ||
                         callingIds.has(canonAddr) ||
@@ -769,23 +770,28 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                         onContextMenu={(e) => {
                           e.stopPropagation();
                           setSelectedEntryKey(item.key);
-                          const activeGroupId = effectiveNodeId.startsWith('abg_')
+                          const isSharedAbBranch = effectiveNodeId.startsWith('abg_');
+                          const activeGroupId = isSharedAbBranch
                             ? effectiveNodeId.slice(4)
                             : flatAbGroups[0]?.group.id ?? null;
                           openMenu(
                             e,
                             buildAddressBookEntryMenuItems(
                               { name: item.name, address: item.address },
-                              !!conf?.active && !isOnlineInRoom,
+                              !!conf?.active && !isOnlineInRoom && !isCalling,
                               {
                                 onDial: () => {
                                   if (item.kind === 'account' && item.number) onInviteNumber?.(item.number);
                                   else onDialAddress?.(item.address, item.protocol);
                                 },
-                                onAddEntry: () =>
-                                  setEntryModal({ name: '', address: '', protocol: 'SIP', groupId: activeGroupId }),
-                                onAddGroup: () =>
-                                  setGroupPrompt({ scope: 'ab', mode: 'create', parentId: activeGroupId, title: t('directory.createAbGroupTitle') }),
+                                ...(isSharedAbBranch
+                                  ? {
+                                      onAddEntry: () =>
+                                        setEntryModal({ name: '', address: '', protocol: 'SIP', groupId: activeGroupId }),
+                                      onAddGroup: () =>
+                                        setGroupPrompt({ scope: 'ab', mode: 'create', parentId: activeGroupId, title: t('directory.createAbGroupTitle') }),
+                                    }
+                                  : {}),
                                 ...(item.entryId
                                   ? {
                                       onEdit: () =>
@@ -805,7 +811,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                           );
                         }}
                         onDoubleClick={() => {
-                          if (!conf?.active || isOnlineInRoom) return;
+                          if (!conf?.active || isOnlineInRoom || isCalling) return;
                           if (item.kind === 'account' && item.number) onInviteNumber?.(item.number);
                           else onDialAddress?.(item.address, item.protocol);
                         }}
@@ -830,11 +836,11 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                       >
                         <td style={{ textAlign: 'center' }}>
                           {isCalling ? (
-                            <Loader2 size={10} className="ops-spin" color="var(--text-accent)" />
+                            <Loader2 size={10} className="ops-spin" color="var(--icon-sky)" />
                           ) : isOnlineInRoom ? (
                             <StatusDot state="online" size={6} title={t('directory.statusInRoomDot')} />
                           ) : (
-                            <Phone size={10} color={item.online ? 'var(--text-success)' : 'var(--text-muted)'} />
+                            <Phone size={10} color={item.online ? 'var(--icon-emerald)' : 'var(--icon-sky)'} />
                           )}
                         </td>
                         <td style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{item.name}</td>
@@ -906,7 +912,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
         <RmxModal
           title={
             <>
-              <Plus size={13} color="var(--text-accent)" />
+              <Plus size={13} color={entryModal.id ? 'var(--icon-amber)' : 'var(--icon-emerald)'} />
               {entryModal.id ? t('directory.editEntryTitle') : t('directory.addEntryTitle')}
             </>
           }

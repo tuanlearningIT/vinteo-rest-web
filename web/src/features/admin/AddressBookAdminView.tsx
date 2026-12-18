@@ -5,16 +5,22 @@ import {
   BookUser,
   ChevronDown,
   ChevronRight,
+  Clock,
   Folder,
   FolderOpen,
   FolderPlus,
   Loader2,
   Pencil,
+  PhoneIncoming,
+  PhoneMissed,
+  PhoneOutgoing,
   Plus,
+  RefreshCw,
   Save,
   Search,
   Server,
   Trash2,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
@@ -24,6 +30,7 @@ import { ContextMenu, useContextMenu } from '@/components/context-menu';
 import { buildAddressBookEntryMenuItems, buildAddressBookGroupMenuItems } from '@/components/context-menu/contextMenuActions';
 import { useListVirtualizer } from '@/hooks';
 import { useViewportTier } from '@/hooks/useViewportTier';
+import { opsApi } from '@/services';
 import {
   useAddressbookQuery,
   useDeleteAddressEntryMutation,
@@ -43,6 +50,7 @@ import {
 import type {
   AddressEntry,
   AddressGroup,
+  CdrRecord,
   SharedAddressbook,
   VinteoAccountGroupItem,
   VinteoAccountItem,
@@ -50,6 +58,14 @@ import type {
 } from '@/types/vinteo';
 import { buildAddressBookTree, flattenAddressTree, getInvalidParentIds, type AddressTreeNode } from '@/utils/addressTree';
 import { getErrorMessage } from '@/utils/formatters';
+import {
+  clearPhoneHistory,
+  formatPhoneCallTime,
+  loadPhoneHistory,
+  mergeCdrIntoHistory,
+  removePhoneCall,
+  subscribePhoneHistory,
+} from '@/utils/phoneHistory';
 
 export interface AddressBookAdminViewProps {
   mcuId?: string;
@@ -58,6 +74,7 @@ export interface AddressBookAdminViewProps {
 }
 
 type SubTab = 'mcu-accounts' | 'mcu-groups' | 'mcu-addressbook' | 'console-shared';
+const RECENT_CALLS_NODE_ID = '__recent__';
 
 function formatProtocolLabel(raw?: string | null): string {
   const v = String(raw || 'SIP').trim().toUpperCase();
@@ -78,7 +95,7 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
   say,
   onRefreshData,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { isNarrowViewport } = useViewportTier();
   const [subTab, setSubTab] = useState<SubTab>(mcuId ? 'mcu-accounts' : 'console-shared');
   const [actionError, setActionError] = useState<string | null>(null);
@@ -155,6 +172,10 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
   const [deletingEntryId, setDeletingEntryId] = useState<string | null>(null);
   const [deleteSharedGroupTarget, setDeleteSharedGroupTarget] = useState<AddressGroup | null>(null);
   const [deleteSharedEntryTarget, setDeleteSharedEntryTarget] = useState<AddressEntry | null>(null);
+  const [historyVersion, setHistoryVersion] = useState(0);
+  const [cdrRecords, setCdrRecords] = useState<CdrRecord[]>([]);
+  const [loadingCdr, setLoadingCdr] = useState(false);
+  const [confirmClearRecent, setConfirmClearRecent] = useState(false);
   const { menuState, openMenu, closeMenu } = useContextMenu();
 
   const error =
@@ -341,10 +362,11 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
   );
 
   const visibleEntries = useMemo(() => {
-    const base = !selectedGroupId
-      ? ab.entries
-      : flatNodes.find((n) => n.group.id === selectedGroupId)?.allEntries ||
-        ab.entries.filter((e) => e.groupId === selectedGroupId);
+    const base =
+      !selectedGroupId || selectedGroupId === RECENT_CALLS_NODE_ID
+        ? ab.entries
+        : flatNodes.find((n) => n.group.id === selectedGroupId)?.allEntries ||
+          ab.entries.filter((e) => e.groupId === selectedGroupId);
     const q = deferredSharedQuery.trim().toLowerCase();
     if (!q) return base;
     return base.filter((item) => {
@@ -352,6 +374,63 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
       return `${item.name} ${item.address} ${item.protocol} ${grp}`.toLowerCase().includes(q);
     });
   }, [ab.entries, flatNodes, selectedGroupId, deferredSharedQuery, groupNameMap]);
+
+  useEffect(() => {
+    if (!mcuId) return;
+    return subscribePhoneHistory(mcuId, () => {
+      setHistoryVersion((v) => v + 1);
+    });
+  }, [mcuId]);
+
+  useEffect(() => {
+    if (subTab !== 'console-shared' || !mcuId) return;
+    let cancelled = false;
+    void opsApi
+      .cdr(mcuId, { limit: '40' })
+      .then((res) => {
+        if (cancelled) return;
+        const items = Array.isArray(res) ? res : res?.data || res?.items || [];
+        setCdrRecords(Array.isArray(items) ? items : []);
+      })
+      .catch(() => {
+        if (!cancelled) setCdrRecords([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [subTab, mcuId]);
+
+  const localRecentHistory = useMemo(() => {
+    void historyVersion;
+    return mcuId ? loadPhoneHistory(mcuId) : [];
+  }, [mcuId, historyVersion]);
+
+  const mergedRecentCalls = useMemo(
+    () => mergeCdrIntoHistory(localRecentHistory, cdrRecords),
+    [localRecentHistory, cdrRecords]
+  );
+
+  const filteredRecentCalls = useMemo(() => {
+    const q = deferredSharedQuery.trim().toLowerCase();
+    if (!q) return mergedRecentCalls;
+    return mergedRecentCalls.filter((item) =>
+      `${item.name} ${item.target} ${item.protocol}`.toLowerCase().includes(q)
+    );
+  }, [mergedRecentCalls, deferredSharedQuery]);
+
+  const refreshRecentCdr = async () => {
+    if (!mcuId || loadingCdr) return;
+    setLoadingCdr(true);
+    try {
+      const res = await opsApi.cdr(mcuId, { limit: '40' });
+      const items = Array.isArray(res) ? res : res?.data || res?.items || [];
+      setCdrRecords(Array.isArray(items) ? items : []);
+    } catch {
+      // keep existing local history if CDR endpoint is unavailable
+    } finally {
+      setLoadingCdr(false);
+    }
+  };
 
   // --- Window Virtualizers (matching ParticipantGroupPanel pattern) ---
   const {
@@ -451,7 +530,12 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
           ? { id: editingEntryId, ...entry, groupId: entry.groupId || null }
           : { ...entry, groupId: entry.groupId || null }
       );
-      setEntry({ name: '', address: '', protocol: 'SIP', groupId: selectedGroupId || '' });
+      setEntry({
+        name: '',
+        address: '',
+        protocol: 'SIP',
+        groupId: selectedGroupId && selectedGroupId !== RECENT_CALLS_NODE_ID ? selectedGroupId : '',
+      });
       setEditingEntryId(null);
       onRefreshData();
     } catch (err) {
@@ -467,7 +551,12 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
       await deleteSharedEntryMut.mutateAsync(item.id);
       if (editingEntryId === item.id) {
         setEditingEntryId(null);
-        setEntry({ name: '', address: '', protocol: 'SIP', groupId: selectedGroupId || '' });
+        setEntry({
+          name: '',
+          address: '',
+          protocol: 'SIP',
+          groupId: selectedGroupId && selectedGroupId !== RECENT_CALLS_NODE_ID ? selectedGroupId : '',
+        });
       }
       onRefreshData();
     } catch (err) {
@@ -527,9 +616,9 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
             {node.children.length > 0 ? (isCollapsed ? <ChevronRight size={11} /> : <ChevronDown size={11} />) : <span style={{ width: 11 }} />}
           </button>
           {isCollapsed ? (
-            <Folder size={12} color={isSel ? 'var(--text-accent)' : 'var(--text-muted)'} />
+            <Folder size={12} color="var(--icon-amber)" />
           ) : (
-            <FolderOpen size={12} color={isSel ? 'var(--text-accent)' : 'var(--text-muted)'} />
+            <FolderOpen size={12} color="var(--icon-amber)" />
           )}
           <span
             style={{ flex: 1, fontSize: 11.5, fontWeight: isSel ? 700 : 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
@@ -554,21 +643,21 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
               className={`ops-workbench-tab${subTab === 'mcu-accounts' ? ' ops-workbench-tab--active' : ''}`}
               onClick={() => setSubTab('mcu-accounts')}
             >
-              <Server size={12} /> {t('admin.addressbook.subMcuAccounts', { count: accounts.length })}
+              <Server size={12} color="var(--icon-sky)" /> {t('admin.addressbook.subMcuAccounts', { count: accounts.length })}
             </button>
             <button
               type="button"
               className={`ops-workbench-tab${subTab === 'mcu-groups' ? ' ops-workbench-tab--active' : ''}`}
               onClick={() => setSubTab('mcu-groups')}
             >
-              <Users size={12} /> {t('admin.addressbook.subMcuGroups', { count: accGroups.length })}
+              <Users size={12} color="var(--icon-amber)" /> {t('admin.addressbook.subMcuGroups', { count: accGroups.length })}
             </button>
             <button
               type="button"
               className={`ops-workbench-tab${subTab === 'mcu-addressbook' ? ' ops-workbench-tab--active' : ''}`}
               onClick={() => setSubTab('mcu-addressbook')}
             >
-              <BookOpen size={12} /> {t('admin.addressbook.subMcuContacts', { count: mcuAb.length })}
+              <BookOpen size={12} color="var(--icon-teal)" /> {t('admin.addressbook.subMcuContacts', { count: mcuAb.length })}
             </button>
           </>
         )}
@@ -577,7 +666,7 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
           className={`ops-workbench-tab${subTab === 'console-shared' ? ' ops-workbench-tab--active' : ''}`}
           onClick={() => setSubTab('console-shared')}
         >
-          <BookUser size={12} /> {t('admin.addressbook.subConsoleShared', { count: ab.entries.length })}
+          <BookUser size={12} color="var(--icon-teal)" /> {t('admin.addressbook.subConsoleShared', { count: ab.entries.length })}
         </button>
       </div>
 
@@ -645,7 +734,7 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', flexShrink: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <div className="ops-search-box" style={{ width: 270 }}>
-                <Search size={12} color="var(--text-dim)" />
+                <Search size={12} color="var(--icon-sky)" />
                 <input
                   className="ops-bare-input"
                   placeholder={t('admin.addressbook.accSearchPlaceholder', { count: accounts.length })}
@@ -757,7 +846,7 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
                                   });
                                 }}
                               >
-                                <Pencil size={11} />
+                                <Pencil size={11} color="var(--icon-amber)" />
                               </button>
                               <button
                                 type="button"
@@ -832,7 +921,7 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
 
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', flexShrink: 0 }}>
             <div className="ops-search-box" style={{ flex: '1 1 180px', maxWidth: 270, minWidth: 0 }}>
-              <Search size={12} color="var(--text-dim)" />
+              <Search size={12} color="var(--icon-sky)" />
               <input
                 className="ops-bare-input"
                 placeholder={t('admin.addressbook.grpSearchPlaceholder', { count: accGroups.length })}
@@ -894,7 +983,7 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
                                 });
                               }}
                             >
-                              <Pencil size={11} />
+                              <Pencil size={11} color="var(--icon-amber)" />
                             </button>
                             <button
                               type="button"
@@ -978,7 +1067,7 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
 
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', flexShrink: 0 }}>
             <div className="ops-search-box" style={{ flex: '1 1 180px', maxWidth: 270, minWidth: 0 }}>
-              <Search size={12} color="var(--text-dim)" />
+              <Search size={12} color="var(--icon-sky)" />
               <input
                 className="ops-bare-input"
                 placeholder={t('admin.addressbook.ctSearchPlaceholder', { count: mcuAb.length })}
@@ -1042,7 +1131,7 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
                                 });
                               }}
                             >
-                              <Pencil size={11} />
+                              <Pencil size={11} color="var(--icon-amber)" />
                             </button>
                             <button
                               type="button"
@@ -1096,7 +1185,7 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
                 ))}
             </select>
             <button type="submit" className="ops-btn ops-btn--sm" disabled={savingGroup || !groupName.trim()}>
-              {savingGroup ? <Loader2 size={12} className="ops-spin" /> : <FolderPlus size={12} />}{' '}
+              {savingGroup ? <Loader2 size={12} className="ops-spin" color="var(--icon-sky)" /> : <FolderPlus size={12} color="var(--icon-amber)" />}{' '}
               {savingGroup ? t('common.saving') : editingGroupId ? t('admin.addressbook.sharedSaveGroupBtn') : t('admin.addressbook.sharedAddGroupBtn')}
             </button>
             {editingGroupId && (
@@ -1134,6 +1223,26 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
                 )}
               </div>
               <div style={{ flex: 1, overflowY: 'auto', padding: 4 }}>
+                <div
+                  className={`rmx-tree-header${selectedGroupId === RECENT_CALLS_NODE_ID ? ' rmx-row--selected' : ''}`}
+                  style={{ paddingLeft: 8, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}
+                  onClick={() => setSelectedGroupId((cur) => (cur === RECENT_CALLS_NODE_ID ? null : RECENT_CALLS_NODE_ID))}
+                >
+                  <Clock size={12} color="var(--icon-orange)" />
+                  <span
+                    style={{
+                      flex: 1,
+                      fontSize: 11.5,
+                      fontWeight: selectedGroupId === RECENT_CALLS_NODE_ID ? 700 : 500,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {t('admin.addressbook.recentCallsNode')}
+                  </span>
+                  <span className="ops-mono" style={{ fontSize: 10, color: 'var(--text-dim)' }}>{mergedRecentCalls.length}</span>
+                </div>
                 {tree.roots.length === 0 ? (
                   <div style={{ padding: 12, fontSize: 11.5, color: 'var(--text-muted)' }}>{t('admin.addressbook.sharedEmptyTree')}</div>
                 ) : (
@@ -1179,17 +1288,133 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
               </form>
 
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexShrink: 0 }}>
-                <div className="ops-search-box" style={{ flex: '1 1 180px', maxWidth: 260, minWidth: 0 }}>
-                  <Search size={12} color="var(--text-dim)" />
+                <div className="ops-search-box" style={{ flex: '1 1 180px', maxWidth: 280, minWidth: 0 }}>
+                  <Search size={12} color="var(--icon-sky)" />
                   <input
                     className="ops-bare-input"
-                    placeholder={t('admin.addressbook.sharedSearchPlaceholder')}
+                    placeholder={
+                      selectedGroupId === RECENT_CALLS_NODE_ID
+                        ? t('admin.addressbook.recentSearchPlaceholder')
+                        : t('admin.addressbook.sharedSearchPlaceholder')
+                    }
                     value={sharedQuery}
                     onChange={(e) => setSharedQuery(e.target.value)}
                   />
                 </div>
+                {selectedGroupId === RECENT_CALLS_NODE_ID && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    {mcuId && (
+                      <button
+                        type="button"
+                        className="ops-btn ops-btn--xs"
+                        disabled={loadingCdr}
+                        onClick={() => void refreshRecentCdr()}
+                      >
+                        <RefreshCw size={11} className={loadingCdr ? 'ops-spin' : ''} color="var(--icon-sky)" /> {t('admin.addressbook.recentRefreshBtn')}
+                      </button>
+                    )}
+                    {localRecentHistory.length > 0 && mcuId && (
+                      <button
+                        type="button"
+                        className="ops-btn ops-btn--xs ops-btn--red-soft"
+                        onClick={() => setConfirmClearRecent(true)}
+                      >
+                        <Trash2 size={11} /> {t('admin.addressbook.recentClearBtn')}
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
+              {selectedGroupId === RECENT_CALLS_NODE_ID ? (
+                <div className="rmx-table-wrap" style={{ flex: 1, minHeight: 160, overflow: 'auto' }}>
+                  <table className="rmx-table rmx-grid rmx-table--vrow-44">
+                    <thead>
+                      <tr>
+                        <th style={{ width: 40, textAlign: 'center' }}>{t('admin.addressbook.recentColType')}</th>
+                        <th>{t('admin.addressbook.recentColName')}</th>
+                        <th>{t('admin.addressbook.recentColTarget')}</th>
+                        <th style={{ width: 130 }}>{t('admin.addressbook.recentColTime')}</th>
+                        <th style={{ width: 54, textAlign: 'center' }}>{t('admin.addressbook.recentColCount')}</th>
+                        <th style={{ width: 92, textAlign: 'right' }}>{t('admin.addressbook.recentColActions')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredRecentCalls.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} style={{ padding: '20px 12px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                            {t('admin.addressbook.recentEmpty')}
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredRecentCalls.map((item) => {
+                          const isMissed = Boolean(item.failed || item.direction === 'missed');
+                          const isLocal = localRecentHistory.some((h) => h.id === item.id);
+                          return (
+                            <tr key={item.id}>
+                              <td style={{ textAlign: 'center' }}>
+                                {isMissed ? (
+                                  <PhoneMissed size={13} color="var(--icon-red)" />
+                                ) : item.direction === 'incoming' ? (
+                                  <PhoneIncoming size={13} color="var(--icon-emerald)" />
+                                ) : (
+                                  <PhoneOutgoing size={13} color="var(--icon-sky)" />
+                                )}
+                              </td>
+                              <td style={{ fontWeight: 600 }}>{item.name}</td>
+                              <td className="ops-mono">
+                                {item.target}{' '}
+                                <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                                  ({formatProtocolLabel(item.protocol)})
+                                </span>
+                              </td>
+                              <td className="ops-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                                {formatPhoneCallTime(item.ts, i18n.language)}
+                              </td>
+                              <td className="ops-mono ops-tabular" style={{ textAlign: 'center' }}>
+                                {item.count || 1}
+                              </td>
+                              <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                <div style={{ display: 'inline-flex', gap: 4 }}>
+                                  <button
+                                    type="button"
+                                    className="ops-btn ops-btn--xs ops-btn--sky-soft"
+                                    title={t('admin.addressbook.recentAddToSharedTitle')}
+                                    aria-label={t('admin.addressbook.recentAddToSharedTitle')}
+                                    onClick={() => {
+                                      setEditingEntryId(null);
+                                      setEntry({
+                                        name: item.name,
+                                        address: item.target,
+                                        protocol: item.protocol === 'H323' ? 'H323' : 'SIP',
+                                        groupId: '',
+                                      });
+                                      say?.(t('admin.addressbook.recentPrefilledToast', { name: item.name }));
+                                    }}
+                                  >
+                                    <UserPlus size={11} />
+                                  </button>
+                                  {isLocal && mcuId && (
+                                    <button
+                                      type="button"
+                                      className="ops-btn ops-btn--xs ops-btn--red-soft"
+                                      title={t('admin.addressbook.recentRemoveTitle')}
+                                      aria-label={t('admin.addressbook.recentRemoveTitle')}
+                                      onClick={() => removePhoneCall(mcuId, item.id)}
+                                    >
+                                      <Trash2 size={11} />
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
               <div
                 ref={sharedTableRef}
                 className="rmx-table-wrap"
@@ -1263,7 +1488,7 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
                                     });
                                   }}
                                 >
-                                  <Pencil size={11} />
+                                  <Pencil size={11} color="var(--icon-amber)" />
                                 </button>
                                 <button
                                   type="button"
@@ -1285,6 +1510,7 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
                   </tbody>
                 </table>
               </div>
+              )}
             </div>
           </div>
           <ContextMenu open={menuState.open} x={menuState.x} y={menuState.y} items={menuState.items} onClose={closeMenu} />
@@ -1386,6 +1612,20 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
             const target = deleteSharedEntryTarget;
             setDeleteSharedEntryTarget(null);
             await handleDeleteEntry(target);
+          }}
+        />
+      )}
+
+      {confirmClearRecent && mcuId && (
+        <ConfirmDialog
+          title={t('admin.addressbook.recentClearTitle')}
+          message={t('admin.addressbook.recentClearMsg')}
+          confirmLabel={t('admin.addressbook.recentClearConfirmBtn')}
+          danger
+          onCancel={() => setConfirmClearRecent(false)}
+          onConfirm={() => {
+            setConfirmClearRecent(false);
+            clearPhoneHistory(mcuId);
           }}
         />
       )}

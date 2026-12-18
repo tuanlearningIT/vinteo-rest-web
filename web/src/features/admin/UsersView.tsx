@@ -144,7 +144,7 @@ export const UsersView: FC<UsersViewProps> = ({ mcuId = '', currentUserId, say }
             setTab('console');
           }}
         >
-          <Shield size={12} /> {t('admin.users.tabConsole', { count: users.length })}
+          <Shield size={12} color="var(--icon-amber)" /> {t('admin.users.tabConsole', { count: users.length })}
         </button>
         {mcuId && (
           <button
@@ -155,7 +155,7 @@ export const UsersView: FC<UsersViewProps> = ({ mcuId = '', currentUserId, say }
               setTab('mcu');
             }}
           >
-            <Server size={12} /> {t('admin.users.tabMcu', { count: mcuUsers.length })}
+            <Server size={12} color="var(--icon-sky)" /> {t('admin.users.tabMcu', { count: mcuUsers.length })}
           </button>
         )}
       </div>
@@ -170,7 +170,7 @@ export const UsersView: FC<UsersViewProps> = ({ mcuId = '', currentUserId, say }
               <strong style={{ fontSize: 13, color: 'var(--text-primary)' }}>{t('admin.users.addConsoleSectionTitle')}</strong>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: '0 1 220px', minWidth: 0 }}>
                 <div className="ops-search-box" style={{ width: '100%', minWidth: 0 }}>
-                  <Search size={12} color="var(--text-dim)" />
+                  <Search size={12} color="var(--icon-sky)" />
                   <input
                     className="ops-bare-input"
                     placeholder={t('admin.users.searchConsolePlaceholder')}
@@ -303,7 +303,7 @@ export const UsersView: FC<UsersViewProps> = ({ mcuId = '', currentUserId, say }
                               aria-label={u.disabled ? t('admin.users.unlockUserAria', { username: u.username }) : t('admin.users.lockUserAria', { username: u.username })}
                               onClick={() => setLockTarget(u)}
                             >
-                              {u.disabled ? <Unlock size={12} /> : <Lock size={12} />}
+                              {u.disabled ? <Unlock size={12} color="var(--icon-emerald)" /> : <Lock size={12} color="var(--icon-amber)" />}
                             </button>
                             <button
                               type="button"
@@ -338,7 +338,7 @@ export const UsersView: FC<UsersViewProps> = ({ mcuId = '', currentUserId, say }
               </strong>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: '0 1 220px', minWidth: 0 }}>
                 <div className="ops-search-box" style={{ width: '100%', minWidth: 0 }}>
-                  <Search size={12} color="var(--text-dim)" />
+                  <Search size={12} color="var(--icon-sky)" />
                   <input
                     className="ops-bare-input"
                     placeholder={t('admin.users.searchMcuPlaceholder')}
@@ -451,7 +451,7 @@ export const UsersView: FC<UsersViewProps> = ({ mcuId = '', currentUserId, say }
                               aria-label={u.enabled !== false ? t('admin.users.mcuLockAria', { username: u.username }) : t('admin.users.mcuUnlockAria', { username: u.username })}
                               onClick={() => setMcuLockTarget(u)}
                             >
-                              {u.enabled !== false ? <Lock size={11} /> : <Unlock size={11} />}
+                              {u.enabled !== false ? <Lock size={11} color="var(--icon-amber)" /> : <Unlock size={11} color="var(--icon-emerald)" />}
                             </button>
                             <button
                               type="button"

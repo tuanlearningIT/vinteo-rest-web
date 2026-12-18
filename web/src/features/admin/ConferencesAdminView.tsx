@@ -83,7 +83,7 @@ export const ConferencesAdminView: FC<ConferencesAdminViewProps> = ({ mcuId, con
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', flexShrink: 0 }}>
         <div className="ops-search-box" style={{ flex: '1 1 180px', maxWidth: 280, minWidth: 0 }}>
-          <Search size={12} color="var(--text-dim)" />
+          <Search size={12} color="var(--icon-sky)" />
           <input
             className="ops-bare-input"
             placeholder={t('admin.conferences.searchCountPlaceholder', { count: confs.length })}

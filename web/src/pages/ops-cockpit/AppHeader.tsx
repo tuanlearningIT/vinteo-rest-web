@@ -181,7 +181,7 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
             <div className={menuDropdownCls}>
               <div className="flex items-center justify-between gap-2 px-[9px] py-[5px] text-xs font-medium text-[var(--text-primary)]">
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <ZoomIn size={13} color="var(--text-accent)" /> {t('header.zoomScale')}
+                  <ZoomIn size={13} color="var(--icon-sky)" /> {t('header.zoomScale')}
                 </span>
                 <select className="ops-select ops-select--sm" value={zoom} onChange={(e) => setZoom(e.target.value)}>
                   {ZOOM_OPTIONS.map((z) => (
@@ -199,7 +199,7 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
                   setOpenMenu(null);
                 }}
               >
-                <RotateCcw size={13} color="var(--text-muted)" />
+                <RotateCcw size={13} color="var(--icon-orange)" />
                 {t('header.resetViewLayout')}
               </button>
             </div>
@@ -222,47 +222,47 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
             <div className={menuDropdownCls}>
               {hasPerm('console') && (
                 <button type="button" className={dropItemCls} onClick={() => openAdmin('schedule')}>
-                  <CalendarClock size={13} color="var(--text-accent)" /> {t('header.adminItems.schedule')}
+                  <CalendarClock size={13} color="var(--icon-indigo)" /> {t('header.adminItems.schedule')}
                 </button>
               )}
               {hasPerm('console') && (
                 <button type="button" className={dropItemCls} onClick={() => openAdmin('addressbook')}>
-                  <BookUser size={13} color="var(--text-accent)" /> {t('header.adminItems.addressbook')}
+                  <BookUser size={13} color="var(--icon-teal)" /> {t('header.adminItems.addressbook')}
                 </button>
               )}
               {hasPerm('console') && (
                 <button type="button" className={dropItemCls} onClick={() => openAdmin('templates')}>
-                  <FileText size={13} color="var(--text-accent)" /> {t('header.adminItems.templates')}
+                  <FileText size={13} color="var(--icon-sky)" /> {t('header.adminItems.templates')}
                 </button>
               )}
               {hasPerm('console') && (
                 <button type="button" className={dropItemCls} onClick={() => openAdmin('conferences')}>
-                  <Server size={13} color="var(--text-accent)" /> {t('header.adminItems.conferences')}
+                  <Server size={13} color="var(--icon-sky)" /> {t('header.adminItems.conferences')}
                 </button>
               )}
               {hasPerm('recordings.view') && (
                 <button type="button" className={dropItemCls} onClick={() => openAdmin('recordings')}>
-                  <Film size={13} color="var(--text-accent)" /> {t('header.adminItems.recordings')}
+                  <Film size={13} color="var(--icon-teal)" /> {t('header.adminItems.recordings')}
                 </button>
               )}
               <div className="h-px bg-[var(--border-subtle)] my-1 mx-[5px]" />
               {hasPerm('audit.view') && (
                 <button type="button" className={dropItemCls} onClick={() => openAdmin('audit')}>
-                  <FileClock size={13} color="var(--text-muted)" /> {t('header.adminItems.audit')}
+                  <FileClock size={13} color="var(--icon-indigo)" /> {t('header.adminItems.audit')}
                 </button>
               )}
               {hasPerm('audit.view') && (
                 <button type="button" className={dropItemCls} onClick={() => openAdmin('cdr')}>
-                  <History size={13} color="var(--text-muted)" /> {t('header.adminItems.cdr')}
+                  <History size={13} color="var(--icon-orange)" /> {t('header.adminItems.cdr')}
                 </button>
               )}
               {hasPerm('audit.view') && (
                 <>
                   <button type="button" className={dropItemCls} onClick={() => openAdmin('security-logs')}>
-                    <ShieldAlert size={13} color="var(--text-muted)" /> {t('header.adminItems.securityLogs')}
+                    <ShieldAlert size={13} color="var(--icon-red)" /> {t('header.adminItems.securityLogs')}
                   </button>
                   <button type="button" className={dropItemCls} onClick={() => openAdmin('developer-logs')}>
-                    <Code2 size={13} color="var(--text-muted)" /> {t('header.adminItems.developerLogs')}
+                    <Code2 size={13} color="var(--icon-indigo)" /> {t('header.adminItems.developerLogs')}
                   </button>
                 </>
               )}
@@ -270,28 +270,28 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
                 <>
                   <div className="h-px bg-[var(--border-subtle)] my-1 mx-[5px]" />
                   <button type="button" className={dropItemCls} onClick={() => openAdmin('system-status')}>
-                    <Activity size={13} color="var(--text-accent)" /> {t('header.adminItems.systemStatus')}
+                    <Activity size={13} color="var(--icon-emerald)" /> {t('header.adminItems.systemStatus')}
                   </button>
                   <button type="button" className={dropItemCls} onClick={() => openAdmin('gateways')}>
-                    <Network size={13} color="var(--text-accent)" /> {t('header.adminItems.gateways')}
+                    <Network size={13} color="var(--icon-teal)" /> {t('header.adminItems.gateways')}
                   </button>
                   <button type="button" className={dropItemCls} onClick={() => openAdmin('licenses')}>
-                    <Key size={13} color="var(--text-accent)" /> {t('header.adminItems.licenses')}
+                    <Key size={13} color="var(--icon-amber)" /> {t('header.adminItems.licenses')}
                   </button>
                   <button type="button" className={dropItemCls} onClick={() => openAdmin('settings')}>
-                    <Settings size={13} color="var(--text-muted)" /> {t('header.adminItems.settings')}
+                    <Settings size={13} color="var(--icon-sky)" /> {t('header.adminItems.settings')}
                   </button>
                   <button type="button" className={dropItemCls} onClick={() => openAdmin('webhooks')}>
-                    <Webhook size={13} color="var(--text-muted)" /> {t('header.adminItems.webhooks')}
+                    <Webhook size={13} color="var(--icon-orange)" /> {t('header.adminItems.webhooks')}
                   </button>
                   <button type="button" className={dropItemCls} onClick={() => openAdmin('oauth-keys')}>
-                    <KeyRound size={13} color="var(--text-muted)" /> {t('header.adminItems.oauthKeys')}
+                    <KeyRound size={13} color="var(--icon-indigo)" /> {t('header.adminItems.oauthKeys')}
                   </button>
                   <button type="button" className={dropItemCls} onClick={() => openAdmin('users')}>
-                    <Shield size={13} color="var(--status-warning-end)" /> {t('header.adminItems.users')}
+                    <Shield size={13} color="var(--icon-amber)" /> {t('header.adminItems.users')}
                   </button>
                   <button type="button" className={dropItemCls} onClick={() => openAdmin('branding')}>
-                    <Palette size={13} color="var(--status-pinned)" /> {t('header.adminItems.branding')}
+                    <Palette size={13} color="var(--icon-indigo)" /> {t('header.adminItems.branding')}
                   </button>
                 </>
               )}
@@ -305,7 +305,7 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
                     rel="noopener noreferrer"
                     onClick={() => setOpenMenu(null)}
                   >
-                    <Server size={13} /> {t('header.adminItems.openVinteoWeb')}
+                    <Server size={13} color="var(--icon-sky)" /> {t('header.adminItems.openVinteoWeb')}
                   </a>
                 </>
               )}
@@ -328,7 +328,7 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
           {openMenu === 'help' && (
             <div className={`${menuDropdownCls} ${isNarrowViewport ? '!p-2.5' : '!min-w-[270px] !p-2.5'}`}>
               <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--text-primary)] pb-1.5 mb-1.5 border-b border-[var(--border-subtle)]">
-                <HelpCircle size={13} color="var(--text-accent)" /> {t('header.shortcutsTitle')}
+                <HelpCircle size={13} color="var(--icon-sky)" /> {t('header.shortcutsTitle')}
               </div>
               <div className="flex flex-col gap-[5px] text-[11.5px] text-[var(--text-secondary)]">
                 <div className="flex items-center justify-between gap-2.5"><span>{t('header.shortcuts.searchParticipants')}</span><kbd className="font-mono text-[10.5px] px-[5px] py-px bg-[var(--surface-sub)] border border-[var(--border-default)] text-[var(--text-primary)]">Ctrl+F</kbd></div>
@@ -360,7 +360,7 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
             }}
             title={t('header.alertsAria')}
           >
-            <Bell size={13} color={unreadAlerts > 0 ? 'var(--status-warning-end)' : 'var(--rmx-brandbar-emblem-fg)'} />
+            <Bell size={13} color="var(--icon-amber)" />
             {unreadAlerts > 0 && (
               <span className="ops-badge ops-badge--red" style={{ fontSize: 9, padding: '0 3px', height: 13, position: 'absolute', top: -3, right: -3 }}>
                 {unreadAlerts}
@@ -374,7 +374,7 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
                 <div style={{ display: 'flex', gap: 4 }}>
                   {alerts.length > 0 && (
                     <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" onClick={onClearAlerts}>
-                      <Trash2 size={11} /> {t('header.clearAlerts')}
+                      <Trash2 size={11} color="var(--icon-red)" /> {t('header.clearAlerts')}
                     </button>
                   )}
                   <button type="button" aria-label={t('header.closeAlertsAria')} className="ops-btn ops-btn--xs ops-btn--ghost" onClick={() => setOpenMenu(null)}>
@@ -428,7 +428,19 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
             onClick={() => (onOpenCalendar ? onOpenCalendar() : openAdmin('schedule'))}
             title={t('header.openCalendarTitle')}
           >
-            <Calendar size={13} color="var(--rmx-brandbar-emblem-fg)" />
+            <Calendar size={13} color="var(--icon-indigo)" />
+          </button>
+        )}
+
+        {hasPerm('recordings.view') && (
+          <button
+            type="button"
+            aria-label={t('header.openRecordingsTitle')}
+            className={iconTriggerCls}
+            onClick={() => openAdmin('recordings')}
+            title={t('header.openRecordingsTitle')}
+          >
+            <Film size={13} color="var(--icon-teal)" />
           </button>
         )}
 
@@ -483,7 +495,7 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
                   onOpenChangePassword?.();
                 }}
               >
-                <KeyRound size={13} color="var(--text-muted)" /> {t('header.changePassword')}
+                <KeyRound size={13} color="var(--icon-amber)" /> {t('header.changePassword')}
               </button>
               <button
                 type="button"
@@ -493,7 +505,7 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
                   onLogout?.();
                 }}
               >
-                <LogOut size={13} /> {t('header.logout')}
+                <LogOut size={13} color="var(--icon-red)" /> {t('header.logout')}
               </button>
             </div>
           )}

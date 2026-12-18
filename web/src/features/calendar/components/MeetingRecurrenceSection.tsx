@@ -37,7 +37,7 @@ export const MeetingRecurrenceSection: FC<MeetingRecurrenceSectionProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="p-2.5 bg-[var(--cal-cell-muted)] border border-[var(--cal-border)] flex flex-col gap-2">
                 <span className="font-bold text-[var(--cal-text)] inline-flex items-center gap-1.5">
-                    <Repeat size={12} className="text-[var(--cal-accent-bg)]" aria-hidden="true" />
+                    <Repeat size={12} color="var(--icon-indigo)" aria-hidden="true" />
                     {t('calendar.modal.recurrence.sectionTitle')}
                 </span>
                 <select

@@ -48,7 +48,7 @@ export const ChangePasswordModal: FC<ChangePasswordModalProps> = ({ onClose, onS
     <RmxModal
       title={
         <>
-          <KeyRound size={14} /> {t('auth.changePasswordTitle')}
+          <KeyRound size={14} color="var(--icon-amber)" /> {t('auth.changePasswordTitle')}
         </>
       }
       ariaLabel={t('auth.changePasswordTitle')}

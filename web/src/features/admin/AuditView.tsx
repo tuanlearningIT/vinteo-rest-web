@@ -66,7 +66,7 @@ export const AuditView: FC = () => {
           onClick={triggerImmediateSearch}
           disabled={loading}
         >
-          <Search size={11} /> {t('admin.audit.searchBtn')}
+          <Search size={11} color="var(--icon-sky)" /> {t('admin.audit.searchBtn')}
         </button>
       </div>
 

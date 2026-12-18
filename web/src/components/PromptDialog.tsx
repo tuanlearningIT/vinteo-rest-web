@@ -1,8 +1,9 @@
-import { useEffect, useState, type FC, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FC, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Loader2, Plus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Z_INDEX } from '@/styles/zIndex';
+import { isTopmostModal } from '@/utils/modalStack';
 
 export interface PromptDialogProps {
   title: string;
@@ -24,12 +25,16 @@ export const PromptDialog: FC<PromptDialogProps> = ({
   onCancel,
 }) => {
   const { t } = useTranslation();
+  const overlayRef = useRef<HTMLDivElement | null>(null);
   const [val, setVal] = useState(initialValue);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) onCancel();
+      if (e.key === 'Escape' && !busy && isTopmostModal(overlayRef.current)) {
+        e.preventDefault();
+        onCancel();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -50,6 +55,7 @@ export const PromptDialog: FC<PromptDialogProps> = ({
 
   const dialog = (
     <div
+      ref={overlayRef}
       className="ops-modal-overlay"
       data-blocking-modal="true"
       data-no-window-drag="true"
@@ -61,7 +67,7 @@ export const PromptDialog: FC<PromptDialogProps> = ({
       <div className="ops-panel rmx-modal-window" style={{ width: 400, maxWidth: '94vw' }} onClick={(e) => e.stopPropagation()}>
         <div className="rmx-pane-header rmx-modal-header">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Plus size={13} color="var(--text-accent)" />
+            <Plus size={13} color="var(--icon-emerald)" />
             {title}
           </span>
           <button type="button" className="ops-btn ops-btn--xs ops-btn--ghost" onClick={onCancel} aria-label={t('common.close')}>

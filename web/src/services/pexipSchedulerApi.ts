@@ -108,6 +108,7 @@ type EventUiMeta = Pick<
   | 'manualOpenedAt'
   | 'seriesId'
   | 'cancelled'
+  | 'autoRecord'
 > & {
   systemLocation?: PexipMeetingEvent['vmrConfig']['systemLocation'];
   maxBandwidthKbps?: number;
@@ -334,6 +335,7 @@ function mapScheduledToEvent(
     cancelled: meta?.cancelled ?? false,
     templateId: s.templateId,
     bannerText: s.banner,
+    autoRecord: s.autoRecord ?? meta?.autoRecord ?? false,
   };
 }
 
@@ -355,6 +357,7 @@ function saveEventMeta(id: string, draft: Omit<PexipMeetingEvent, 'id' | 'status
     manualOpenedAt: draft.manualOpenedAt,
     seriesId: draft.seriesId,
     cancelled: draft.cancelled,
+    autoRecord: draft.autoRecord ?? false,
     systemLocation: draft.vmrConfig?.systemLocation,
     maxBandwidthKbps: draft.vmrConfig?.maxBandwidthKbps,
   };
@@ -451,6 +454,7 @@ export const pexipSchedulerApi = {
       endAt: new Date(draft.endAt).toISOString(),
       mosaic: draft.vmrConfig?.defaultLayout || undefined,
       banner: draft.bannerText || undefined,
+      autoRecord: Boolean(draft.autoRecord),
       autoEnd: draft.lifecycle?.autoCloseAfterMinutes ? draft.lifecycle.autoCloseAfterMinutes > 0 : false,
       participants: [...epTargets, ...extraTargets],
     };

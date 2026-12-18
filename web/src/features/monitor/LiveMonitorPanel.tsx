@@ -109,7 +109,7 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
                 title={t('monitor.reloadStream')}
                 aria-label={t('monitor.reloadStream')}
               >
-                <RefreshCw size={11} />
+                <RefreshCw size={11} color="var(--icon-sky)" />
               </button>
               <a
                 className="ops-btn ops-btn--xs ops-btn--ghost"
@@ -120,7 +120,7 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
                 title={t('monitor.openFullscreenWindow')}
                 aria-label={t('monitor.openFullscreenWindow')}
               >
-                <Maximize2 size={11} />
+                <Maximize2 size={11} color="var(--icon-indigo)" />
               </a>
             </>
           )}
@@ -154,7 +154,7 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
               />
             ) : (
               <div className="text-center py-2.5 px-3 flex flex-col items-center">
-                <MonitorPlay size={20} color="var(--text-accent)" />
+                <MonitorPlay size={20} color="var(--icon-teal)" />
                 <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-on-media)', marginTop: 4 }}>
                   {t('monitor.standbyTitle')}
                 </div>
@@ -188,7 +188,7 @@ const LiveMonitorPanelComponent: FC<LiveMonitorPanelProps> = ({ mcuId, confId, c
                 title={t('monitor.fullscreenTitle')}
                 aria-label={t('monitor.fullscreenTitle')}
               >
-                <Maximize2 size={10} />
+                <Maximize2 size={10} color="var(--icon-indigo)" />
               </button>
               <button
                 type="button"

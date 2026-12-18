@@ -183,7 +183,7 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div className="ops-subpanel" style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Palette size={15} color="var(--text-accent)" />
+          <Palette size={15} color="var(--icon-indigo)" />
           <strong style={{ fontSize: 13, color: 'var(--text-primary)' }}>
             {t('admin.branding.sectionTitle')}
           </strong>
@@ -251,7 +251,7 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
                 />
               )}
               <label className="ops-btn ops-btn--sm" style={{ cursor: 'pointer' }}>
-                <Upload size={12} /> {t('admin.branding.chooseLogoBtn')}
+                <Upload size={12} color="var(--icon-indigo)" /> {t('admin.branding.chooseLogoBtn')}
                 <input
                   type="file"
                   data-testid="branding-logo-input"
@@ -294,7 +294,7 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
                 />
               )}
               <label className="ops-btn ops-btn--sm" style={{ cursor: 'pointer' }}>
-                <ImagePlus size={12} /> {t('admin.branding.chooseBgBtn')}
+                <ImagePlus size={12} color="var(--icon-teal)" /> {t('admin.branding.chooseBgBtn')}
                 <input
                   type="file"
                   data-testid="branding-bg-input"
@@ -365,7 +365,7 @@ export const BrandingSettingsView: FC<BrandingSettingsViewProps> = ({ branding, 
             onClick={() => setConfirmResetOpen(true)}
             title={t('admin.branding.resetTitle')}
           >
-            <RotateCcw size={12} /> {t('admin.branding.resetBtn')}
+            <RotateCcw size={12} color="var(--icon-orange)" /> {t('admin.branding.resetBtn')}
           </button>
           <button
             type="button"

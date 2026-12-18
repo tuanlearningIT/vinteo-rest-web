@@ -289,6 +289,7 @@ export function registerConferenceRoutes(r: ApiRouter, { hub, userOf }: ApiDeps)
         }
         case 'call': {
           hub.clearDisconnected(params.mcu, c, list);
+          hub.undismissParticipants(params.mcu, c, list);
           const startedAt = Date.now();
           const toCall = list.filter((id) => !hub.wasDisconnectedSince(params.mcu, c, id, startedAt));
           if (!toCall.length) return { ok: true, cancelled: true };
@@ -480,6 +481,7 @@ export function registerConferenceRoutes(r: ApiRouter, { hub, userOf }: ApiDeps)
       .filter(Boolean);
     if (!numbers.length) throw new HttpError(400, 'Chưa chọn ai để mời');
     hub.clearDisconnected(params.mcu, params.conf, numbers);
+    hub.undismissParticipants(params.mcu, params.conf, numbers);
     const startedAt = Date.now();
     return hub.act(actCtx(req, params, 'participant.invite', { numbers }), async (a) => {
       const current = new Map((await a.listAllParticipants(params.conf)).items.map((p: any) => [p.id, p]));

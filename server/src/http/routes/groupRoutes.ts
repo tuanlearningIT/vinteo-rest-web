@@ -89,6 +89,8 @@ export function registerGroupRoutes(r: ApiRouter, { hub, store, sse, auditServic
     const skipped = all.length - numbers.length;
     if (!numbers.length) throw new HttpError(400, 'Nhóm không có thành viên nào trên MCU này');
     const confId = String(body.conf);
+    hub.clearDisconnected(body.mcu, confId, numbers);
+    hub.undismissParticipants(body.mcu, confId, numbers);
     const startedAt = Date.now();
     const res = await hub.act(
       { mcu: body.mcu, conf: confId, action: 'group.invite', detail: { group: params.id, numbers }, user: userOf(req) },

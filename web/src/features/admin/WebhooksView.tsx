@@ -185,14 +185,14 @@ export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
             className={`ops-workbench-tab${tab === 'subscribers' ? ' ops-workbench-tab--active' : ''}`}
             onClick={() => setTab('subscribers')}
           >
-            <Webhook size={12} /> {t('admin.webhooks.tabSubscribers', { count: list.length })}
+            <Webhook size={12} color="var(--icon-orange)" /> {t('admin.webhooks.tabSubscribers', { count: list.length })}
           </button>
           <button
             type="button"
             className={`ops-workbench-tab${tab === 'events' ? ' ops-workbench-tab--active' : ''}`}
             onClick={() => setTab('events')}
           >
-            <History size={12} /> {t('admin.webhooks.tabEvents', { count: eventsLog.length })}
+            <History size={12} color="var(--icon-indigo)" /> {t('admin.webhooks.tabEvents', { count: eventsLog.length })}
           </button>
         </div>
 
@@ -304,7 +304,7 @@ export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
                       <tr key={w.id}>
                         <td style={{ fontWeight: 700, whiteSpace: 'normal' }}>
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                            <Webhook size={12} color="var(--text-accent)" /> {w.name}
+                            <Webhook size={12} color="var(--icon-orange)" /> {w.name}
                           </span>
                         </td>
                         <td className="ops-mono" style={{ fontSize: 11, whiteSpace: 'normal', wordBreak: 'break-all', maxWidth: 240 }}>{w.url}</td>
@@ -328,7 +328,7 @@ export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
                               title={t('admin.webhooks.pingTitle')}
                               onClick={() => void handlePing(w)}
                             >
-                              <Radio size={11} />
+                              <Radio size={11} color="var(--icon-sky)" />
                             </button>
                             <button
                               type="button"
@@ -346,7 +346,7 @@ export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
                               title={t('admin.webhooks.editTitle', { name: w.name })}
                               onClick={() => startEdit(w)}
                             >
-                              <Pencil size={11} />
+                              <Pencil size={11} color="var(--icon-amber)" />
                             </button>
                             <button
                               type="button"

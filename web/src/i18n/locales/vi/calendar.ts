@@ -297,6 +297,7 @@ export const viCalendar = {
       autoCloseAfterOption: 'Sau {{count}} phút',
       keepOpenWhileActive: 'Giữ phòng nếu vẫn còn người tham gia',
       lobbyEnabled: 'Bật phòng chờ (chờ người chủ trì vào)',
+      autoRecord: 'Tự động ghi hình khi mở phòng',
       configSectionTitle: 'Cấu hình phòng họp Vinteo & Tự động gọi điểm cầu',
       hostPinLabel: 'PIN Chủ tọa',
       guestPinLabel: 'PIN Khách',

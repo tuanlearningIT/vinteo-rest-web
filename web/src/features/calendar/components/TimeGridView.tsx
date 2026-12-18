@@ -329,13 +329,13 @@ export const TimeGridView: FC<TimeGridViewProps> = ({
             {
                 id: 'create-slot-60',
                 label: t('calendar.grid.timeGrid.createSlot60', { time: startLabel }),
-                icon: <CalendarPlus size={13} />,
+                icon: <CalendarPlus size={13} color="var(--icon-emerald)" />,
                 onSelect: () => onSelectTimeRange(slotStart, slotEnd60),
             },
             {
                 id: 'create-slot-30',
                 label: t('calendar.grid.timeGrid.createSlot30', { time: startLabel }),
-                icon: <Clock size={13} />,
+                icon: <Clock size={13} color="var(--icon-orange)" />,
                 onSelect: () => onSelectTimeRange(slotStart, slotEnd30),
             },
         ];

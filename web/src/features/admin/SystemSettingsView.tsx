@@ -37,7 +37,7 @@ export const SystemSettingsView: FC<{ mcuId: string; say: (m: string, lvl?: 'inf
   return (
     <form className="ops-subpanel" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }} onSubmit={(e) => void submit(e)}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 13 }}>
-        <Settings size={14} color="var(--text-accent)" />
+        <Settings size={14} color="var(--icon-sky)" />
         {t('admin.settings.title')}
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10, fontSize: 11.5 }}>

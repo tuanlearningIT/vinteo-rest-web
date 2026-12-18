@@ -134,6 +134,9 @@ export const ScheduleMeetingModal: FC<ScheduleMeetingModalProps> = ({
         initialEvent?.lifecycle.keepOpenWhileActive ?? true
     );
     const [lobbyEnabled, setLobbyEnabled] = useState<boolean>(initialEvent?.lifecycle.lobbyEnabled ?? false);
+    const [autoRecord, setAutoRecord] = useState<boolean>(
+        initialEvent?.autoRecord ?? initialDraft?.autoRecord ?? false
+    );
     const [templateId, setTemplateId] = useState<string>(
         initialEvent?.templateId ?? initialDraft?.templateId ?? ''
     );
@@ -230,6 +233,7 @@ export const ScheduleMeetingModal: FC<ScheduleMeetingModalProps> = ({
         }
         if (tpl.mosaic) setDefaultLayout(tpl.mosaic);
         setBannerText(tpl.banner ?? '');
+        if (tpl.autoRecord !== undefined) setAutoRecord(!!tpl.autoRecord);
         const tplParticipants = tpl.participants || [];
         const validEpIds = tplParticipants
             .map((tp) => {
@@ -286,6 +290,7 @@ export const ScheduleMeetingModal: FC<ScheduleMeetingModalProps> = ({
             extendedMinutes: initialEvent?.extendedMinutes,
             templateId: templateId || undefined,
             bannerText: bannerText.trim() || undefined,
+            autoRecord,
         });
     };
 
@@ -294,7 +299,7 @@ export const ScheduleMeetingModal: FC<ScheduleMeetingModalProps> = ({
 
     return (
         <div
-            className="fixed inset-0 z-[var(--z-modal)] bg-[var(--surface-overlay)] flex items-center justify-center p-3 sm:p-5"
+            className="fixed inset-0 z-[var(--z-modal)] bg-transparent flex items-center justify-center p-3 sm:p-5"
             role="dialog"
             aria-modal="true"
             aria-label={initialEvent ? t('calendar.modal.editAria') : t('calendar.modal.createAria')}
@@ -308,7 +313,7 @@ export const ScheduleMeetingModal: FC<ScheduleMeetingModalProps> = ({
             >
                 <div className="rmx-modal-header border-b border-[var(--cal-border)] bg-[var(--cal-surface)] flex items-center justify-between gap-2 shrink-0">
                     <div className="flex items-center gap-2 min-w-0">
-                        <CalendarClock size={14} className="text-[var(--cal-accent-bg)] shrink-0" aria-hidden="true" />
+                        <CalendarClock size={14} color="var(--icon-indigo)" className="shrink-0" aria-hidden="true" />
                         <strong className="text-xs font-bold text-[var(--cal-text)] truncate whitespace-nowrap">
                             {initialEvent ? t('calendar.modal.editTitle') : t('calendar.modal.createTitle')}
                         </strong>
@@ -405,7 +410,7 @@ export const ScheduleMeetingModal: FC<ScheduleMeetingModalProps> = ({
                             {templates.length > 0 && (
                                 <div className="p-2.5 bg-[var(--cal-cell-muted)] border border-[var(--cal-border)] flex items-center justify-between gap-2.5 flex-wrap">
                                     <span className="font-semibold text-[var(--cal-text)] inline-flex items-center gap-1.5">
-                                        <FileText size={13} className="text-[var(--cal-accent-bg)]" aria-hidden="true" />
+                                        <FileText size={13} color="var(--icon-sky)" aria-hidden="true" />
                                         {t('calendar.modal.loadTemplateLabel')}
                                     </span>
                                     <select
@@ -472,6 +477,8 @@ export const ScheduleMeetingModal: FC<ScheduleMeetingModalProps> = ({
                                 onKeepOpenWhileActiveChange={setKeepOpenWhileActive}
                                 lobbyEnabled={lobbyEnabled}
                                 onLobbyEnabledChange={setLobbyEnabled}
+                                autoRecord={autoRecord}
+                                onAutoRecordChange={setAutoRecord}
                                 bannerText={bannerText}
                                 onBannerTextChange={setBannerText}
                                 hostPin={hostPin}

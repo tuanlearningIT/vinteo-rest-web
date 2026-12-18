@@ -136,7 +136,7 @@ export const LanguageSwitcher: FC<LanguageSwitcherProps> = ({ variant = 'brandba
                     </span>
                     <span>{label}</span>
                   </span>
-                  {selected && <Check size={12} color="var(--text-accent)" style={{ flexShrink: 0 }} />}
+                  {selected && <Check size={12} color="var(--icon-emerald)" style={{ flexShrink: 0 }} />}
                 </button>
               );
             })}

@@ -134,7 +134,7 @@ export const RecordingConfigPanel: FC<RecordingConfigPanelProps> = ({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-          <Video size={14} color={isRecording ? 'var(--status-danger)' : 'var(--text-accent)'} />
+          <Video size={14} color={isRecording ? 'var(--icon-red)' : 'var(--icon-teal)'} />
           <span style={{ fontWeight: 700, fontSize: 12 }}>{t('operations.recording.title')}</span>
           {isRecording ? (
             <span className="ops-badge ops-badge--red">
@@ -157,7 +157,7 @@ export const RecordingConfigPanel: FC<RecordingConfigPanelProps> = ({
             onClick={() => void loadConfig()}
             title={t('common.refresh')}
           >
-            <RefreshCw size={11} className={loading ? 'ops-spin' : undefined} />
+            <RefreshCw size={11} color="var(--icon-sky)" className={loading ? 'ops-spin' : undefined} />
           </button>
           {onToggleRecording && (
             <button

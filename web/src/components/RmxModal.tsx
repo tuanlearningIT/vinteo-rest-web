@@ -1,8 +1,9 @@
-import type { CSSProperties, FC, ReactNode } from 'react';
+import { useEffect, useRef, type CSSProperties, type FC, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Z_INDEX } from '@/styles/zIndex';
+import { isTopmostModal } from '@/utils/modalStack';
 
 export interface RmxModalProps {
   title: ReactNode;
@@ -31,7 +32,7 @@ export const RmxModal: FC<RmxModalProps> = ({
   width = 420,
   maxWidth = '94vw',
   maxHeight,
-  zIndex = Z_INDEX.dialog,
+  zIndex = Z_INDEX.modal,
   bodyStyle,
   footerStyle,
   windowStyle,
@@ -40,8 +41,22 @@ export const RmxModal: FC<RmxModalProps> = ({
   dataTestId,
 }) => {
   const { t } = useTranslation();
+  const overlayRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isTopmostModal(overlayRef.current)) {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   const modal = (
     <div
+      ref={overlayRef}
       className="ops-modal-overlay"
       style={{ zIndex }}
       role="dialog"

@@ -173,7 +173,7 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
               ) : isLocked ? (
                 <Lock size={12} />
               ) : (
-                <Unlock size={12} />
+                <Unlock size={12} color="var(--icon-emerald)" />
               )}
               <span className="ops-cmd-label">{isLocked ? t('room.lockedBtn') : t('room.lockPinBtn')}</span>
               {effectiveConf.pin && (
@@ -203,7 +203,7 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
               ) : allGuestsMuted ? (
                 <Mic size={12} />
               ) : (
-                <MicOff size={12} />
+                <MicOff size={12} color="var(--icon-red)" />
               )}
               <span className="ops-cmd-label">{allGuestsMuted ? t('room.unmuteGuestsShort') : t('room.muteGuestsShort')}</span>
             </button>
@@ -269,7 +269,7 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
             onClick={onClearAllSlots}
             title={t('room.clearAllPinsTitle')}
           >
-            {pendingCmd === 'clearAll' ? <Loader2 size={12} className="ops-spin" /> : <PinOff size={12} />}
+            {pendingCmd === 'clearAll' ? <Loader2 size={12} className="ops-spin" color="var(--icon-sky)" /> : <PinOff size={12} color="var(--icon-indigo)" />}
             <span className="ops-cmd-label">{t('room.clearAllPinsBtn')}</span>
           </button>
         )}
@@ -286,11 +286,11 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
             title={t('room.workspaceModes.ariaPrefix', { mode: modeLabel })}
           >
             {workspaceMode === 'list' ? (
-              <List size={13} />
+              <List size={13} color="var(--icon-sky)" />
             ) : workspaceMode === 'stage' ? (
-              <LayoutTemplate size={13} />
+              <LayoutTemplate size={13} color="var(--icon-indigo)" />
             ) : (
-              <Rows2 size={13} />
+              <Rows2 size={13} color="var(--icon-teal)" />
             )}
           </button>
 
@@ -335,13 +335,17 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
                       }}
                     >
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
-                        <Icon size={13} style={{ flexShrink: 0 }} />
+                        <Icon
+                          size={13}
+                          color={id === 'list' ? 'var(--icon-sky)' : id === 'stage' ? 'var(--icon-indigo)' : 'var(--icon-teal)'}
+                          style={{ flexShrink: 0 }}
+                        />
                         <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.25 }}>
                           <span style={{ fontSize: 12, fontWeight: 600 }}>{t(labelKey)}</span>
                           <span style={{ fontSize: 10.5, fontWeight: 400, color: 'var(--text-muted)' }}>{t(descKey)}</span>
                         </span>
                       </span>
-                      {active && <Check size={12} style={{ flexShrink: 0 }} />}
+                      {active && <Check size={12} color="var(--icon-emerald)" style={{ flexShrink: 0 }} />}
                     </button>
                   );
                 })}

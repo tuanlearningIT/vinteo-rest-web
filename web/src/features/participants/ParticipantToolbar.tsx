@@ -207,8 +207,8 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
             onClick={toggleSelectMenu}
             title={t('participants.quickSelectTitle')}
           >
-            <Users size={13} />
-            <ChevronDown size={11} />
+            <Users size={13} color="var(--icon-sky)" />
+            <ChevronDown size={11} color="var(--text-muted)" />
           </button>
           {selectMenuOpen &&
             createPortal(
@@ -306,11 +306,9 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
           title={hasSel ? `${t('participants.selectedBadge', { count: selCount })} — ${t('participants.clearSelection')}` : t('participants.clearSelection')}
           aria-label={t('participants.clearSelection')}
         >
-          <X size={11} />
+          <X size={11} color={hasSel ? 'var(--icon-red)' : undefined} />
         </button>
       </div>
-
-      <span className="ops-divider-v" />
 
       <div style={styles.iconGroup}>
         <button
@@ -321,7 +319,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
           title={hasSelOnline ? t('participants.bulkMuteTitle', { count: selectedOnlineCount }) : t('participants.bulkMuteEmpty')}
           onClick={() => onBatchAction('mic', false)}
         >
-          <MicOff size={13} />
+          <MicOff size={13} color="var(--icon-red)" />
         </button>
         <button
           type="button"
@@ -331,7 +329,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
           title={hasSelOnline ? t('participants.bulkUnmuteTitle', { count: selectedOnlineCount }) : t('participants.bulkUnmuteEmpty')}
           onClick={() => onBatchAction('mic', true)}
         >
-          <Mic size={13} />
+          <Mic size={13} color="var(--icon-emerald)" />
         </button>
         <button
           type="button"
@@ -341,7 +339,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
           title={hasSelOnline ? t('participants.bulkCamOffTitle', { count: selectedOnlineCount }) : t('participants.bulkCamOffEmpty')}
           onClick={() => onBatchAction('camera', false)}
         >
-          <VideoOff size={13} />
+          <VideoOff size={13} color="var(--icon-red)" />
         </button>
         <button
           type="button"
@@ -351,11 +349,9 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
           title={hasSelOnline ? t('participants.bulkCamOnTitle', { count: selectedOnlineCount }) : t('participants.bulkCamOnEmpty')}
           onClick={() => onBatchAction('camera', true)}
         >
-          <Video size={13} />
+          <Video size={13} color="var(--icon-emerald)" />
         </button>
       </div>
-
-      <span className="ops-divider-v" />
 
       <div style={styles.iconGroup}>
         <button
@@ -366,7 +362,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
           title={hasSelOnline ? t('participants.bulkAudioOffTitle', { count: selectedOnlineCount }) : t('participants.bulkAudioOffEmpty')}
           onClick={() => onBatchAction('audioOut', false)}
         >
-          <VolumeX size={13} />
+          <VolumeX size={13} color="var(--icon-amber)" />
         </button>
         <button
           type="button"
@@ -376,7 +372,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
           title={hasSelOnline ? t('participants.bulkAudioOnTitle', { count: selectedOnlineCount }) : t('participants.bulkAudioOnEmpty')}
           onClick={() => onBatchAction('audioOut', true)}
         >
-          <Volume2 size={13} />
+          <Volume2 size={13} color="var(--icon-emerald)" />
         </button>
         <button
           type="button"
@@ -386,7 +382,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
           title={hasSelOnline ? t('participants.bulkVideoOffTitle', { count: selectedOnlineCount }) : t('participants.bulkVideoOffEmpty')}
           onClick={() => onBatchAction('videoOut', false)}
         >
-          <MonitorOff size={13} />
+          <MonitorOff size={13} color="var(--icon-red)" />
         </button>
         <button
           type="button"
@@ -396,11 +392,9 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
           title={hasSelOnline ? t('participants.bulkVideoOnTitle', { count: selectedOnlineCount }) : t('participants.bulkVideoOnEmpty')}
           onClick={() => onBatchAction('videoOut', true)}
         >
-          <Monitor size={13} />
+          <Monitor size={13} color="var(--icon-teal)" />
         </button>
       </div>
-
-      <span className="ops-divider-v" />
 
       <div style={styles.iconGroup}>
         <button
@@ -434,7 +428,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
             onClick={toggleMoveMenu}
             aria-label={t('participants.moveLabel')}
           >
-            <ArrowRightLeft size={12} />
+            <ArrowRightLeft size={12} color="var(--icon-indigo)" />
           </button>
           {showMoveMenu &&
             createPortal(
@@ -454,7 +448,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>
-                  <ArrowRightLeft size={13} color="var(--text-accent)" />
+                  <ArrowRightLeft size={13} color="var(--icon-indigo)" />
                   <span>{t('participants.moveLabel')}</span>
                 </div>
                 <select
@@ -504,7 +498,7 @@ const ParticipantToolbarComponent: FC<ParticipantToolbarProps> = ({
       </button>
 
       <div className="ops-search-box" style={{ flex: '1 1 160px', maxWidth: 260, height: 26 }}>
-        <Search size={12} color="var(--text-dim)" />
+        <Search size={12} color="var(--icon-sky)" />
         <input
           ref={searchInputRef}
           className="ops-bare-input"

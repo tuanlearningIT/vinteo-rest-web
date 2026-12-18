@@ -39,6 +39,7 @@ export interface ClusterSidebarProps {
   systemStatus?: VinteoSystemStatus | null;
   licenseSummary?: VinteoLicenseSummary | null;
   onConfAction?: {
+    onOpenInfo?: (confId: string) => void;
     startStop: (confId: string, on: boolean) => void;
     lock: (confId: string, locked: boolean) => void;
     openBannerOverlay: (confId: string) => void;
@@ -118,7 +119,7 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
 
         <div className="rmx-pane-toolbar" style={{ gap: 4, padding: '4px 6px' }}>
           <div className="ops-search-box" style={{ flex: 1, height: 22 }}>
-            <Search size={11} color="var(--text-dim)" />
+            <Search size={11} color="var(--icon-sky)" />
             <input
               className="ops-bare-input"
               style={{ fontSize: 11 }}
@@ -211,7 +212,7 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
 
           <div className="rmx-pane-toolbar" style={{ padding: '4px 6px', gap: 4 }}>
             <div className="ops-search-box" style={{ flex: 1, height: 22 }}>
-              <Search size={11} color="var(--text-dim)" />
+              <Search size={11} color="var(--icon-sky)" />
               <input
                 className="ops-bare-input"
                 style={{ fontSize: 11 }}
@@ -234,7 +235,7 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
               title={t('cluster.createConfTitle')}
               aria-label={t('cluster.createConfTitle')}
             >
-              <Plus size={12} />
+              <Plus size={12} color="var(--icon-emerald)" />
             </button>
           </div>
 
@@ -266,7 +267,7 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
             onContextMenu={(e) => {
               if ((e.target as HTMLElement).closest('tbody tr') || !onCreateConf) return;
               openMenu(e, [
-                { id: 'conf-empty-new', label: t('cluster.createConfTitle'), icon: <Plus size={13} color="var(--text-success)" />, onSelect: onCreateConf },
+                { id: 'conf-empty-new', label: t('cluster.createConfTitle'), icon: <Plus size={13} color="var(--icon-emerald)" />, onSelect: onCreateConf },
               ]);
             }}
           >
@@ -305,6 +306,7 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
                               onCopyAlias: () => {
                                 void navigator.clipboard?.writeText(String(c.number || id));
                               },
+                              onOpenInfo: onConfAction?.onOpenInfo ? () => onConfAction.onOpenInfo?.(id) : undefined,
                               onStartStop: (on) => onConfAction?.startStop(id, on),
                               onLockToggle: (locked) => onConfAction?.lock(id, locked),
                               onOpenBannerOverlay: () => onConfAction?.openBannerOverlay(id),

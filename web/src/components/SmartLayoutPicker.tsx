@@ -209,7 +209,7 @@ export const SmartLayoutPicker: FC<SmartLayoutPickerProps> = ({
         aria-label={curLabel ? `${resolvedHeaderTitle}: ${curLabel}` : resolvedHeaderTitle}
       >
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, minWidth: 0, overflow: 'hidden' }}>
-          <LayoutGrid size={13} color="var(--text-accent)" style={{ flexShrink: 0 }} />
+          <LayoutGrid size={13} color="var(--icon-sky)" style={{ flexShrink: 0 }} />
           <span
             className={collapseLabel ? 'ops-cmd-label' : undefined}
             style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
@@ -264,7 +264,7 @@ export const SmartLayoutPicker: FC<SmartLayoutPickerProps> = ({
                     <MiniLayoutGlyph m={m} active={active} />
                     <div className="flex items-center justify-center gap-[3px] w-full text-[10.5px] font-semibold">
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{itemLabel}</span>
-                      {active && <Check size={11} color="var(--text-accent)" />}
+                      {active && <Check size={11} color="var(--icon-emerald)" />}
                     </div>
                   </button>
                 );

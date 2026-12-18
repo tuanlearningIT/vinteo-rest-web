@@ -80,7 +80,7 @@ export const MonthView: FC<MonthViewProps> = ({
             {
                 id: 'month-create-day',
                 label: t('calendar.grid.monthView.createOnDate'),
-                icon: <CalendarPlus size={13} />,
+                icon: <CalendarPlus size={13} color="var(--icon-emerald)" />,
                 onSelect: () => onCreateOnDate(date, rect),
             },
             ...(onJumpToDay
@@ -88,7 +88,7 @@ export const MonthView: FC<MonthViewProps> = ({
                       {
                           id: 'month-jump-day',
                           label: t('calendar.grid.monthView.openDayView'),
-                          icon: <Calendar size={13} />,
+                          icon: <Calendar size={13} color="var(--icon-sky)" />,
                           onSelect: () => onJumpToDay(date),
                       } satisfies ContextMenuEntry,
                   ]
@@ -399,7 +399,7 @@ export const MonthView: FC<MonthViewProps> = ({
             {/* +N more Overflow Popover */}
             {overflowDay && (
                 <div
-                    className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+                    className="fixed inset-0 z-50 bg-transparent flex items-center justify-center p-4"
                 >
                     <div
                         className="w-full max-w-sm bg-[var(--cal-modal)] border border-[var(--cal-modal-border)] shadow-2xl p-3 flex flex-col gap-2"

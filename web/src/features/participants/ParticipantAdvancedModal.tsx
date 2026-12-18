@@ -300,7 +300,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
     <RmxModal
       title={
         <>
-          <SlidersHorizontal size={14} color="var(--text-accent)" />
+          <SlidersHorizontal size={14} color="var(--icon-indigo)" />
           {t('participants.advancedModalTitle', { name: participant.name || pid })}
         </>
       }
@@ -326,21 +326,21 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
           className={`ops-workbench-tab${tab === 'settings' ? ' ops-workbench-tab--active' : ''}`}
           onClick={() => setTab('settings')}
         >
-          <SlidersHorizontal size={12} /> {t('participants.advTabSettings')}
+          <SlidersHorizontal size={12} color="var(--icon-indigo)" /> {t('participants.advTabSettings')}
         </button>
         <button
           type="button"
           className={`ops-workbench-tab${tab === 'layout' ? ' ops-workbench-tab--active' : ''}`}
           onClick={() => setTab('layout')}
         >
-          <LayoutGrid size={12} /> {t('participants.advTabLayout')}
+          <LayoutGrid size={12} color="var(--icon-sky)" /> {t('participants.advTabLayout')}
         </button>
         <button
           type="button"
           className={`ops-workbench-tab${tab === 'audio' ? ' ops-workbench-tab--active' : ''}`}
           onClick={() => setTab('audio')}
         >
-          <Headphones size={12} /> {t('participants.advTabAudio')}
+          <Headphones size={12} color="var(--icon-teal)" /> {t('participants.advTabAudio')}
         </button>
       </div>
 
@@ -455,7 +455,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
                   disabled={saving || !participant.online}
                   onClick={() => void onAction(participant.hidden ? 'show' : 'hide', [pid], !participant.hidden)}
                 >
-                  {participant.hidden ? <Eye size={12} /> : <EyeOff size={12} />}
+                  {participant.hidden ? <Eye size={12} /> : <EyeOff size={12} color="var(--icon-amber)" />}
                   {participant.hidden ? t('participants.advShowInLayout') : t('participants.advHideFromLayout')}
                 </button>
               </div>
@@ -465,7 +465,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
             <div className="ops-panel" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                 <span style={{ fontSize: 12, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  <Camera size={12} color="var(--text-accent)" /> {t('participants.advSnapshotHeading')}
+                  <Camera size={12} color="var(--icon-teal)" /> {t('participants.advSnapshotHeading')}
                 </span>
                 <div style={{ display: 'inline-flex', gap: 4 }}>
                   <button
@@ -494,7 +494,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
                     title={t('participants.advSnapshotRefresh')}
                     onClick={() => setSnapNonce(Date.now())}
                   >
-                    <RefreshCw size={11} />
+                    <RefreshCw size={11} color="var(--icon-sky)" />
                   </button>
                 </div>
               </div>
@@ -535,7 +535,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div className="ops-panel" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div style={{ fontSize: 12, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <Type size={12} color="var(--text-accent)" /> {t('participants.advTiterHeading')}
+                <Type size={12} color="var(--icon-amber)" /> {t('participants.advTiterHeading')}
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
                 <input
@@ -563,7 +563,7 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
 
             <div className="ops-panel" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div style={{ fontSize: 12, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <MessageSquare size={12} color="var(--text-accent)" /> {t('participants.advStatusBarHeading')}
+                <MessageSquare size={12} color="var(--icon-sky)" /> {t('participants.advStatusBarHeading')}
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
                 <input

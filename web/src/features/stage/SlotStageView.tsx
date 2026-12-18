@@ -83,7 +83,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
     () => resolvedStage ?? resolveStageSlots(parts, cells, onScreen, totalSlots),
     [resolvedStage, parts, cells, onScreen, totalSlots]
   );
-  const { resolvedSlots, overflowParts, onlineCount } = computedStage;
+  const { resolvedSlots, onlineCount } = computedStage;
   const hasAnyPinned = useMemo(() => cells.some(Boolean), [cells]);
 
   const pickerMatches = useMemo(() => {
@@ -439,8 +439,8 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                         </span>
                       ) : null}
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
-                        {isSpeaking && <AudioLines size={9} color="var(--badge-emerald-text)" />}
-                        {isMuted && <MicOff size={9} color="var(--status-danger)" />}
+                        {isSpeaking && <AudioLines size={9} color="var(--icon-emerald)" />}
+                        {isMuted && <MicOff size={9} color="var(--icon-red)" />}
                         {isPinned && (
                           <button
                             type="button"
@@ -472,14 +472,14 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
 
                     <div className="inline-flex items-center gap-[3px]">
                       {isSpeaking && (
-                        <span title={t('stage.speakingTitle')} className="inline-flex text-[var(--badge-emerald-text)]">
+                        <span title={t('stage.speakingTitle')} className="inline-flex text-[var(--icon-emerald)]">
                           <AudioLines size={isCompact ? 10 : 12} />
                         </span>
                       )}
-                      {isLecturer && <Star size={11} color="var(--status-warning)" />}
-                      {isMuted && <MicOff size={11} color="var(--status-danger)" />}
+                      {isLecturer && <Star size={11} color="var(--icon-amber)" fill="var(--icon-amber)" />}
+                      {isMuted && <MicOff size={11} color="var(--icon-red)" />}
                       {isPinned && (
-                        <span title={t('stage.pinnedFixedTitle')} className="inline-flex text-[var(--accent-primary)]">
+                        <span title={t('stage.pinnedFixedTitle')} className="inline-flex text-[var(--icon-indigo)]">
                           <Pin size={10} />
                         </span>
                       )}
@@ -596,69 +596,13 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
         )}
       </div>
 
-      {overflowParts.length > 0 && (
-        <div
-          style={{
-            padding: '5px 8px',
-            borderTop: '1px solid var(--border-subtle)',
-            backgroundColor: 'var(--surface-sub)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 5,
-            flexWrap: 'nowrap',
-            overflowX: 'auto',
-          }}
-        >
-          <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-            {t('stage.overflowHeading', { count: overflowParts.length })}
-          </span>
-          {overflowParts.slice(0, 16).map((p) => {
-            const isPicked = touchPick?.kind === 'participant' && touchPick.id === p.id;
-            return (
-              <div
-                key={p.id}
-                role="button"
-                tabIndex={0}
-                draggable={!touchMode}
-                onDragStart={(e) => !touchMode && setDrag(e, { kind: 'participant', id: p.id, conf: String(conf?.id || ''), label: p.name || p.id })}
-                onClick={() => {
-                  if (!touchMode) return;
-                  if (isPicked) onTouchPick?.(null);
-                  else onTouchPick?.({ kind: 'participant', id: p.id, conf: String(conf?.id || ''), label: p.name || p.id });
-                }}
-                onKeyDown={(e) => {
-                  if (!touchMode || (e.key !== 'Enter' && e.key !== ' ')) return;
-                  e.preventDefault();
-                  if (isPicked) onTouchPick?.(null);
-                  else onTouchPick?.({ kind: 'participant', id: p.id, conf: String(conf?.id || ''), label: p.name || p.id });
-                }}
-                className={`ops-btn ops-btn--xs${isPicked ? ' ops-btn--amber' : ''}`}
-                style={{ cursor: touchMode ? 'pointer' : 'grab', maxWidth: 160, userSelect: 'none' }}
-                title={
-                  touchMode
-                    ? t('stage.overflowTouchTitle', { name: p.name || p.id })
-                    : t('stage.overflowDragTitle', { name: p.name || p.id })
-                }
-              >
-                {p.speaking && <AudioLines size={10} color="var(--badge-emerald-text)" />}
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name || p.id}</span>
-              </div>
-            );
-          })}
-          {overflowParts.length > 16 && (
-            <span style={{ fontSize: 10.5, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-              {t('stage.overflowMore', { count: overflowParts.length - 16 })}
-            </span>
-          )}
-        </div>
-      )}
 
       {/* Picker Modal: pick participant to assign to slot #N */}
       {pickerCellIdx !== null && (
         <RmxModal
           title={
             <>
-              <UserPlus size={14} color="var(--text-accent)" />
+              <UserPlus size={14} color="var(--icon-emerald)" />
               {t('stage.pickModalTitle', { num: pickerCellIdx + 1 })}
             </>
           }
@@ -682,7 +626,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
             }}
           >
             <div className="ops-search-box" style={{ height: 30, backgroundColor: 'var(--surface-panel)' }}>
-              <Search size={12} color="var(--text-dim)" />
+              <Search size={12} color="var(--icon-sky)" />
               <input
                 className="ops-bare-input"
                 placeholder={t('stage.pickSearchPlaceholder', { count: parts.length })}

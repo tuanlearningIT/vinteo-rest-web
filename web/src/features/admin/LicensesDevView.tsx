@@ -21,7 +21,7 @@ export const LicensesDevView: FC<{ mcuId: string }> = ({ mcuId }) => {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: 1, minHeight: 0 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 13 }}>
-          <Key size={14} color="var(--text-accent)" />
+          <Key size={14} color="var(--icon-amber)" />
           {t('admin.licensesView.title', { mcu: mcuId || '—' })}
         </span>
       </div>

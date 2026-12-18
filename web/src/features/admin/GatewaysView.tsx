@@ -253,7 +253,7 @@ export const GatewaysView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
                     <tr key={g.id}>
                       <td style={{ fontWeight: 700 }}>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                          <Network size={12} color="var(--text-accent)" /> {g.name}
+                          <Network size={12} color="var(--icon-teal)" /> {g.name}
                           {g.tls && <span className="ops-badge ops-badge--amber">TLS</span>}
                         </span>
                       </td>
@@ -293,7 +293,7 @@ export const GatewaysView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
                             title={t('admin.gateways.editTitle', { name: g.name })}
                             onClick={() => startEdit(g)}
                           >
-                            <Pencil size={11} />
+                            <Pencil size={11} color="var(--icon-amber)" />
                           </button>
                           <button
                             type="button"

@@ -49,7 +49,7 @@
   --z-topbar: 50;
   --z-popover: 800;
   --z-modal: 950;
-  --z-dialog: 1000;
+  --z-dialog: 2100;
   --z-floating: 2500;
 
   /* Layer 3: Cockpit Component Dimensions (High-Density Operator Workstation) */
@@ -90,7 +90,7 @@
   --surface-video: #000000;
   --text-on-media: #e2e8f0;
   --text-on-media-muted: #94a3b8;
-  --surface-overlay: rgba(2, 6, 23, 0.72);
+  --surface-overlay: transparent;
   --status-fg: #ffffff;
 }
 
@@ -160,6 +160,13 @@
   --status-video-off: var(--raw-pink-700);
   --icon-sun: var(--raw-amber-500);
   --icon-moon: var(--raw-indigo-600);
+  --icon-sky: #0284c7;
+  --icon-emerald: #059669;
+  --icon-amber: #d97706;
+  --icon-red: #dc2626;
+  --icon-indigo: #4f46e5;
+  --icon-teal: #0d9488;
+  --icon-orange: #ea580c;
 
   /* Semantic Badge Triplets */
   --badge-sky-bg: color-mix(in srgb, var(--accent-primary) 11%, #ffffff);
@@ -298,6 +305,13 @@
   --status-video-off: var(--raw-pink-700);
   --icon-sun: var(--raw-amber-400);
   --icon-moon: var(--raw-indigo-500);
+  --icon-sky: #38bdf8;
+  --icon-emerald: #34d399;
+  --icon-amber: #fbbf24;
+  --icon-red: #f87171;
+  --icon-indigo: #818cf8;
+  --icon-teal: #2dd4bf;
+  --icon-orange: #fb923c;
 
   /* Semantic Badge Triplets */
   --badge-sky-bg: color-mix(in srgb, var(--accent-primary) 16%, transparent);

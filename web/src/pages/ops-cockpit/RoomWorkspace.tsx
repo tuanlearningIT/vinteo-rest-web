@@ -76,6 +76,12 @@ export interface RoomWorkspaceActions {
   runTemplate: (tpl: TemplateItem) => Promise<void>;
 }
 
+export interface RoomConfigRequest {
+  confId: string;
+  subTab: 'banner' | 'media';
+  seq: number;
+}
+
 export interface RoomWorkspaceProps {
   mcuId: string;
   confs: ConferenceSummary[];
@@ -98,6 +104,7 @@ export interface RoomWorkspaceProps {
   onToggleRight: () => void;
   actions: RoomWorkspaceActions;
   callingState: RoomCallingState;
+  configRequest?: RoomConfigRequest | null;
   run: <T>(label: string, fn: () => Promise<T>) => Promise<T | null>;
   say: (msg: string, level?: 'info' | 'warn' | 'error') => void;
 }
@@ -117,6 +124,7 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
   rightOpen,
   actions,
   callingState,
+  configRequest = null,
   say,
 }) => {
   const { t } = useTranslation();
@@ -210,6 +218,19 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
     },
     [pendingCmd]
   );
+
+  const lastConfigReqSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (!configRequest || configRequest.confId !== activeConfId) return;
+    if (lastConfigReqSeqRef.current === configRequest.seq) return;
+    lastConfigReqSeqRef.current = configRequest.seq;
+    const timer = window.setTimeout(() => {
+      setWorkspaceMode((m) => (m === 'stage' ? 'balanced' : m));
+      setWorkbenchTab('ops');
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [configRequest, activeConfId]);
 
   useEffect(() => {
     const onOpenConfig = () => {
@@ -642,13 +663,13 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
           {touchMode && touchPick && (
             <div className="flex items-center justify-between gap-2 px-2.5 py-[7px] bg-[var(--badge-amber-bg)] border border-[var(--badge-amber-border)] text-[var(--badge-amber-text)] text-xs font-semibold shrink-0">
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <Hand size={14} color="var(--status-warning-end)" />
+                <Hand size={14} color="var(--icon-amber)" />
                 {touchPick.kind === 'cell'
                   ? t('room.touchHoldCell', { slot: touchPick.index + 1, label: touchPick.label || t('room.pinnedTag') })
                   : t('room.touchHoldPart', { label: touchPick.label || t('room.participantFallback') })}
               </span>
               <button type="button" className="ops-btn ops-btn--xs" onClick={() => setTouchPick(null)}>
-                <X size={12} /> {t('room.touchCancelPick')}
+                <X size={12} color="var(--icon-red)" /> {t('room.touchCancelPick')}
               </button>
             </div>
           )}
@@ -757,7 +778,7 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
                       className={`ops-workbench-tab${workbenchTab === 'participants' ? ' ops-workbench-tab--active' : ''}`}
                       onClick={() => setWorkbenchTab('participants')}
                     >
-                      <Users size={13} />
+                      <Users size={13} color="var(--icon-sky)" />
                       <span>{t('room.workbenchTabParticipants')}</span>
                       <span className="ops-badge ops-badge--sky">{connectedCount}</span>
                       {disconnectedCount > 0 && (
@@ -772,7 +793,7 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
                       className={`ops-workbench-tab${workbenchTab === 'ops' ? ' ops-workbench-tab--active' : ''}`}
                       onClick={() => setWorkbenchTab('ops')}
                     >
-                      <SlidersHorizontal size={13} />
+                      <SlidersHorizontal size={13} color="var(--icon-indigo)" />
                       <span>{t('room.workbenchTabConfig')}</span>
                     </button>
                   </div>
@@ -806,7 +827,7 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
                         <Suspense
                           fallback={
                             <div className="ops-empty" style={{ padding: 20 }}>
-                              <Loader2 size={16} className="ops-spin" />
+                              <Loader2 size={16} className="ops-spin" color="var(--icon-sky)" />
                             </div>
                           }
                         >
@@ -819,6 +840,7 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
                             onToggleRecording={handleSetRecording}
                             onSendMessage={actions.message}
                             onSaveMediaConfig={actions.updateMediaConfig}
+                            requestedSubTab={configRequest}
                             say={say}
                           />
                         </Suspense>
@@ -839,6 +861,7 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
         directory={directory}
         sharedAddressbook={sharedAddressbook}
         parts={parts}
+        callingIds={activeCallingIds}
         pendingCmd={pendingCmd}
         inviteOpen={inviteOpen}
         onCloseInvite={() => setInviteOpen(false)}

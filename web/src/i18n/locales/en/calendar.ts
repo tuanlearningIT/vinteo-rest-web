@@ -300,6 +300,7 @@ export const enCalendar: DeepTranslationShape<typeof viCalendar> = {
       autoCloseAfterOption: '{{count}} min after',
       keepOpenWhileActive: 'Keep room open while participants remain active',
       lobbyEnabled: 'Enable Waiting Room / Lobby (wait for Host)',
+      autoRecord: 'Auto-record when room opens',
       configSectionTitle: 'Vinteo Conference Settings & Auto-Dialout',
       hostPinLabel: 'Host PIN',
       guestPinLabel: 'Guest PIN',

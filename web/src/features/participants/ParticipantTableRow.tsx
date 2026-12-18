@@ -252,7 +252,7 @@ export const ParticipantRow: FC<ParticipantRowProps> = memo(
             )}
             {p.hidden && (
               <span className="ops-badge" style={{ fontSize: 9.5, gap: 2 }} title={t('participants.hiddenTitle')}>
-                <EyeOff size={9} /> {t('participants.hiddenBadge')}
+                <EyeOff size={9} color="var(--icon-amber)" /> {t('participants.hiddenBadge')}
               </span>
             )}
             {p.isLecturer && <span className="ops-badge ops-badge--amber">{t('participants.lecturerBadge')}</span>}
@@ -374,16 +374,16 @@ export const ParticipantRow: FC<ParticipantRowProps> = memo(
             >
               {cellIdx >= 0 ? (
                 <>
-                  {isPinnedCell && <Pin size={9} />}
+                  {isPinnedCell && <Pin size={9} color="var(--icon-indigo)" />}
                   #{cellIdx + 1}
                 </>
               ) : (
-                <Pin size={10} />
+                <Pin size={10} color="var(--icon-indigo)" />
               )}
             </button>
           ) : cellIdx >= 0 ? (
             <span className={isPinnedCell ? 'ops-badge ops-badge--sky' : 'ops-badge'}>
-              {isPinnedCell && <Pin size={9} />}
+              {isPinnedCell && <Pin size={9} color="var(--icon-indigo)" />}
               #{cellIdx + 1}
             </span>
           ) : (
@@ -444,19 +444,19 @@ export const ParticipantRow: FC<ParticipantRowProps> = memo(
                     onRowAction('lecturer', [p.id], !p.isLecturer);
                   }}
                 >
-                  <Star size={12} color={p.isLecturer ? 'var(--status-warning)' : 'currentColor'} />
+                  <Star size={12} color="var(--icon-amber)" fill={p.isLecturer ? 'var(--icon-amber)' : 'none'} />
                 </button>
                 <button type="button" className="ops-icon-btn" disabled={isPending} style={{ ...styles.rowActBtn, ...(!m.mic ? styles.rowActOff : {}) }} title={m.mic ? t('participants.micOnTitle') : t('participants.micOffTitle')} onClick={() => onRowAction('mic', [p.id], !m.mic)}>
-                  {m.mic ? <Mic size={12} /> : <MicOff size={12} />}
+                  {m.mic ? <Mic size={12} color="var(--icon-emerald)" /> : <MicOff size={12} />}
                 </button>
                 <button type="button" className="ops-icon-btn" disabled={isPending} style={{ ...styles.rowActBtn, ...(!m.camera ? styles.rowActOff : {}) }} title={m.camera ? t('participants.camOnTitle') : t('participants.camOffTitle')} onClick={() => onRowAction('camera', [p.id], !m.camera)}>
-                  {m.camera ? <Video size={12} /> : <VideoOff size={12} />}
+                  {m.camera ? <Video size={12} color="var(--icon-emerald)" /> : <VideoOff size={12} />}
                 </button>
                 <button type="button" className="ops-icon-btn" disabled={isPending} style={{ ...styles.rowActBtn, ...(!m.audioOut ? styles.rowActOff : {}) }} title={m.audioOut ? t('participants.audioOnTitle') : t('participants.audioOffTitle')} onClick={() => onRowAction('audioOut', [p.id], !m.audioOut)}>
-                  {m.audioOut ? <Volume2 size={12} /> : <VolumeX size={12} />}
+                  {m.audioOut ? <Volume2 size={12} color="var(--icon-emerald)" /> : <VolumeX size={12} />}
                 </button>
                 <button type="button" className="ops-icon-btn" disabled={isPending} style={{ ...styles.rowActBtn, ...(!m.videoOut ? styles.rowActOff : {}) }} title={m.videoOut ? t('participants.videoOnTitle') : t('participants.videoOffTitle')} onClick={() => onRowAction('videoOut', [p.id], !m.videoOut)}>
-                  {m.videoOut ? <Monitor size={12} /> : <MonitorOff size={12} />}
+                  {m.videoOut ? <Monitor size={12} color="var(--icon-teal)" /> : <MonitorOff size={12} />}
                 </button>
                 {onOpenAdvanced && (
                   <button
@@ -466,7 +466,7 @@ export const ParticipantRow: FC<ParticipantRowProps> = memo(
                     title={t('participants.advancedTitle')}
                     onClick={() => onOpenAdvanced(p)}
                   >
-                    <SlidersHorizontal size={11} />
+                    <SlidersHorizontal size={11} color="var(--icon-indigo)" />
                   </button>
                 )}
                 <button type="button" className="ops-btn ops-btn--xs ops-btn--red-soft" disabled={isPending} style={styles.rowActBtn} title={t('participants.disconnectTitle')} onClick={() => onRowAction('disconnect', [p.id], false)}>
@@ -475,7 +475,7 @@ export const ParticipantRow: FC<ParticipantRowProps> = memo(
               </>
             )}
             <button type="button" className="ops-icon-btn" disabled={isPending} style={styles.rowActBtn} title={t('participants.removeTitle')} onClick={() => onRowAction('remove', [p.id], false)}>
-              <Trash2 size={11} />
+              <Trash2 size={11} color="var(--icon-red)" />
             </button>
           </div>
         </td>

@@ -662,7 +662,7 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
                     <td style={{ color: 'var(--text-dim)' }}>—</td>
                     <td style={{ whiteSpace: 'nowrap' }}>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 600, color: 'var(--text-accent)', whiteSpace: 'nowrap' }}>
-                        <Loader2 size={11} className="ops-spin" />
+                        <Loader2 size={11} color="var(--icon-sky)" className="ops-spin" />
                         <span>{t('participants.callingStatus')}</span>
                       </span>
                     </td>

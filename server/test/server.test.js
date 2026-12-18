@@ -1054,3 +1054,95 @@ test('retained offline endpoints: failed dial & dropped disconnect stay in table
     'Explicitly removed endpoint should disappear from table'
   );
 });
+
+test('security headers: CSP blocks inline scripts and enforces nosniff', async () => {
+  const r = await fetch(base + '/api/health');
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(r.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+  const csp = r.headers.get('content-security-policy') || '';
+  assert.match(csp, /script-src 'self';/);
+  assert.equal(csp.includes("script-src 'self' 'unsafe-inline'"), false);
+});
+
+test('re-inviting previously removed participant via /invite and /groups/:id/invite restores table visibility', async () => {
+  // Ensure 514 is in conference 1000 first, then explicitly remove it
+  await api('POST', '/api/mcus/hn1/conferences/1000/invite', { numbers: ['514'] });
+  const rmRes = await api('POST', '/api/mcus/hn1/conferences/1000/participants/action', {
+    action: 'remove',
+    ids: ['514'],
+  });
+  assert.equal(rmRes.status, 200);
+
+  const afterRemove = (await api('GET', '/api/mcus/hn1/conferences/1000')).body;
+  assert.equal(afterRemove.participants.some((p) => p.id === '514'), false);
+
+  // Simulate invite where dialOut does not immediately bring 514 online
+  const mcu = app.hub.get('hn1');
+  const origDialOut = mcu.adapter.dialOut.bind(mcu.adapter);
+  mcu.adapter.dialOut = async () => ({ ok: true });
+  try {
+    const reinvite = await api('POST', '/api/mcus/hn1/conferences/1000/invite', { numbers: ['514'] });
+    assert.equal(reinvite.status, 200);
+  } finally {
+    mcu.adapter.dialOut = origDialOut;
+  }
+
+  const afterReinvite = (await api('GET', '/api/mcus/hn1/conferences/1000')).body;
+  assert.equal(
+    afterReinvite.participants.some((p) => p.id === '514'),
+    true,
+    'Re-invited endpoint should be undismissed and visible in table even before coming online'
+  );
+
+  // Also test branch group invite clears dismissed state
+  const grp = await api('POST', '/api/groups', { name: 'Branch Undismiss Test' });
+  assert.equal(grp.status, 200);
+  const addMember = await api('POST', `/api/groups/${grp.body.id}/members`, {
+    members: [{ mcu: 'hn1', number: '514' }],
+  });
+  assert.equal(addMember.status, 200);
+  await api('POST', '/api/mcus/hn1/conferences/1000/participants/action', {
+    action: 'remove',
+    ids: ['514'],
+  });
+  mcu.adapter.dialOut = async () => ({ ok: true });
+  try {
+    const grpInvite = await api('POST', `/api/groups/${grp.body.id}/invite`, {
+      mcu: 'hn1',
+      conf: '1000',
+    });
+    assert.equal(grpInvite.status, 200);
+  } finally {
+    mcu.adapter.dialOut = origDialOut;
+  }
+  const afterGrpInvite = (await api('GET', '/api/mcus/hn1/conferences/1000')).body;
+  assert.equal(
+    afterGrpInvite.participants.some((p) => p.id === '514'),
+    true,
+    'Group re-invite should clear dismissed state for branch accounts'
+  );
+});
+
+test('scheduler autoRecord: runNow starts conference and activates MCU recording', async () => {
+  const startAt = new Date(Date.now() + 60_000).toISOString();
+  const createRes = await api('POST', '/api/schedules', {
+    title: 'Auto Record Meeting',
+    mcu: 'hn1',
+    conf: '1001',
+    startAt,
+    autoRecord: true,
+  });
+  assert.equal(createRes.status, 200);
+  assert.equal(createRes.body.autoRecord, true);
+
+  const runRes = await api('POST', `/api/schedules/${createRes.body.id}/run-now`, {});
+  assert.equal(runRes.status, 200);
+  assert.equal(runRes.body.ok, true);
+  assert.equal(mock.state.data.conferences[1001].active, true);
+  assert.equal(mock.state.data.conferences[1001].recording, true);
+
+  // Stop conference 1001 afterwards to keep simulator clean
+  await api('POST', '/api/mcus/hn1/conferences/1001/stop', {});
+});
+

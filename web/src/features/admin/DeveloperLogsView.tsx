@@ -24,7 +24,7 @@ export const DeveloperLogsView: FC = () => {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1, minHeight: 0 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 13 }}>
-          <Code2 size={14} color="var(--text-accent)" />
+          <Code2 size={14} color="var(--icon-indigo)" />
           {t('admin.developerLogs.title')}
         </span>
       </div>

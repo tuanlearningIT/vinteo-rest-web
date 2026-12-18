@@ -107,7 +107,7 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
           className={`ops-workbench-tab${tab === 'console' ? ' ops-workbench-tab--active' : ''}`}
           onClick={() => setTab('console')}
         >
-          <Shield size={12} /> {t('admin.oauthKeys.tabConsole', { count: keys.length })}
+          <Shield size={12} color="var(--icon-amber)" /> {t('admin.oauthKeys.tabConsole', { count: keys.length })}
         </button>
         {mcuId && (
           <button
@@ -115,7 +115,7 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
             className={`ops-workbench-tab${tab === 'mcu' ? ' ops-workbench-tab--active' : ''}`}
             onClick={() => setTab('mcu')}
           >
-            <Server size={12} /> {t('admin.oauthKeys.tabMcu', { count: mcuKeys.length })}
+            <Server size={12} color="var(--icon-sky)" /> {t('admin.oauthKeys.tabMcu', { count: mcuKeys.length })}
           </button>
         )}
       </div>
@@ -171,7 +171,7 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
                   say(t('admin.oauthKeys.copiedSecretToast'));
                 }}
               >
-                <Copy size={11} /> {t('common.copy')}
+                <Copy size={11} color="var(--icon-indigo)" /> {t('common.copy')}
               </button>
             </div>
           )}
@@ -207,7 +207,7 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
                       <tr key={k.id}>
                         <td style={{ fontWeight: 700 }}>
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                            <KeyRound size={12} color="var(--text-accent)" /> {k.name}
+                            <KeyRound size={12} color="var(--icon-indigo)" /> {k.name}
                           </span>
                         </td>
                         <td><span className="ops-badge ops-badge--sky">{k.type.toUpperCase()}</span></td>
@@ -284,7 +284,7 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
                   say(t('admin.oauthKeys.copiedMcuTokenToast'));
                 }}
               >
-                <Copy size={11} /> {t('common.copy')}
+                <Copy size={11} color="var(--icon-indigo)" /> {t('common.copy')}
               </button>
             </div>
           )}
@@ -319,7 +319,7 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
                       <tr key={k.id}>
                         <td style={{ fontWeight: 700 }}>
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                            <KeyRound size={12} color="var(--text-accent)" /> {k.name}
+                            <KeyRound size={12} color="var(--icon-amber)" /> {k.name}
                           </span>
                         </td>
                         <td>{k.description || '—'}</td>
@@ -343,7 +343,7 @@ export const OAuthKeysView: FC<{ mcuId?: string; say: (m: string, lvl?: 'info' |
                                 }
                               }}
                             >
-                              <Power size={11} />
+                              <Power size={11} color={k.enabled !== false ? 'var(--icon-amber)' : 'var(--icon-emerald)'} />
                             </button>
                             <button
                               type="button"

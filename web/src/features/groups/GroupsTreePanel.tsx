@@ -336,7 +336,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
             ) : (
               <ChevronRight size={11} color="var(--text-muted)" style={{ flexShrink: 0 }} />
             )}
-            <Folder size={12} color={isSel ? 'var(--text-accent)' : 'var(--text-muted)'} style={{ flexShrink: 0 }} />
+            <Folder size={12} color="var(--icon-amber)" style={{ flexShrink: 0 }} />
             <span
               style={{ fontSize: 11.5, fontWeight: isSel ? 700 : 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
               title={node.name}
@@ -358,7 +358,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
                 openAddMembersModal(node);
               }}
             >
-              <UserPlus size={11} />
+              <UserPlus size={11} color="var(--icon-emerald)" />
             </button>
             <button
               type="button"
@@ -381,7 +381,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
                 await run(t('groups.inviteGroupOp', { name: node.name }), () => opsApi.inviteGroup(node.id, mcuId, confId));
               }}
             >
-              <Phone size={10} /> {callingIds && (node.members || []).some((m) => callingIds.has(m.number)) ? t('groups.callingBtn') : t('groups.inviteBtn')}
+              <Phone size={10} color="var(--icon-emerald)" /> {callingIds && (node.members || []).some((m) => callingIds.has(m.number)) ? t('groups.callingBtn') : t('groups.inviteBtn')}
             </button>
           </div>
         </div>
@@ -432,7 +432,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
                       await onGroupsChanged?.();
                     }}
                   >
-                    <X size={10} />
+                    <X size={10} color="var(--icon-red)" />
                   </button>
                 </div>
               ))
@@ -456,7 +456,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
             title={t('groups.createRootTitle')}
             onClick={() => setCreateParent({ open: true, parentId: null })}
           >
-            <Plus size={13} />
+            <Plus size={13} color="var(--icon-emerald)" />
           </button>
           <button
             type="button"
@@ -468,7 +468,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
               selectedNode && setCreateParent({ open: true, parentId: selectedNode.id, parentName: selectedNode.name })
             }
           >
-            <FolderPlus size={12} />
+            <FolderPlus size={12} color="var(--icon-amber)" />
           </button>
           <button
             type="button"
@@ -487,7 +487,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
               }
             }}
           >
-            <RefreshCw size={12} className={syncingOrg ? 'ops-spin' : ''} />
+            <RefreshCw size={12} color="var(--icon-sky)" className={syncingOrg ? 'ops-spin' : ''} />
           </button>
           <span className="ops-divider-v" />
           <button
@@ -498,7 +498,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
             title={t('groups.addMembersSelectedTitle')}
             onClick={() => selectedNode && openAddMembersModal(selectedNode)}
           >
-            <UserPlus size={12} />
+            <UserPlus size={12} color="var(--icon-emerald)" />
           </button>
           <button
             type="button"
@@ -608,7 +608,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
                 await run(t('groups.inviteGroupOp', { name: n.name }), () => opsApi.inviteGroup(n.id, mcuId, confId));
               }}
             >
-              <Phone size={12} /> {t('groups.ctxInviteAll', { count: countRecursiveMembers(ctxMenu.node) })}
+              <Phone size={12} color="var(--icon-emerald)" /> {t('groups.ctxInviteAll', { count: countRecursiveMembers(ctxMenu.node) })}
             </button>
             <button
               type="button"
@@ -621,7 +621,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
                 openAddMembersModal(n);
               }}
             >
-              <UserPlus size={12} /> {t('groups.ctxAddMembers')}
+              <UserPlus size={12} color="var(--icon-emerald)" /> {t('groups.ctxAddMembers')}
             </button>
             <button
               type="button"
@@ -633,7 +633,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
                 setCreateParent({ open: true, parentId: n.id, parentName: n.name });
               }}
             >
-              <FolderPlus size={12} /> {t('groups.ctxCreateSub')}
+              <FolderPlus size={12} color="var(--icon-amber)" /> {t('groups.ctxCreateSub')}
             </button>
             <button
               type="button"
@@ -645,7 +645,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
                 setRenameTarget(n);
               }}
             >
-              <Pencil size={12} /> {t('groups.ctxRename')}
+              <Pencil size={12} color="var(--icon-amber)" /> {t('groups.ctxRename')}
             </button>
             {ctxMenu.node.parentId && (
               <button
@@ -659,7 +659,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
                   await onGroupsChanged?.();
                 }}
               >
-                <CornerLeftUp size={12} /> {t('groups.moveToRootBtn')}
+                <CornerLeftUp size={12} color="var(--icon-indigo)" /> {t('groups.moveToRootBtn')}
               </button>
             )}
             <div style={{ height: 1, backgroundColor: 'var(--border-subtle)', margin: '3px 0' }} />
@@ -673,7 +673,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
                 setDeleteTarget(n);
               }}
             >
-              <Trash2 size={12} /> {t('groups.ctxDelete')}
+              <Trash2 size={12} color="var(--icon-red)" /> {t('groups.ctxDelete')}
             </button>
           </div>,
           document.body
@@ -683,7 +683,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
         <RmxModal
           title={
             <>
-              <UserPlus size={14} color="var(--text-accent)" />
+              <UserPlus size={14} color="var(--icon-emerald)" />
               {t('groups.addMembersModalTitle', { name: addTargetGroup.name })}
             </>
           }
@@ -709,7 +709,7 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
           }
         >
           <div className="ops-search-box" style={{ height: 30 }}>
-            <Search size={12} color="var(--text-dim)" />
+            <Search size={12} color="var(--icon-sky)" />
             <input
               className="ops-bare-input"
               style={{ fontSize: 12 }}

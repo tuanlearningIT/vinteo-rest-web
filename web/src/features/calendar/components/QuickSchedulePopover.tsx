@@ -141,6 +141,7 @@ export const QuickSchedulePopover: FC<QuickSchedulePopoverProps> = ({
     const [templateId, setTemplateId] = useState('');
     const [templateLayout, setTemplateLayout] = useState<string | undefined>(undefined);
     const [bannerText, setBannerText] = useState('');
+    const [autoRecord, setAutoRecord] = useState(false);
     const [allDay, setAllDay] = useState(initialAllDay);
     const [dateKey, setDateKey] = useState(() => toDateKey(new Date(initialStartAt)));
     const [endDateKey, setEndDateKey] = useState(() => toDateKey(new Date(initialEndAt)));
@@ -228,6 +229,7 @@ export const QuickSchedulePopover: FC<QuickSchedulePopoverProps> = ({
         }
         setTemplateLayout(tpl.mosaic || undefined);
         setBannerText(tpl.banner ?? '');
+        setAutoRecord(Boolean(tpl.autoRecord));
         const tplParticipants = tpl.participants || [];
         setEndpointIds(
             tplParticipants
@@ -308,6 +310,7 @@ export const QuickSchedulePopover: FC<QuickSchedulePopoverProps> = ({
             recurrence: { frequency: 'none', interval: 1 },
             templateId: templateId || undefined,
             bannerText: bannerText.trim() || undefined,
+            autoRecord,
         });
     };
 
@@ -357,7 +360,7 @@ export const QuickSchedulePopover: FC<QuickSchedulePopoverProps> = ({
 
                     {/* Date & Time */}
                     <div className="flex items-start gap-2.5">
-                        <Clock size={14} className="mt-1.5 text-[var(--cal-text-muted)] shrink-0" />
+                        <Clock size={14} color="var(--icon-orange)" className="mt-1.5 shrink-0" />
                         <div className="flex-1 flex flex-col gap-1.5">
                             <div className="flex items-center gap-1.5 flex-wrap">
                                 <input
@@ -414,7 +417,7 @@ export const QuickSchedulePopover: FC<QuickSchedulePopoverProps> = ({
                     {/* Template Picker */}
                     {templates.length > 0 && (
                         <div className="flex items-center gap-2.5">
-                            <FileText size={14} className="text-[var(--cal-text-muted)] shrink-0" />
+                            <FileText size={14} color="var(--icon-sky)" className="shrink-0" />
                             <select
                                 value={templateId}
                                 onChange={(e) => handleApplyTemplate(e.target.value)}
@@ -437,7 +440,7 @@ export const QuickSchedulePopover: FC<QuickSchedulePopoverProps> = ({
 
                     {/* VMR Picker */}
                     <div className="flex items-center gap-2.5">
-                        <Video size={14} className="text-[var(--cal-text-muted)] shrink-0" />
+                        <Video size={14} color="var(--icon-teal)" className="shrink-0" />
                         <div className="flex-1 flex items-center gap-1.5">
                             <select
                                 value={vmrMode === 'dynamic' ? DYNAMIC_POOL_VMR_ID : vmrId}
@@ -468,7 +471,7 @@ export const QuickSchedulePopover: FC<QuickSchedulePopoverProps> = ({
                     {/* Endpoints */}
                     {endpoints.length > 0 && (
                         <div className="flex items-start gap-2.5">
-                            <Cpu size={14} className="mt-1 text-[var(--cal-text-muted)] shrink-0" />
+                            <Cpu size={14} color="var(--icon-sky)" className="mt-1 shrink-0" />
                             <div className="flex-1 flex flex-wrap gap-1 max-h-20 overflow-y-auto">
                                 {endpoints.map((ep) => {
                                     const picked = endpointIds.includes(ep.id);
@@ -493,7 +496,7 @@ export const QuickSchedulePopover: FC<QuickSchedulePopoverProps> = ({
 
                     {/* Description */}
                     <div className="flex items-center gap-2.5">
-                        <AlignLeft size={14} className="text-[var(--cal-text-muted)] shrink-0" />
+                        <AlignLeft size={14} color="var(--icon-indigo)" className="shrink-0" />
                         <input
                             type="text"
                             value={description}
@@ -542,11 +545,12 @@ export const QuickSchedulePopover: FC<QuickSchedulePopoverProps> = ({
                                 templateId: templateId || undefined,
                                 defaultLayout: templateLayout,
                                 bannerText: bannerText.trim() || undefined,
+                                autoRecord,
                             });
                         }}
                         className="h-7 px-2.5 inline-flex items-center gap-1.5 border border-transparent bg-transparent hover:bg-[var(--cal-hover)] text-[var(--cal-text-secondary)] font-semibold cursor-pointer"
                     >
-                        <SlidersHorizontal size={12} /> {t('calendar.quickSchedule.moreOptionsBtn')}
+                        <SlidersHorizontal size={12} color="var(--icon-indigo)" /> {t('calendar.quickSchedule.moreOptionsBtn')}
                     </button>
 
                     <button

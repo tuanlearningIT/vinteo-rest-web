@@ -12,7 +12,7 @@ export const SystemStatusView: FC<{ mcuId: string }> = ({ mcuId }) => {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 13 }}>
-          <Activity size={14} color="var(--text-accent)" />
+          <Activity size={14} color="var(--icon-emerald)" />
           {t('admin.systemStatus.title', { mcu: mcuId || '—' })}
         </span>
       </div>
@@ -22,7 +22,7 @@ export const SystemStatusView: FC<{ mcuId: string }> = ({ mcuId }) => {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10 }}>
             <div className="ops-subpanel" style={{ padding: 10 }}>
               <div style={{ fontSize: 11, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 5 }}>
-                <Cpu size={12} /> {t('admin.systemStatus.cpuTitle')}
+                <Cpu size={12} color="var(--icon-sky)" /> {t('admin.systemStatus.cpuTitle')}
               </div>
               <div className="ops-mono" style={{ fontSize: 20, fontWeight: 800, marginTop: 4 }}>{data.cpuPct}%</div>
             </div>
@@ -32,7 +32,7 @@ export const SystemStatusView: FC<{ mcuId: string }> = ({ mcuId }) => {
             </div>
             <div className="ops-subpanel" style={{ padding: 10 }}>
               <div style={{ fontSize: 11, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 5 }}>
-                <HardDrive size={12} /> {t('admin.systemStatus.diskTitle')}
+                <HardDrive size={12} color="var(--icon-indigo)" /> {t('admin.systemStatus.diskTitle')}
               </div>
               <div className="ops-mono" style={{ fontSize: 20, fontWeight: 800, marginTop: 4 }}>
                 {data.diskPct != null ? `${data.diskPct}%` : '—'}
@@ -40,7 +40,7 @@ export const SystemStatusView: FC<{ mcuId: string }> = ({ mcuId }) => {
             </div>
             <div className="ops-subpanel" style={{ padding: 10 }}>
               <div style={{ fontSize: 11, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 5 }}>
-                <Network size={12} /> {t('admin.systemStatus.gatewaysTitle')}
+                <Network size={12} color="var(--icon-teal)" /> {t('admin.systemStatus.gatewaysTitle')}
               </div>
               <div className="ops-mono" style={{ fontSize: 20, fontWeight: 800, marginTop: 4 }}>
                 {data.gatewaysOnline}/{data.gatewaysTotal}
@@ -70,7 +70,7 @@ export const SystemStatusView: FC<{ mcuId: string }> = ({ mcuId }) => {
                 {(data.nodes || []).map((n) => (
                   <tr key={n.id}>
                     <td style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <Server size={12} color="var(--text-accent)" /> {n.name}
+                      <Server size={12} color="var(--icon-sky)" /> {n.name}
                     </td>
                     <td className="ops-mono">{n.host}</td>
                     <td><span className="ops-badge ops-badge--sky">{n.role}</span></td>

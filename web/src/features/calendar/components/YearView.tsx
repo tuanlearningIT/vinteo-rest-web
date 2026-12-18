@@ -65,7 +65,7 @@ export const YearView: FC<YearViewProps> = ({
                       {
                           id: 'year-create-day',
                           label: t('calendar.grid.yearView.createOnDate'),
-                          icon: <CalendarPlus size={13} />,
+                          icon: <CalendarPlus size={13} color="var(--icon-emerald)" />,
                           onSelect: () => onCreateOnDate(d),
                       } satisfies ContextMenuEntry,
                   ]
@@ -73,13 +73,13 @@ export const YearView: FC<YearViewProps> = ({
             {
                 id: 'year-preview-day',
                 label: t('calendar.grid.yearView.quickPreviewDay'),
-                icon: <Eye size={13} />,
+                icon: <Eye size={13} color="var(--icon-teal)" />,
                 onSelect: () => setPreviewDate(d),
             },
             {
                 id: 'year-jump-day',
                 label: t('calendar.grid.yearView.openDayView'),
-                icon: <Calendar size={13} />,
+                icon: <Calendar size={13} color="var(--icon-sky)" />,
                 onSelect: () => onJumpToDay(d),
             },
         ];
@@ -163,7 +163,7 @@ export const YearView: FC<YearViewProps> = ({
 
             {previewDate && (
                 <div
-                    className="fixed inset-0 z-50 bg-[var(--surface-overlay)] flex items-center justify-center p-4"
+                    className="fixed inset-0 z-50 bg-transparent flex items-center justify-center p-4"
                 >
                     <div
                         className="w-full max-w-sm bg-[var(--cal-modal)] border border-[var(--cal-modal-border)] shadow-2xl p-3.5 flex flex-col gap-2.5"

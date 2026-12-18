@@ -257,7 +257,7 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say 
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: 1, minHeight: 0, overflow: 'hidden' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', flexShrink: 0 }}>
         <div className="ops-search-box" style={{ flex: '0 1 380px' }}>
-          <Search size={13} color="var(--text-dim)" />
+          <Search size={13} color="var(--icon-sky)" />
           <input
             className="ops-bare-input"
             placeholder={t('admin.recordings.searchPlaceholder')}
@@ -377,7 +377,7 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say 
                                 title={t('admin.recordings.thumbTitle')}
                                 onClick={() => setThumbRecId(id)}
                               >
-                                <Image size={11} />
+                                <Image size={11} color="var(--icon-teal)" />
                               </button>
                               <button
                                 type="button"
@@ -389,7 +389,7 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say 
                                   setConvRecId(id);
                                 }}
                               >
-                                <Film size={11} /> {t('admin.recordings.convertBtn')}
+                                <Film size={11} color="var(--icon-indigo)" /> {t('admin.recordings.convertBtn')}
                               </button>
                               <button
                                 type="button"
@@ -400,7 +400,7 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say 
                                   setProtoRecId(id);
                                 }}
                               >
-                                <FileText size={11} /> {t('admin.recordings.protocolBtn')}
+                                <FileText size={11} color="var(--icon-sky)" /> {t('admin.recordings.protocolBtn')}
                               </button>
                               <button
                                 type="button"
@@ -602,7 +602,7 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say 
                 border: '1px solid var(--sky-border, #bae6fd)',
               }}
             >
-              <Loader2 size={13} className="ops-spin" style={{ flexShrink: 0 }} />
+              <Loader2 size={13} className="ops-spin" color="var(--icon-sky)" style={{ flexShrink: 0 }} />
               <span>{t('admin.recordings.convPollingHint')}</span>
             </div>
           )}

@@ -137,7 +137,7 @@ export const TemplatesAdminView: FC<TemplatesAdminViewProps> = ({ mcuId, confs, 
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 700, fontSize: 13.5 }}>
-            <FileText size={15} color="var(--text-accent)" />
+            <FileText size={15} color="var(--icon-sky)" />
             {editingId ? t('admin.templates.editHeading') : t('admin.templates.createHeading')}
           </div>
           {editingId && (
@@ -165,7 +165,7 @@ export const TemplatesAdminView: FC<TemplatesAdminViewProps> = ({ mcuId, confs, 
         </div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
           <div className="ops-search-box" style={{ width: 250 }}>
-            <Search size={12} color="var(--text-dim)" />
+            <Search size={12} color="var(--icon-sky)" />
             <input
               className="ops-bare-input"
               placeholder={t('admin.templates.searchCountPlaceholder', { count: templates.length })}
@@ -186,10 +186,10 @@ export const TemplatesAdminView: FC<TemplatesAdminViewProps> = ({ mcuId, confs, 
               }}
             />
             <button type="button" className="ops-btn ops-btn--sm" disabled={importing} onClick={() => fileInputRef.current?.click()}>
-              {importing ? <Loader2 size={12} className="ops-spin" /> : <Upload size={12} />} {importing ? t('admin.templates.importingBtn') : t('admin.templates.importJsonBtn')}
+              {importing ? <Loader2 size={12} className="ops-spin" color="var(--icon-sky)" /> : <Upload size={12} color="var(--icon-indigo)" />} {importing ? t('admin.templates.importingBtn') : t('admin.templates.importJsonBtn')}
             </button>
             <button type="button" className="ops-btn ops-btn--sm" disabled={templates.length === 0} onClick={() => exportJson(templates)}>
-              <Download size={12} /> {t('admin.templates.exportJsonBtn')}
+              <Download size={12} color="var(--icon-teal)" /> {t('admin.templates.exportJsonBtn')}
             </button>
             <button type="submit" className="ops-btn ops-btn--sm ops-btn--success" disabled={saving || !form.name.trim()}>
               {saving ? <Loader2 size={13} className="ops-spin" /> : editingId ? <Save size={13} /> : <Plus size={13} />}{' '}
@@ -262,7 +262,7 @@ export const TemplatesAdminView: FC<TemplatesAdminViewProps> = ({ mcuId, confs, 
                             setForm({ name: tpl.name, conf: tpl.conf || '', mosaic: tpl.mosaic || '105', banner: tpl.banner || '' });
                           }}
                         >
-                          <Pencil size={11} />
+                          <Pencil size={11} color="var(--icon-amber)" />
                         </button>
                         <button
                           type="button"

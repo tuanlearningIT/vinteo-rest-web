@@ -42,11 +42,13 @@ import i18n from '@/i18n';
 import type { AddressEntry, AddressGroup, ConferenceSummary, ParticipantInfo, ScheduleItem, TemplateItem } from '@/types/vinteo';
 import type { ContextMenuItem } from './contextMenuTypes';
 
-const C_ACCENT = 'var(--text-accent)';
-const C_SUCCESS = 'var(--text-success)';
-const C_WARN = 'var(--status-warning)';
-const C_DANGER = 'var(--status-danger)';
-const C_MUTED = 'var(--text-secondary)';
+const C_ACCENT = 'var(--icon-sky)';
+const C_SUCCESS = 'var(--icon-emerald)';
+const C_WARN = 'var(--icon-amber)';
+const C_DANGER = 'var(--icon-red)';
+const C_INDIGO = 'var(--icon-indigo)';
+const C_TEAL = 'var(--icon-teal)';
+const C_MUTED = 'var(--icon-amber)';
 
 const ic = (Icon: ComponentType<{ size?: number; color?: string }>, color = C_MUTED) =>
   createElement(Icon, { size: 13, color });
@@ -75,6 +77,7 @@ export interface ConferenceMenuCallbacks {
   isOpened?: boolean;
   onToggleOpen?: () => void;
   onCopyAlias: () => void;
+  onOpenInfo?: () => void;
   onStartStop: (on: boolean) => void;
   onLockToggle: (locked: boolean) => void;
   onOpenBannerOverlay: () => void;
@@ -88,10 +91,20 @@ export function buildConferenceMenuItems(conf: ConferenceSummary, cb: Conference
     {
       id: 'conf-copy',
       label: i18n.t('contextMenu.conf.copyAlias'),
-      icon: ic(Copy, C_MUTED),
+      icon: ic(Copy, C_INDIGO),
       disabled: !conf.number && !conf.id,
       onSelect: cb.onCopyAlias,
     },
+    ...(cb.onOpenInfo
+      ? [
+          {
+            id: 'conf-info',
+            label: i18n.t('contextMenu.conf.info'),
+            icon: ic(Info, C_ACCENT),
+            onSelect: cb.onOpenInfo,
+          },
+        ]
+      : []),
     {
       id: 'conf-power',
       label: isActive ? i18n.t('contextMenu.conf.terminate') : i18n.t('contextMenu.conf.start'),
@@ -109,14 +122,14 @@ export function buildConferenceMenuItems(conf: ConferenceSummary, cb: Conference
     {
       id: 'conf-banner',
       label: i18n.t('contextMenu.conf.bannerOverlay'),
-      icon: ic(MessageSquare, C_ACCENT),
+      icon: ic(MessageSquare, C_TEAL),
       disabled: !isActive,
       onSelect: cb.onOpenBannerOverlay,
     },
     {
       id: 'conf-settings',
       label: i18n.t('contextMenu.conf.settings'),
-      icon: ic(SlidersHorizontal, C_ACCENT),
+      icon: ic(SlidersHorizontal, C_INDIGO),
       dividerBefore: true,
       onSelect: cb.onOpenSettings,
     },
@@ -327,7 +340,7 @@ export function buildParticipantMenuItems(
     items.push({
       id: 'part-pres-on',
       label: i18n.t('contextMenu.part.grantPresentation'),
-      icon: ic(Presentation, C_ACCENT),
+      icon: ic(Presentation, C_TEAL),
       disabled: !single || !single.online,
       onSelect: () => cb.onPresentation(true),
     });
@@ -337,7 +350,7 @@ export function buildParticipantMenuItems(
     items.push({
       id: 'part-role-chair',
       label: i18n.t('contextMenu.part.roleChair', { suffix: '' }),
-      icon: ic(ShieldCheck, C_ACCENT),
+      icon: ic(ShieldCheck, C_INDIGO),
       disabled: true,
       onSelect: () => cb.onSetRole('chair'),
     });
@@ -346,7 +359,7 @@ export function buildParticipantMenuItems(
       items.push({
         id: 'part-role-chair',
         label: i18n.t('contextMenu.part.roleChair', { suffix: suffix(participantRoleCount) }),
-        icon: ic(ShieldCheck, C_ACCENT),
+        icon: ic(ShieldCheck, C_INDIGO),
         onSelect: () => cb.onSetRole('chair'),
       });
     }
@@ -354,7 +367,7 @@ export function buildParticipantMenuItems(
       items.push({
         id: 'part-role-part',
         label: i18n.t('contextMenu.part.roleParticipant', { suffix: suffix(chairCount) }),
-        icon: ic(User, C_MUTED),
+        icon: ic(User, C_ACCENT),
         onSelect: () => cb.onSetRole('participant'),
       });
     }
@@ -367,14 +380,14 @@ export function buildParticipantMenuItems(
     items.push({
       id: 'part-unpin',
       label: i18n.t('contextMenu.part.unpinStage'),
-      icon: ic(PinOff, C_MUTED),
+      icon: ic(PinOff, C_WARN),
       onSelect: cb.onUnpinFromStage,
     });
   } else {
     items.push({
       id: 'part-pin',
       label: i18n.t('contextMenu.part.pinStage'),
-      icon: ic(Pin, C_ACCENT),
+      icon: ic(Pin, C_INDIGO),
       disabled: !single || !single.online || cb.canStagePin === false,
       onSelect: cb.onPinToStage,
     });
@@ -421,7 +434,7 @@ export function buildParticipantMenuItems(
     items.push({
       id: 'part-titer',
       label: i18n.t('contextMenu.part.showTiter'),
-      icon: ic(Type, C_ACCENT),
+      icon: ic(Type, C_TEAL),
       disabled: !single || !single.online,
       onSelect: cb.onShowTiter,
     });
@@ -430,7 +443,7 @@ export function buildParticipantMenuItems(
     items.push({
       id: 'part-advanced',
       label: i18n.t('contextMenu.part.advanced'),
-      icon: ic(SlidersHorizontal, C_ACCENT),
+      icon: ic(SlidersHorizontal, C_INDIGO),
       disabled: !single,
       onSelect: cb.onOpenAdvanced,
     });
@@ -512,7 +525,7 @@ export function buildStageSlotMenuItems(
     items.push({
       id: `slot-pin-${num}`,
       label: i18n.t('contextMenu.slot.pinSlot', { num }),
-      icon: ic(Pin, C_ACCENT),
+      icon: ic(Pin, C_INDIGO),
       disabled: !cb.confActive,
       onSelect: cb.onPinHere,
     });
@@ -557,7 +570,7 @@ export function buildStageSlotMenuItems(
       items.push({
         id: `slot-titer-${num}`,
         label: i18n.t('contextMenu.slot.showTiter'),
-        icon: ic(Type, C_ACCENT),
+        icon: ic(Type, C_TEAL),
         onSelect: cb.onShowTiter,
       });
     }
@@ -577,7 +590,7 @@ export function buildStageSlotMenuItems(
     items.push({
       id: `slot-advanced-${num}`,
       label: i18n.t('contextMenu.slot.advanced'),
-      icon: ic(SlidersHorizontal, C_ACCENT),
+      icon: ic(SlidersHorizontal, C_INDIGO),
       onSelect: cb.onOpenAdvanced,
     });
   }
@@ -625,8 +638,8 @@ export function buildAddressBookEntryMenuItems(
   ];
   if (cb.onAddEntry || cb.onAddGroup) {
     items.push(
-      ...(cb.onAddEntry ? [{ id: 'ab-add-entry', label: i18n.t('contextMenu.abEntry.addEntry'), icon: ic(UserPlus, C_ACCENT), dividerBefore: true, onSelect: cb.onAddEntry }] : []),
-      ...(cb.onAddGroup ? [{ id: 'ab-add-group', label: i18n.t('contextMenu.abEntry.addGroup'), icon: ic(FolderPlus, C_ACCENT), onSelect: cb.onAddGroup }] : [])
+      ...(cb.onAddEntry ? [{ id: 'ab-add-entry', label: i18n.t('contextMenu.abEntry.addEntry'), icon: ic(UserPlus, C_SUCCESS), dividerBefore: true, onSelect: cb.onAddEntry }] : []),
+      ...(cb.onAddGroup ? [{ id: 'ab-add-group', label: i18n.t('contextMenu.abEntry.addGroup'), icon: ic(FolderPlus, C_WARN), onSelect: cb.onAddGroup }] : [])
     );
   }
   if (cb.onEdit) {
@@ -660,13 +673,13 @@ export function buildAddressBookGroupMenuItems(
     },
   ];
   if (cb.onNewSubgroup) {
-    items.push({ id: 'abg-sub', label: i18n.t('contextMenu.abGroup.newSubgroup'), icon: ic(FolderPlus, C_ACCENT), dividerBefore: true, onSelect: cb.onNewSubgroup });
+    items.push({ id: 'abg-sub', label: i18n.t('contextMenu.abGroup.newSubgroup'), icon: ic(FolderPlus, C_WARN), dividerBefore: true, onSelect: cb.onNewSubgroup });
   }
   if (cb.onRename) {
     items.push({ id: 'abg-rename', label: i18n.t('contextMenu.abGroup.rename'), icon: ic(Pencil, C_WARN), onSelect: cb.onRename });
   }
   if (cb.onMove) {
-    items.push({ id: 'abg-move', label: i18n.t('contextMenu.abGroup.move'), icon: ic(FolderInput, C_ACCENT), onSelect: cb.onMove });
+    items.push({ id: 'abg-move', label: i18n.t('contextMenu.abGroup.move'), icon: ic(FolderInput, C_INDIGO), onSelect: cb.onMove });
   }
   if (cb.onDelete) {
     items.push({ id: 'abg-delete', label: i18n.t('contextMenu.abGroup.delete'), icon: ic(Trash2, C_DANGER), danger: true, dividerBefore: true, onSelect: cb.onDelete });
@@ -696,14 +709,14 @@ export function buildTemplateMenuItems(
     },
   ];
   if (cb.onSchedule) {
-    items.push({ id: 'tpl-schedule', label: i18n.t('contextMenu.template.schedule'), icon: ic(CalendarPlus, C_ACCENT), onSelect: cb.onSchedule });
+    items.push({ id: 'tpl-schedule', label: i18n.t('contextMenu.template.schedule'), icon: ic(CalendarPlus, C_INDIGO), onSelect: cb.onSchedule });
   }
   if (cb.onExportJson || cb.onImportJson) {
     if (cb.onExportJson) {
-      items.push({ id: 'tpl-export', label: i18n.t('contextMenu.template.exportJson'), icon: ic(Download, C_MUTED), dividerBefore: true, onSelect: cb.onExportJson });
+      items.push({ id: 'tpl-export', label: i18n.t('contextMenu.template.exportJson'), icon: ic(Download, C_TEAL), dividerBefore: true, onSelect: cb.onExportJson });
     }
     if (cb.onImportJson) {
-      items.push({ id: 'tpl-import', label: i18n.t('contextMenu.template.importJson'), icon: ic(Upload, C_MUTED), onSelect: cb.onImportJson });
+      items.push({ id: 'tpl-import', label: i18n.t('contextMenu.template.importJson'), icon: ic(Upload, C_INDIGO), onSelect: cb.onImportJson });
     }
   }
   if (cb.onEdit) {
@@ -735,10 +748,10 @@ export function buildScheduleMenuItems(
     },
   ];
   if (cb.onExportJson) {
-    items.push({ id: 'sch-export', label: i18n.t('contextMenu.schedule.exportJson'), icon: ic(Download, C_MUTED), dividerBefore: true, onSelect: cb.onExportJson });
+    items.push({ id: 'sch-export', label: i18n.t('contextMenu.schedule.exportJson'), icon: ic(Download, C_TEAL), dividerBefore: true, onSelect: cb.onExportJson });
   }
   if (cb.onImportJson) {
-    items.push({ id: 'sch-import', label: i18n.t('contextMenu.schedule.importJson'), icon: ic(Upload, C_MUTED), onSelect: cb.onImportJson });
+    items.push({ id: 'sch-import', label: i18n.t('contextMenu.schedule.importJson'), icon: ic(Upload, C_INDIGO), onSelect: cb.onImportJson });
   }
   items.push(
     {
