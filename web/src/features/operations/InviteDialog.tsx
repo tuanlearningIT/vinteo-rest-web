@@ -34,7 +34,7 @@ export const InviteDialog: FC<InviteDialogProps> = ({
   const [invPicked, setInvPicked] = useState<string[]>([]);
   const [directAddr, setDirectAddr] = useState('');
   const [directProto, setDirectProto] = useState<'SIP' | 'H323'>('SIP');
-  const [saveToAb, setSaveToAb] = useState(true);
+  const [saveToAb, setSaveToAb] = useState(false);
   const [directName, setDirectName] = useState('');
   const [directGroupId, setDirectGroupId] = useState('');
 
@@ -94,8 +94,8 @@ export const InviteDialog: FC<InviteDialogProps> = ({
     if (!addr) return;
     const proto = directProto;
     const entryName = directName.trim() || addr;
-    const shouldSave = saveToAb && !alreadyInAb;
-    const targetGroupId = directGroupId || null;
+    const resolvedGroupId = directGroupId || flatAbGroups[0]?.group.id || '';
+    const shouldSave = saveToAb && !alreadyInAb && Boolean(resolvedGroupId);
 
     setDirectAddr('');
     setDirectName('');
@@ -107,7 +107,7 @@ export const InviteDialog: FC<InviteDialogProps> = ({
           name: entryName,
           address: addr,
           protocol: proto,
-          groupId: targetGroupId,
+          groupId: resolvedGroupId,
         })
         .then(async () => {
           await refreshAll();
@@ -225,7 +225,7 @@ export const InviteDialog: FC<InviteDialogProps> = ({
                 <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                   {t('operations.directAlreadyInAb')}
                 </div>
-              ) : (
+              ) : flatAbGroups.length > 0 ? (
                 <>
                   <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer', alignSelf: 'flex-start' }}>
                     <input
@@ -245,10 +245,9 @@ export const InviteDialog: FC<InviteDialogProps> = ({
                       />
                       <select
                         className="ops-select ops-select--sm"
-                        value={directGroupId}
+                        value={directGroupId || flatAbGroups[0].group.id}
                         onChange={(e) => setDirectGroupId(e.target.value)}
                       >
-                        <option value="">{t('operations.directGroupNone')}</option>
                         {flatAbGroups.map((n) => (
                           <option key={n.group.id} value={n.group.id}>
                             {'\u00A0\u00A0'.repeat(n.depth)}
@@ -259,7 +258,7 @@ export const InviteDialog: FC<InviteDialogProps> = ({
                     </div>
                   )}
                 </>
-              )}
+              ) : null}
             </div>
           )}
 

@@ -8,6 +8,7 @@ import type {
   SharedAddressbook,
 } from '@/types/vinteo';
 import { canonicalCallTargetId, isEphemeralBrowserParticipant, stripProtoPrefix } from '@/utils/participantList';
+import { markPhoneCallFailed } from '@/utils/phoneHistory';
 
 export { canonicalCallTargetId, stripProtoPrefix };
 
@@ -177,10 +178,11 @@ export function useRoomCallingState({
         return next;
       });
 
-      for (const { key } of entries) {
+      for (const { key, entry } of entries) {
         if (callingTimersRef.current[key]) clearTimeout(callingTimersRef.current[key]);
         callingTimersRef.current[key] = setTimeout(() => {
           delete callingTimersRef.current[key];
+          if (mcuId) markPhoneCallFailed(mcuId, entry.id);
           setCallingMap((cur) => {
             if (!(key in cur)) return cur;
             const copy = { ...cur };
@@ -190,7 +192,7 @@ export function useRoomCallingState({
         }, 22_000);
       }
     },
-    [activeConfId, dirMap, abMap]
+    [activeConfId, dirMap, abMap, mcuId]
   );
 
   // Permanently clear callingMap entries once a matching participant connects so a later disconnect
@@ -303,6 +305,8 @@ export function useRoomCallingState({
       const disconnectId = matched ? String(matched.id) : id;
       if (matched?.online) {
         onOptimisticDisconnect?.([disconnectId]);
+      } else if (mcuId) {
+        markPhoneCallFailed(mcuId, id);
       }
       if (mcuId) {
         void opsApi

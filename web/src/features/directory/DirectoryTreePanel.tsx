@@ -1,5 +1,5 @@
-import { memo, useCallback, useDeferredValue, useMemo, useState, type CSSProperties, type FC, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { ChevronDown, ChevronRight, Folder, FolderOpen, FolderPlus, Loader2, Phone, Plus, Search, UserPlus, X } from 'lucide-react';
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState, type CSSProperties, type FC, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { ChevronDown, ChevronRight, Clock, Folder, FolderOpen, FolderPlus, Loader2, Phone, Plus, Search, UserPlus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { getCurrentUiZoom } from '@/constants/layout';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -15,6 +15,8 @@ import type { AddressEntry, ConferenceGroupNode, ConferenceSummary, DirectoryEnt
 import { buildAddressBookTree, flattenAddressTree, type AddressTreeNode } from '@/utils/addressTree';
 import { setDrag } from '@/utils/dnd';
 import { canonicalCallTargetId, isEphemeralBrowserParticipant, stripProtoPrefix } from '@/utils/participantList';
+import { UngroupedPhonePanel } from './UngroupedPhonePanel';
+import { loadPhoneHistory, subscribePhoneHistory } from '@/utils/phoneHistory';
 
 interface FolderItem {
   key: string;
@@ -63,6 +65,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
   onInviteNumber,
   onInviteGroup,
   onDialAddress,
+  onCancelCalling,
 }) => {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
@@ -74,7 +77,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
   const [savingEntry, setSavingEntry] = useState(false);
   const [confirmDel, setConfirmDel] = useState<{ kind: 'ab-group' | 'conf-group' | 'entry'; id: string; name: string } | null>(null);
   const { refreshGroups } = useOpsDirectory();
-  const { refreshAll } = useOpsInfra();
+  const { activeMcu, refreshAll } = useOpsInfra();
   const { menuState, openMenu, closeMenu } = useContextMenu();
 
   const reloadDirectory = async () => {
@@ -150,26 +153,40 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
     [sharedAddressbook?.groups]
   );
 
+  const [selectedNodeId, setSelectedNodeId] = useState<string>('mcu_dir');
+  const [historyVersion, setHistoryVersion] = useState(0);
+
+  useEffect(() => {
+    return subscribePhoneHistory(mcuId, () => {
+      setHistoryVersion((v) => v + 1);
+    });
+  }, [mcuId]);
+
+  const recentCallCount = useMemo(
+    () => loadPhoneHistory(mcuId).length,
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- historyVersion refreshes count on call history changes
+    [mcuId, historyVersion]
+  );
+
   const folders = useMemo(() => {
     const q = deferredQuery.trim().toLowerCase();
-    const out: Array<{ id: string; name: string; items: FolderItem[] }> = [];
+    const out: Array<{ id: string; name: string; items: FolderItem[]; badgeCount: number }> = [];
 
-    if (!q || abTree.ungrouped.length > 0) {
-      out.push({
-        id: 'ab_other',
-        name: t('directory.ungroupedName'),
-        items: abTree.ungrouped.map((e) => ({
-          key: `ab:${e.id}`,
-          entryId: e.id,
-          groupId: e.groupId ?? null,
-          kind: 'address',
-          name: e.name,
-          address: e.address,
-          protocol: e.protocol || 'SIP',
-          online: null,
-        })),
-      });
-    }
+    out.push({
+      id: 'ab_other',
+      name: t('directory.ungroupedName'),
+      items: abTree.ungrouped.map((e) => ({
+        key: `ab:${e.id}`,
+        entryId: e.id,
+        groupId: e.groupId ?? null,
+        kind: 'address',
+        name: e.name,
+        address: e.address,
+        protocol: e.protocol || 'SIP',
+        online: null,
+      })),
+      badgeCount: recentCallCount,
+    });
 
     const mcuItems: FolderItem[] = directory
       .filter((d) => !q || `${d.name || ''} ${d.number || ''} ${d.protocol || ''}`.toLowerCase().includes(q))
@@ -182,10 +199,10 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
         protocol: d.protocol || 'H323',
         online: !!d.online,
       }));
-    out.push({ id: 'mcu_dir', name: t('directory.mcuDirName'), items: mcuItems });
+    out.push({ id: 'mcu_dir', name: t('directory.mcuDirName'), items: mcuItems, badgeCount: mcuItems.length });
 
     return out;
-  }, [abTree.ungrouped, directory, deferredQuery, t]);
+  }, [abTree.ungrouped, directory, deferredQuery, recentCallCount, t]);
 
   const toFolderItem = (e: AddressEntry): FolderItem => ({
     key: `ab:${e.id}`,
@@ -246,7 +263,16 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
     return map;
   }, [dirMap, groups, mcuId]);
 
-  const [selectedNodeId, setSelectedNodeId] = useState<string>('mcu_dir');
+  const handlePhoneDialTarget = useCallback(
+    (target: string, protocol: 'SIP' | 'H323') => {
+      if (dirMap.has(target)) {
+        onInviteNumber?.(target);
+      } else {
+        onDialAddress?.(target, protocol);
+      }
+    },
+    [dirMap, onDialAddress, onInviteNumber]
+  );
   const effectiveNodeId = useMemo(() => {
     if (selectedNodeId === 'mcu_dir' || selectedNodeId === 'ab_other' || groupMemberItems.has(selectedNodeId)) {
       return selectedNodeId;
@@ -257,9 +283,8 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
     if (exists) return selectedNodeId;
     if (abTree.roots.length > 0) return `abg_${abTree.roots[0].group.id}`;
     if (groups.length > 0) return `cgrp_${groups[0].id}`;
-    if (abTree.ungrouped.length > 0) return 'ab_other';
     return 'mcu_dir';
-  }, [abTree.roots, abTree.ungrouped.length, groupMemberItems, groups, selectedNodeId]);
+  }, [abTree.roots, groupMemberItems, groups, selectedNodeId]);
 
   const selectedItems = useMemo(() => {
     if (groupMemberItems.has(effectiveNodeId)) return groupMemberItems.get(effectiveNodeId)!.items;
@@ -544,7 +569,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                   !(callingIds && (callingIds.has(it.address) || callingIds.has(canon)))
                 );
               });
-              const canDragFolder = !!conf?.active && !touchMode && dialableFolder.length > 0;
+              const canDragFolder = folder.id !== 'ab_other' && !!conf?.active && !touchMode && dialableFolder.length > 0;
               return (
                 <div
                   key={folder.id}
@@ -571,6 +596,18 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                   }}
                   onContextMenu={(e) => {
                     e.stopPropagation();
+                    if (folder.id === 'ab_other') {
+                      openMenu(e, [
+                        {
+                          id: 'ab-other-new-group',
+                          label: t('directory.addGroupMenu'),
+                          icon: <FolderPlus size={13} color="var(--text-accent)" />,
+                          onSelect: () =>
+                            setGroupPrompt({ scope: 'ab', mode: 'create', parentId: null, title: t('directory.createAbGroupTitle') }),
+                        },
+                      ]);
+                      return;
+                    }
                     const baseItems = buildAddressBookGroupMenuItems(
                       { id: folder.id, name: folder.name },
                       !!conf?.active,
@@ -582,38 +619,24 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                             else onDialAddress?.(it.address, it.protocol);
                           });
                         },
-                        ...(folder.id !== 'mcu_dir'
-                          ? {
-                              onNewSubgroup: () =>
-                                setGroupPrompt({ scope: 'ab', mode: 'create', parentId: null, title: t('directory.createAbGroupTitle') }),
-                            }
-                          : {}),
                       }
                     );
-                    const menuItems =
-                      folder.id === 'ab_other'
-                        ? [
-                            ...baseItems,
-                            {
-                              id: 'ab-other-add-entry',
-                              label: t('directory.addEntryMenu'),
-                              icon: <UserPlus size={13} color="var(--text-accent)" />,
-                              onSelect: () => setEntryModal({ name: '', address: '', protocol: 'SIP', groupId: null }),
-                            },
-                          ]
-                        : baseItems;
-                    openMenu(e, menuItems);
+                    openMenu(e, baseItems);
                   }}
                 >
                   <span style={{ width: 14, height: 14, flexShrink: 0 }} aria-hidden="true" />
-                  <Folder size={11} color={isSel ? 'var(--text-accent)' : 'var(--text-muted)'} />
+                  {folder.id === 'ab_other' ? (
+                    <Clock size={11} color={isSel ? 'var(--text-accent)' : 'var(--text-muted)'} />
+                  ) : (
+                    <Folder size={11} color={isSel ? 'var(--text-accent)' : 'var(--text-muted)'} />
+                  )}
                   <span
                     style={{ flex: 1, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
                     title={folder.name}
                   >
                     {folder.name}
                   </span>
-                  <span className="ops-mono" style={{ fontSize: 9.5, color: 'var(--text-dim)' }}>{folder.items.length}</span>
+                  <span className="ops-mono" style={{ fontSize: 9.5, color: 'var(--text-dim)' }}>{folder.badgeCount}</span>
                 </div>
               );
             })}
@@ -637,8 +660,25 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
           }}
         />
 
-        {/* Right: Endpoints Table */}
+        {/* Right: Recent Calls Table or Endpoints Table */}
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0 }}>
+          {effectiveNodeId === 'ab_other' ? (
+            <UngroupedPhonePanel
+              mcuId={mcuId}
+              activeMcu={activeMcu}
+              conf={conf}
+              query={deferredQuery}
+              onlineIdSet={effectiveOnlineSet}
+              callingIds={callingIds}
+              directory={directory}
+              touchMode={touchMode}
+              touchPick={touchPick}
+              onTouchPick={onTouchPick}
+              onDialTarget={handlePhoneDialTarget}
+              onCancelCalling={onCancelCalling}
+            />
+          ) : (
+            <>
           <div style={{ padding: '4px 6px', fontSize: 10.5, fontWeight: 700, borderBottom: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
             <span
               style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
@@ -654,7 +694,9 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
             onScroll={dirVirtualized ? handleDirScroll : undefined}
             onContextMenu={(e) => {
               if ((e.target as HTMLElement).closest('tbody tr[data-ab-entry="true"]')) return;
-              const activeGroupId = effectiveNodeId.startsWith('abg_') ? effectiveNodeId.slice(4) : null;
+              const activeGroupId = effectiveNodeId.startsWith('abg_')
+                ? effectiveNodeId.slice(4)
+                : flatAbGroups[0]?.group.id ?? null;
               openMenu(e, [
                 {
                   id: 'ab-empty-add-entry',
@@ -727,7 +769,9 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                         onContextMenu={(e) => {
                           e.stopPropagation();
                           setSelectedEntryKey(item.key);
-                          const activeGroupId = effectiveNodeId.startsWith('abg_') ? effectiveNodeId.slice(4) : null;
+                          const activeGroupId = effectiveNodeId.startsWith('abg_')
+                            ? effectiveNodeId.slice(4)
+                            : flatAbGroups[0]?.group.id ?? null;
                           openMenu(
                             e,
                             buildAddressBookEntryMenuItems(
@@ -750,7 +794,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                                           name: item.name,
                                           address: item.address,
                                           protocol: item.protocol === 'H323' ? 'H323' : 'SIP',
-                                          groupId: item.groupId ?? null,
+                                          groupId: item.groupId ?? flatAbGroups[0]?.group.id ?? null,
                                         }),
                                       onDelete: () =>
                                         setConfirmDel({ kind: 'entry', id: item.entryId!, name: item.name }),
@@ -826,6 +870,8 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
               </tbody>
             </table>
           </div>
+            </>
+          )}
         </div>
       </div>
       <ContextMenu open={menuState.open} x={menuState.x} y={menuState.y} items={menuState.items} onClose={closeMenu} />
@@ -918,22 +964,23 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                   <option value="H323">H.323</option>
                 </select>
               </label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 600 }}>
-                {t('directory.entryGroupLabel')}
-                <select
-                  className="ops-select"
-                  value={entryModal.groupId ?? ''}
-                  onChange={(e) => setEntryModal({ ...entryModal, groupId: e.target.value || null })}
-                >
-                  <option value="">{t('directory.entryGroupNone')}</option>
-                  {flatAbGroups.map((n) => (
-                    <option key={n.group.id} value={n.group.id}>
-                      {'\u00A0\u00A0'.repeat(n.depth)}
-                      {n.group.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {flatAbGroups.length > 0 && (
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 600 }}>
+                  {t('directory.entryGroupLabel')}
+                  <select
+                    className="ops-select"
+                    value={entryModal.groupId ?? flatAbGroups[0].group.id}
+                    onChange={(e) => setEntryModal({ ...entryModal, groupId: e.target.value || null })}
+                  >
+                    {flatAbGroups.map((n) => (
+                      <option key={n.group.id} value={n.group.id}>
+                        {'\u00A0\u00A0'.repeat(n.depth)}
+                        {n.group.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
             <div className="rmx-modal-footer" style={{ justifyContent: 'flex-end', gap: 8 }}>
               <button type="button" className="ops-btn ops-btn--sm" disabled={savingEntry} onClick={() => setEntryModal(null)}>{t('common.cancel')}</button>

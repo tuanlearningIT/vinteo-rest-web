@@ -44,6 +44,7 @@ import {
   isEphemeralBrowserParticipant,
   stripProtoPrefix,
 } from '@/utils/participantList';
+import { normalizePhoneProtocol, recordPhoneCall } from '@/utils/phoneHistory';
 
 const AdminModalShell = lazyWithRetry(() => import('@/pages/admin-console/AdminModalShell'));
 const CalendarPage = lazyWithRetry(() =>
@@ -334,6 +335,12 @@ export default function App() {
   const [showCreateConfPrompt, setShowCreateConfPrompt] = useState(false);
 
   const autoOpenedMcuRef = useRef('');
+  const directoryRef = useRef(directory);
+  const sharedAbRef = useRef(sharedAb);
+  useEffect(() => {
+    directoryRef.current = directory;
+    sharedAbRef.current = sharedAb;
+  });
 
   useEffect(() => {
     writeStorage(LEFT_COLLAPSED_KEY, leftCollapsed ? '1' : '0');
@@ -654,6 +661,22 @@ export default function App() {
       invite: async (numbers) => {
         if (!selectedMcu || !activeConfId) return false;
         const ok = await run(t('room.actions.inviteParticipants'), () => opsApi.invite(selectedMcu, activeConfId, numbers));
+        const failed = ok === null;
+        for (const raw of numbers) {
+          const num = String(raw).trim();
+          if (!num) continue;
+          const dirHit = directoryRef.current.find((d) => String(d.number) === num);
+          const abHit = sharedAbRef.current.entries.find(
+            (e) => e.address.trim() === num || canonicalCallTargetId(e.address) === canonicalCallTargetId(num)
+          );
+          recordPhoneCall(selectedMcu, {
+            target: num,
+            name: dirHit?.name || abHit?.name || num,
+            protocol: normalizePhoneProtocol(dirHit?.protocol || abHit?.protocol),
+            direction: failed ? 'missed' : 'outgoing',
+            failed,
+          });
+        }
         if (ok !== null) {
           const called = (ok as { called?: unknown[] }).called;
           if (Array.isArray(called) && called.length === 0) {
@@ -672,8 +695,27 @@ export default function App() {
       dial: async (addr, proto, name) => {
         if (!selectedMcu || !activeConfId) return false;
         const ok = await run(t('room.actions.dialAddress', { addr }), () => opsApi.dial(selectedMcu, activeConfId, addr, proto, name));
+        const cancelled = Boolean(ok && (ok as { cancelled?: boolean }).cancelled);
+        if (!cancelled) {
+          const target = String(addr).trim();
+          if (target) {
+            const canon = canonicalCallTargetId(target);
+            const dirHit = directoryRef.current.find((d) => String(d.number) === target);
+            const abHit = sharedAbRef.current.entries.find(
+              (e) => e.address.trim() === target || canonicalCallTargetId(e.address) === canon
+            );
+            const failed = ok === null;
+            recordPhoneCall(selectedMcu, {
+              target,
+              name: (name && name.trim()) || abHit?.name || dirHit?.name || target,
+              protocol: normalizePhoneProtocol(proto || abHit?.protocol || dirHit?.protocol),
+              direction: failed ? 'missed' : 'outgoing',
+              failed,
+            });
+          }
+        }
         if (ok !== null) {
-          if ((ok as { cancelled?: boolean }).cancelled) {
+          if (cancelled) {
             roomStore.scheduleRefreshDetail(selectedMcu, activeConfId, 700);
           } else {
             await roomStore.refreshDetail(selectedMcu, activeConfId);
