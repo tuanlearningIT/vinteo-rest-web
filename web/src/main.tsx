@@ -9,19 +9,23 @@ import './styles/tokens.css';
 import './styles/base.css';
 import './styles/primitives.css';
 import './styles/calendar.css';
-import '@/i18n';
+import { i18nReady } from '@/i18n';
 import App from './App';
 
 initRmxModalWindows();
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <ErrorBoundary>
-      <QueryClientProvider client={queryClient}>
-        <OpsBackendProvider>
-          <App />
-        </OpsBackendProvider>
-      </QueryClientProvider>
-    </ErrorBoundary>
-  </StrictMode>
-);
+function mountApp() {
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <ErrorBoundary>
+        <QueryClientProvider client={queryClient}>
+          <OpsBackendProvider>
+            <App />
+          </OpsBackendProvider>
+        </QueryClientProvider>
+      </ErrorBoundary>
+    </StrictMode>
+  );
+}
+
+void i18nReady.finally(mountApp);

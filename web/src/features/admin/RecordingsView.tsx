@@ -1,19 +1,22 @@
 import { useEffect, useMemo, useState, type FC } from 'react';
-import { Download, FileText, Film, Image, Plus, Search, Trash2 } from 'lucide-react';
+import { Download, FileText, Film, Image, Loader2, Play, Plus, Search, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { RmxModal } from '@/components/RmxModal';
 import { VirtualSpacerRow } from '@/components/VirtualSpacerRow';
 import { useListVirtualizer } from '@/hooks';
 import {
+  isRecordingConversionPending,
   useBulkDeleteRecordingsMutation,
   useCreateRecordingConversionMutation,
+  useDeleteRecordingConversionMutation,
   useDeleteRecordingMutation,
   useRecordingConversionsQuery,
   useRecordingProtocolsQuery,
   useRecordingsQuery,
 } from '@/queries';
 import { opsApi } from '@/services';
+import type { RecordingConversionItem, RecordingItem } from '@/types/vinteo';
 import { formatDuration, getErrorMessage } from '@/utils/formatters';
 
 export interface RecordingsViewProps {
@@ -31,6 +34,44 @@ function formatBytes(val: unknown): string {
   return `${n} B`;
 }
 
+function triggerBrowserDownload(url: string, filename?: string): void {
+  const a = document.createElement('a');
+  a.href = url;
+  if (filename) a.download = filename;
+  else a.setAttribute('download', '');
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
+
+function getConversionBadge(
+  c: RecordingConversionItem,
+  t: (k: string) => string
+): { label: string; className: string; ready: boolean; pending: boolean; pct: number } {
+  const ready = Boolean(c.downloadLink && String(c.downloadLink).trim() !== '');
+  const rawPct = c.conversionPercentage ?? c.progress;
+  const pct = rawPct != null && Number.isFinite(Number(rawPct))
+    ? Math.max(0, Math.min(100, Math.round(Number(rawPct))))
+    : ready
+      ? 100
+      : 0;
+  const rawStatus = String(c.status ?? '').toLowerCase();
+  const numStatus = typeof c.status === 'number' ? c.status : Number(c.status);
+  const failed = rawStatus === 'error' || rawStatus === 'failed' || (Number.isFinite(numStatus) && numStatus < 0);
+
+  if (ready) {
+    return { label: t('admin.recordings.convStatusReady'), className: 'ops-badge ops-badge--green', ready: true, pending: false, pct: 100 };
+  }
+  if (failed) {
+    return { label: t('admin.recordings.convStatusFailed'), className: 'ops-badge ops-badge--red', ready: false, pending: false, pct };
+  }
+  if (pct > 0 || rawStatus === 'processing' || numStatus === 1) {
+    return { label: t('admin.recordings.convStatusProcessing'), className: 'ops-badge ops-badge--sky', ready: false, pending: true, pct };
+  }
+  return { label: t('admin.recordings.convStatusQueued'), className: 'ops-badge ops-badge--amber', ready: false, pending: true, pct };
+}
+
 export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say }) => {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
@@ -40,12 +81,16 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say 
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
 
-  // Modals: thumbnail, conversions, protocols
+  // Modals: playback, thumbnail, conversions, protocols
+  const [playRec, setPlayRec] = useState<RecordingItem | null>(null);
+  const [playError, setPlayError] = useState<string | null>(null);
   const [thumbRecId, setThumbRecId] = useState<string | null>(null);
   const [convRecId, setConvRecId] = useState<string | null>(null);
-  const [convFormat, setConvFormat] = useState('mp4');
-  const [convRes, setConvRes] = useState('1280x720');
+  const [convFormat, setConvFormat] = useState('');
+  const [convActionError, setConvActionError] = useState<string | null>(null);
   const [protoRecId, setProtoRecId] = useState<string | null>(null);
+  const [protoActionError, setProtoActionError] = useState<string | null>(null);
+  const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setAppliedSearch(search.trim()), 250);
@@ -68,9 +113,23 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say 
 
   const deleteMut = useDeleteRecordingMutation(mcuId);
   const bulkDeleteMut = useBulkDeleteRecordingsMutation(mcuId);
-  const { data: conversions = [], error: convError } = useRecordingConversionsQuery(mcuId, convRecId);
+  const {
+    data: convPayload,
+    isLoading: convLoading,
+    error: convError,
+  } = useRecordingConversionsQuery(mcuId, convRecId);
+  const conversions = useMemo(() => convPayload?.conversions ?? [], [convPayload?.conversions]);
+  const hasPendingConversions = useMemo(
+    () => conversions.some(isRecordingConversionPending),
+    [conversions]
+  );
   const createConvMut = useCreateRecordingConversionMutation(mcuId);
-  const { data: protocols = [], error: protoError } = useRecordingProtocolsQuery(mcuId, protoRecId);
+  const deleteConvMut = useDeleteRecordingConversionMutation(mcuId);
+  const {
+    data: protocols = [],
+    isLoading: protoLoading,
+    error: protoError,
+  } = useRecordingProtocolsQuery(mcuId, protoRecId);
 
   const {
     containerRef: tableRef,
@@ -86,12 +145,29 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say 
     resetKey: `${mcuId}:${appliedSearch}`,
   });
 
+  // Only show main table / bulk action errors in the page banner; modal errors stay inside their modals.
   const error =
     actionError ||
-    (queryError ? getErrorMessage(queryError, t('admin.recordings.loadError')) : null) ||
-    (convError ? getErrorMessage(convError) : null) ||
-    (protoError ? getErrorMessage(protoError) : null);
+    (queryError ? getErrorMessage(queryError, t('admin.recordings.loadError')) : null);
   const loading = isLoading || isFetching;
+
+  const handleSafeDownload = async (
+    key: string,
+    url: string,
+    onError: (msg: string | null) => void
+  ) => {
+    if (downloadingKey) return;
+    onError(null);
+    setDownloadingKey(key);
+    try {
+      const probe = await opsApi.probeDownload(url);
+      triggerBrowserDownload(url, probe?.filename);
+    } catch (err) {
+      onError(getErrorMessage(err, t('admin.recordings.downloadError')));
+    } finally {
+      setDownloadingKey(null);
+    }
+  };
 
   const handleDelete = async (id: string) => {
     setDeleteTarget(null);
@@ -123,17 +199,48 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say 
     }
   };
 
+  // Strictly use Vinteo MCU's returned availableFormats (never fabricate 'mp4'/'mp3' which triggers PHP 422 on Vinteo)
+  const formatOptions = useMemo(() => {
+    const formats = convPayload?.availableFormats ?? [];
+    return formats
+      .map((f) => {
+        const val = String(f.format || f.id || '').trim();
+        if (!val) return null;
+        const baseLabel = f.description || f.name || val;
+        const extSuffix = f.extension && !baseLabel.toLowerCase().includes(f.extension.toLowerCase())
+          ? ` (.${f.extension})`
+          : '';
+        return { value: val, label: `${baseLabel}${extSuffix}` };
+      })
+      .filter((x): x is { value: string; label: string } => x !== null);
+  }, [convPayload?.availableFormats]);
+
+  const effectiveConvFormat = formatOptions.some((o) => o.value === convFormat)
+    ? convFormat
+    : (formatOptions[0]?.value ?? '');
+
   const startConversion = async () => {
-    if (!convRecId) return;
-    setActionError(null);
+    if (!convRecId || !effectiveConvFormat) return;
+    setConvActionError(null);
     try {
       await createConvMut.mutateAsync({
         id: convRecId,
-        body: { format: convFormat, resolution: convRes },
+        format: effectiveConvFormat,
       });
-      say?.(t('admin.recordings.conversionStarted', { format: convFormat.toUpperCase(), res: convRes }));
+      say?.(t('admin.recordings.conversionStarted', { format: effectiveConvFormat }));
     } catch (err) {
-      setActionError(getErrorMessage(err));
+      setConvActionError(getErrorMessage(err));
+    }
+  };
+
+  const handleDeleteConversion = async (conversionId: string) => {
+    if (!convRecId) return;
+    setConvActionError(null);
+    try {
+      await deleteConvMut.mutateAsync({ recordingId: convRecId, conversionId });
+      say?.(t('admin.recordings.conversionDeleted', { id: conversionId }));
+    } catch (err) {
+      setConvActionError(getErrorMessage(err));
     }
   };
 
@@ -142,6 +249,9 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say 
     [items]
   );
   const allChecked = allIds.length > 0 && allIds.every((id) => selectedIds.has(id));
+
+  const convModalError = convActionError || (convError ? getErrorMessage(convError) : null);
+  const protoModalError = protoActionError || (protoError ? getErrorMessage(protoError) : null);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: 1, minHeight: 0, overflow: 'hidden' }}>
@@ -219,6 +329,8 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say 
                   const id = r.id != null ? String(r.id) : null;
                   const confLabel = [rec.conferenceNumber || r.conference, rec.description || r.name].filter(Boolean).join(' · ') || '—';
                   const sizeVal = rec.fileSize ?? r.size;
+                  const dlKey = id ? `rec:${id}` : '';
+                  const isDownloading = dlKey !== '' && downloadingKey === dlKey;
                   return (
                     <tr key={id ?? idx}>
                       {canDelete && (
@@ -250,6 +362,17 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say 
                             <>
                               <button
                                 type="button"
+                                className="ops-btn ops-btn--xs ops-btn--green-soft"
+                                title={t('admin.recordings.playTitle')}
+                                onClick={() => {
+                                  setPlayError(null);
+                                  setPlayRec(r);
+                                }}
+                              >
+                                <Play size={11} /> {t('admin.recordings.playBtn')}
+                              </button>
+                              <button
+                                type="button"
                                 className="ops-btn ops-btn--xs"
                                 title={t('admin.recordings.thumbTitle')}
                                 onClick={() => setThumbRecId(id)}
@@ -260,7 +383,11 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say 
                                 type="button"
                                 className="ops-btn ops-btn--xs"
                                 title={t('admin.recordings.convertTitle')}
-                                onClick={() => setConvRecId(id)}
+                                onClick={() => {
+                                  setConvActionError(null);
+                                  setConvFormat('');
+                                  setConvRecId(id);
+                                }}
                               >
                                 <Film size={11} /> {t('admin.recordings.convertBtn')}
                               </button>
@@ -268,19 +395,29 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say 
                                 type="button"
                                 className="ops-btn ops-btn--xs"
                                 title={t('admin.recordings.protocolTitle')}
-                                onClick={() => setProtoRecId(id)}
+                                onClick={() => {
+                                  setProtoActionError(null);
+                                  setProtoRecId(id);
+                                }}
                               >
                                 <FileText size={11} /> {t('admin.recordings.protocolBtn')}
                               </button>
-                              <a
+                              <button
+                                type="button"
                                 className="ops-btn ops-btn--xs ops-btn--sky-soft"
-                                style={{ textDecoration: 'none' }}
-                                href={`/api/mcus/${encodeURIComponent(mcuId)}/recordings/${encodeURIComponent(id)}/download`}
-                                download
+                                disabled={downloadingKey !== null}
                                 title={t('admin.recordings.downloadTitle')}
+                                onClick={() =>
+                                  void handleSafeDownload(
+                                    dlKey,
+                                    opsApi.recordingDownloadUrl(mcuId, id),
+                                    setActionError
+                                  )
+                                }
                               >
-                                <Download size={11} /> {t('admin.recordings.downloadBtn')}
-                              </a>
+                                {isDownloading ? <Loader2 size={11} className="ops-spin" /> : <Download size={11} />}
+                                {' '}{t('admin.recordings.downloadBtn')}
+                              </button>
                             </>
                           )}
                           {canDelete && id && (
@@ -304,13 +441,100 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say 
         </table>
       </div>
 
+      {/* Video / Audio Playback Preview Modal */}
+      {playRec && playRec.id != null && (
+        <RmxModal
+          title={t('admin.recordings.playModalTitle', { id: String(playRec.id) })}
+          ariaLabel={t('admin.recordings.playModalAria')}
+          width={760}
+          onClose={() => {
+            setPlayRec(null);
+            setPlayError(null);
+          }}
+          bodyStyle={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12, color: 'var(--text-muted)' }}>
+            <span>
+              <strong style={{ color: 'var(--text-primary)' }}>
+                {[playRec.conferenceNumber || playRec.conference, playRec.description || playRec.name].filter(Boolean).join(' · ') || `#${playRec.id}`}
+              </strong>
+              {playRec.date || playRec.createdAt ? ` · ${String(playRec.date || playRec.createdAt)}` : ''}
+            </span>
+            <span className="ops-mono">
+              {playRec.duration != null ? formatDuration(Number(playRec.duration)) : '—'}
+              {' · '}
+              {formatBytes(playRec.fileSize ?? playRec.size)}
+            </span>
+          </div>
+
+          {playRec.videoFile === false ? (
+            <audio
+              key={String(playRec.id)}
+              controls
+              autoPlay
+              preload="metadata"
+              src={opsApi.recordingStreamUrl(mcuId, String(playRec.id))}
+              style={{ width: '100%' }}
+              onError={() => setPlayError(t('admin.recordings.playCodecError'))}
+            />
+          ) : (
+            <video
+              key={String(playRec.id)}
+              controls
+              autoPlay
+              playsInline
+              preload="metadata"
+              poster={opsApi.recordingThumbnailUrl(mcuId, String(playRec.id))}
+              src={opsApi.recordingStreamUrl(mcuId, String(playRec.id))}
+              style={{ width: '100%', maxHeight: 440, background: '#000', border: '1px solid var(--border-default)' }}
+              onError={() => setPlayError(t('admin.recordings.playCodecError'))}
+            />
+          )}
+
+          {playError && (
+            <div className="ops-error-box" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <span>{playError}</span>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="ops-btn ops-btn--xs ops-btn--primary"
+                  onClick={() => {
+                    const id = String(playRec.id);
+                    setPlayRec(null);
+                    setPlayError(null);
+                    setConvActionError(null);
+                    setConvFormat('');
+                    setConvRecId(id);
+                  }}
+                >
+                  <Film size={11} /> {t('admin.recordings.convertBtn')}
+                </button>
+                <button
+                  type="button"
+                  className="ops-btn ops-btn--xs ops-btn--sky-soft"
+                  disabled={downloadingKey !== null}
+                  onClick={() =>
+                    void handleSafeDownload(
+                      `play:${String(playRec.id)}`,
+                      opsApi.recordingDownloadUrl(mcuId, String(playRec.id)),
+                      setPlayError
+                    )
+                  }
+                >
+                  <Download size={11} /> {t('admin.recordings.downloadBtn')}
+                </button>
+              </div>
+            </div>
+          )}
+        </RmxModal>
+      )}
+
       {/* Thumbnail Preview Modal */}
       {thumbRecId && (
         <RmxModal
           title={t('admin.recordings.thumbModalTitle', { id: thumbRecId })}
           ariaLabel={t('admin.recordings.thumbModalAria')}
           width={520}
-          closeOnBackdrop
           onClose={() => setThumbRecId(null)}
           bodyStyle={{ padding: 12, textAlign: 'center' }}
         >
@@ -327,59 +551,137 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say 
         <RmxModal
           title={t('admin.recordings.convModalTitle', { id: convRecId })}
           ariaLabel={t('admin.recordings.convModalAria')}
-          width={560}
-          closeOnBackdrop
-          onClose={() => setConvRecId(null)}
+          width={640}
+          onClose={() => {
+            setConvRecId(null);
+            setConvActionError(null);
+          }}
           bodyStyle={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}
         >
+          {convModalError && <div className="ops-error-box">{convModalError}</div>}
+
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            <select className="ops-select ops-select--sm" value={convFormat} onChange={(e) => setConvFormat(e.target.value)}>
-              <option value="mp4">{t('admin.recordings.mp4Option')}</option>
-              <option value="webm">{t('admin.recordings.webmOption')}</option>
-              <option value="mp3">{t('admin.recordings.audioOnlyMp3')}</option>
-            </select>
-            <select className="ops-select ops-select--sm" value={convRes} onChange={(e) => setConvRes(e.target.value)}>
-              <option value="1920x1080">1080p</option>
-              <option value="1280x720">720p</option>
-              <option value="854x480">480p</option>
+            <select
+              className="ops-select ops-select--sm"
+              style={{ flex: '1 1 260px' }}
+              disabled={convLoading || formatOptions.length === 0}
+              value={effectiveConvFormat}
+              onChange={(e) => setConvFormat(e.target.value)}
+            >
+              {convLoading ? (
+                <option value="">{t('admin.recordings.loadingFormats')}</option>
+              ) : formatOptions.length === 0 ? (
+                <option value="">{t('admin.recordings.noAvailableFormats')}</option>
+              ) : (
+                formatOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))
+              )}
             </select>
             <button
               type="button"
               className="ops-btn ops-btn--sm ops-btn--primary"
-              disabled={createConvMut.isPending}
+              disabled={convLoading || !effectiveConvFormat || createConvMut.isPending}
               onClick={() => void startConversion()}
             >
-              <Plus size={12} /> {t('admin.recordings.startConvBtn')}
+              {createConvMut.isPending ? <Loader2 size={12} className="ops-spin" /> : <Plus size={12} />}
+              {' '}{t('admin.recordings.startConvBtn')}
             </button>
           </div>
+
+          {hasPendingConversions && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                padding: '6px 10px',
+                fontSize: 12,
+                background: 'var(--sky-soft, #e0f2fe)',
+                color: 'var(--sky-text, #0369a1)',
+                border: '1px solid var(--sky-border, #bae6fd)',
+              }}
+            >
+              <Loader2 size={13} className="ops-spin" style={{ flexShrink: 0 }} />
+              <span>{t('admin.recordings.convPollingHint')}</span>
+            </div>
+          )}
+
           <div className="rmx-table-wrap">
             <table className="rmx-table rmx-grid">
               <thead>
                 <tr>
                   <th>{t('admin.recordings.colId')}</th>
                   <th>{t('admin.recordings.colFormat')}</th>
-                  <th>{t('admin.recordings.colResolution')}</th>
+                  <th>{t('admin.recordings.colFileSize')}</th>
                   <th>{t('admin.recordings.colStatus')}</th>
                   <th>{t('admin.recordings.colProgress')}</th>
+                  <th style={{ textAlign: 'right' }}>{t('admin.recordings.colActions')}</th>
                 </tr>
               </thead>
               <tbody>
-                {conversions.length === 0 ? (
+                {convLoading && conversions.length === 0 ? (
                   <tr>
-                    <td colSpan={5} style={{ padding: 14, textAlign: 'center', color: 'var(--text-muted)' }}>
+                    <td colSpan={6} style={{ padding: 14, textAlign: 'center', color: 'var(--text-muted)' }}>
+                      {t('common.loading')}
+                    </td>
+                  </tr>
+                ) : conversions.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} style={{ padding: 14, textAlign: 'center', color: 'var(--text-muted)' }}>
                       {t('admin.recordings.emptyConv')}
                     </td>
                   </tr>
                 ) : (
-                  conversions.map((c) => (
-                    <tr key={c.id}>
-                      <td className="ops-mono">{c.id}</td>
-                      <td className="ops-mono">{(c.format || 'mp4').toUpperCase()}</td>
-                      <td className="ops-mono">{c.resolution || '—'}</td>
-                      <td><span className="ops-badge ops-badge--sky">{c.status || 'done'}</span></td>
-                      <td className="ops-mono">{c.progress != null ? `${c.progress}%` : '100%'}</td>
-                    </tr>
-                  ))
+                  conversions.map((c) => {
+                    const badge = getConversionBadge(c, t);
+                    const convDlKey = `conv:${c.id}`;
+                    const isDl = downloadingKey === convDlKey;
+                    return (
+                      <tr key={c.id}>
+                        <td className="ops-mono">{c.id}</td>
+                        <td className="ops-mono">{(c.extension || c.format || '—').toUpperCase()}</td>
+                        <td className="ops-mono">{formatBytes(c.fileSize)}</td>
+                        <td>
+                          <span className={badge.className} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            {badge.pending && <Loader2 size={10} className="ops-spin" />}
+                            {badge.label}
+                          </span>
+                        </td>
+                        <td className="ops-mono ops-tabular">{badge.pct}%</td>
+                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          <div style={{ display: 'inline-flex', gap: 4 }}>
+                            <button
+                              type="button"
+                              className="ops-btn ops-btn--xs ops-btn--sky-soft"
+                              disabled={!badge.ready || downloadingKey !== null}
+                              title={badge.ready ? t('admin.recordings.downloadBtn') : t('admin.recordings.convWaitToDownload')}
+                              onClick={() =>
+                                void handleSafeDownload(
+                                  convDlKey,
+                                  opsApi.recordingConversionDownloadUrl(mcuId, c.id),
+                                  setConvActionError
+                                )
+                              }
+                            >
+                              {isDl ? <Loader2 size={11} className="ops-spin" /> : <Download size={11} />}
+                            </button>
+                            {canDelete && (
+                              <button
+                                type="button"
+                                className="ops-btn ops-btn--xs ops-btn--red-soft"
+                                disabled={deleteConvMut.isPending}
+                                title={t('common.delete')}
+                                onClick={() => void handleDeleteConversion(c.id)}
+                              >
+                                <Trash2 size={11} />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -392,50 +694,73 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say 
         <RmxModal
           title={t('admin.recordings.protoModalTitle', { id: protoRecId })}
           ariaLabel={t('admin.recordings.protoModalAria')}
-          width={540}
-          closeOnBackdrop
-          onClose={() => setProtoRecId(null)}
+          width={560}
+          onClose={() => {
+            setProtoRecId(null);
+            setProtoActionError(null);
+          }}
           bodyStyle={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}
         >
-          <div className="rmx-table-wrap">
-            <table className="rmx-table rmx-grid">
-              <thead>
-                <tr>
-                  <th>{t('admin.recordings.colFileName')}</th>
-                  <th>{t('admin.recordings.colFileType')}</th>
-                  <th>{t('admin.recordings.colFileSize')}</th>
-                  <th style={{ textAlign: 'right' }}>{t('admin.recordings.colDownload')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {protocols.length === 0 ? (
+          {protoModalError ? (
+            <div className="ops-error-box">{protoModalError}</div>
+          ) : (
+            <div className="rmx-table-wrap">
+              <table className="rmx-table rmx-grid">
+                <thead>
                   <tr>
-                    <td colSpan={4} style={{ padding: 14, textAlign: 'center', color: 'var(--text-muted)' }}>
-                      {t('admin.recordings.emptyProto')}
-                    </td>
+                    <th>{t('admin.recordings.colFileName')}</th>
+                    <th>{t('admin.recordings.colFileType')}</th>
+                    <th>{t('admin.recordings.colFileSize')}</th>
+                    <th style={{ textAlign: 'right' }}>{t('admin.recordings.colDownload')}</th>
                   </tr>
-                ) : (
-                  protocols.map((p) => (
-                    <tr key={p.id}>
-                      <td style={{ fontWeight: 600 }}>{p.name || p.id}</td>
-                      <td className="ops-mono">{p.type || 'txt'}</td>
-                      <td className="ops-mono">{formatBytes(p.size)}</td>
-                      <td style={{ textAlign: 'right' }}>
-                        <a
-                          className="ops-btn ops-btn--xs ops-btn--sky-soft"
-                          style={{ textDecoration: 'none' }}
-                          href={opsApi.recordingProtocolDownloadUrl(mcuId, protoRecId, p.id)}
-                          download
-                        >
-                          <Download size={11} /> {t('admin.recordings.downloadBtn')}
-                        </a>
+                </thead>
+                <tbody>
+                  {protoLoading ? (
+                    <tr>
+                      <td colSpan={4} style={{ padding: 14, textAlign: 'center', color: 'var(--text-muted)' }}>
+                        {t('common.loading')}
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                  ) : protocols.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} style={{ padding: 14, textAlign: 'center', color: 'var(--text-muted)' }}>
+                        {t('admin.recordings.emptyProto')}
+                      </td>
+                    </tr>
+                  ) : (
+                    protocols.map((p) => {
+                      const pKey = `proto:${protoRecId}:${p.id}`;
+                      const isDl = downloadingKey === pKey;
+                      return (
+                        <tr key={p.id}>
+                          <td style={{ fontWeight: 600 }}>{p.description || p.name || p.channel || p.id}</td>
+                          <td className="ops-mono">{p.channel || p.type || 'protocol'}</td>
+                          <td className="ops-mono">{formatBytes(p.fileSize ?? p.size)}</td>
+                          <td style={{ textAlign: 'right' }}>
+                            <button
+                              type="button"
+                              className="ops-btn ops-btn--xs ops-btn--sky-soft"
+                              disabled={downloadingKey !== null}
+                              onClick={() =>
+                                void handleSafeDownload(
+                                  pKey,
+                                  opsApi.recordingProtocolDownloadUrl(mcuId, protoRecId, p.id),
+                                  setProtoActionError
+                                )
+                              }
+                            >
+                              {isDl ? <Loader2 size={11} className="ops-spin" /> : <Download size={11} />}
+                              {' '}{t('admin.recordings.downloadBtn')}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
         </RmxModal>
       )}
 

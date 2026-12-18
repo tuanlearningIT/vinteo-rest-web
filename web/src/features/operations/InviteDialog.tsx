@@ -1,26 +1,53 @@
 import { useDeferredValue, useEffect, useMemo, useState, type FC, type FormEvent } from 'react';
-import { Loader2, PhoneOutgoing, Search, UserPlus } from 'lucide-react';
+import { PhoneOutgoing, Search, UserPlus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { RmxModal } from '@/components/RmxModal';
+import { useOpsInfra } from '@/context';
 import { useListVirtualizer } from '@/hooks';
-import type { DirectoryEntry } from '@/types/vinteo';
+import { opsApi } from '@/services';
+import type { DirectoryEntry, SharedAddressbook } from '@/types/vinteo';
+import { buildAddressBookTree, flattenAddressTree } from '@/utils/addressTree';
 
 export interface InviteDialogProps {
   roomLabel: string;
   directory: DirectoryEntry[];
-  onInvite: (numbers: string[]) => Promise<boolean | void>;
-  onDial: (address: string, protocol: 'SIP' | 'H323') => Promise<boolean | void>;
+  sharedAddressbook?: SharedAddressbook;
+  onInvite: (numbers: string[]) => Promise<boolean | void> | void;
+  onDial: (address: string, protocol: 'SIP' | 'H323', name?: string) => Promise<boolean | void> | void;
   onClose: () => void;
+  say?: (msg: string, level?: 'info' | 'warn' | 'error') => void;
 }
 
-export const InviteDialog: FC<InviteDialogProps> = ({ roomLabel, directory, onInvite, onDial, onClose }) => {
+export const InviteDialog: FC<InviteDialogProps> = ({
+  roomLabel,
+  directory,
+  sharedAddressbook,
+  onInvite,
+  onDial,
+  onClose,
+  say,
+}) => {
   const { t } = useTranslation();
+  const { refreshAll } = useOpsInfra();
   const [invTab, setInvTab] = useState<'mcu' | 'direct'>('mcu');
   const [invSearch, setInvSearch] = useState('');
   const [invPicked, setInvPicked] = useState<string[]>([]);
   const [directAddr, setDirectAddr] = useState('');
   const [directProto, setDirectProto] = useState<'SIP' | 'H323'>('SIP');
-  const [submitting, setSubmitting] = useState(false);
+  const [saveToAb, setSaveToAb] = useState(true);
+  const [directName, setDirectName] = useState('');
+  const [directGroupId, setDirectGroupId] = useState('');
+
+  const alreadyInAb = useMemo(() => {
+    const addr = directAddr.trim().toLowerCase();
+    if (!addr || !sharedAddressbook?.entries?.length) return false;
+    return sharedAddressbook.entries.some((entry) => entry.address.trim().toLowerCase() === addr);
+  }, [directAddr, sharedAddressbook]);
+
+  const flatAbGroups = useMemo(() => {
+    if (!sharedAddressbook?.groups?.length) return [];
+    return flattenAddressTree(buildAddressBookTree(sharedAddressbook.groups, [], '').roots);
+  }, [sharedAddressbook]);
 
   const deferredInvSearch = useDeferredValue(invSearch);
 
@@ -49,37 +76,49 @@ export const InviteDialog: FC<InviteDialogProps> = ({ roomLabel, directory, onIn
   } = useListVirtualizer(filteredDir, {
     rowHeight: 36,
     threshold: 30,
-    resetKey: deferredInvSearch,
+    resetKey: `${invTab}:${deferredInvSearch}`,
   });
 
-  const handleSubmit = async (e: FormEvent) => {
+  const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (submitting) return;
     if (invTab === 'mcu') {
       if (!invPicked.length) return;
-      setSubmitting(true);
-      try {
-        const ok = await onInvite(invPicked);
-        if (ok !== false) {
-          setInvPicked([]);
-          onClose();
-        }
-      } finally {
-        setSubmitting(false);
-      }
-    } else {
-      if (!directAddr.trim()) return;
-      setSubmitting(true);
-      try {
-        const ok = await onDial(directAddr.trim(), directProto);
-        if (ok !== false) {
-          setDirectAddr('');
-          onClose();
-        }
-      } finally {
-        setSubmitting(false);
-      }
+      const picked = [...invPicked];
+      setInvPicked([]);
+      onClose();
+      void onInvite(picked);
+      return;
     }
+
+    const addr = directAddr.trim();
+    if (!addr) return;
+    const proto = directProto;
+    const entryName = directName.trim() || addr;
+    const shouldSave = saveToAb && !alreadyInAb;
+    const targetGroupId = directGroupId || null;
+
+    setDirectAddr('');
+    setDirectName('');
+    onClose();
+
+    if (shouldSave) {
+      void opsApi
+        .saveAddressEntry({
+          name: entryName,
+          address: addr,
+          protocol: proto,
+          groupId: targetGroupId,
+        })
+        .then(async () => {
+          await refreshAll();
+          say?.(t('operations.directSavedToast', { name: entryName }));
+        })
+        .catch(() => {
+          // Do not interrupt active call if saving to address book fails
+        });
+    }
+
+    void onDial(addr, proto, entryName);
   };
 
   return (
@@ -91,7 +130,6 @@ export const InviteDialog: FC<InviteDialogProps> = ({ roomLabel, directory, onIn
       }
       ariaLabel={t('operations.inviteAria')}
       width={520}
-      closeOnBackdrop
       onClose={onClose}
       rawContent
     >
@@ -168,37 +206,76 @@ export const InviteDialog: FC<InviteDialogProps> = ({ roomLabel, directory, onIn
               </div>
             </>
           ) : (
-            <div style={{ display: 'flex', gap: 8 }}>
-              <input
-                className="ops-input"
-                style={{ flex: 1 }}
-                placeholder={t('operations.directAddrPlaceholder')}
-                value={directAddr}
-                onChange={(e) => setDirectAddr(e.target.value)}
-                autoFocus
-              />
-              <select className="ops-select" value={directProto} onChange={(e) => setDirectProto(e.target.value as 'SIP' | 'H323')}>
-                <option value="SIP">SIP</option>
-                <option value="H323">H.323</option>
-              </select>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  className="ops-input"
+                  style={{ flex: 1 }}
+                  placeholder={t('operations.directAddrPlaceholder')}
+                  value={directAddr}
+                  onChange={(e) => setDirectAddr(e.target.value)}
+                  autoFocus
+                />
+                <select className="ops-select" value={directProto} onChange={(e) => setDirectProto(e.target.value as 'SIP' | 'H323')}>
+                  <option value="SIP">SIP</option>
+                  <option value="H323">H.323</option>
+                </select>
+              </div>
+              {alreadyInAb ? (
+                <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                  {t('operations.directAlreadyInAb')}
+                </div>
+              ) : (
+                <>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer', alignSelf: 'flex-start' }}>
+                    <input
+                      type="checkbox"
+                      checked={saveToAb}
+                      onChange={(e) => setSaveToAb(e.target.checked)}
+                    />
+                    <span>{t('operations.directSaveToAbLabel')}</span>
+                  </label>
+                  {saveToAb && (
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                      <input
+                        className="ops-input ops-input--sm"
+                        placeholder={t('operations.directNamePlaceholder')}
+                        value={directName}
+                        onChange={(e) => setDirectName(e.target.value)}
+                      />
+                      <select
+                        className="ops-select ops-select--sm"
+                        value={directGroupId}
+                        onChange={(e) => setDirectGroupId(e.target.value)}
+                      >
+                        <option value="">{t('operations.directGroupNone')}</option>
+                        {flatAbGroups.map((n) => (
+                          <option key={n.group.id} value={n.group.id}>
+                            {'\u00A0\u00A0'.repeat(n.depth)}
+                            {n.group.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </>
+              )}
             </div>
           )}
 
           </div>
 
           <div className="rmx-modal-footer" style={{ justifyContent: 'flex-end', gap: 8 }}>
-            <button type="button" className="ops-btn ops-btn--sm" disabled={submitting} onClick={onClose}>{t('common.cancel')}</button>
+            <button type="button" className="ops-btn ops-btn--sm" onClick={onClose}>{t('common.cancel')}</button>
             <button
               type="submit"
               className="ops-btn ops-btn--sm ops-btn--primary"
-              disabled={submitting || (invTab === 'mcu' ? invPicked.length === 0 : !directAddr.trim())}
+              disabled={invTab === 'mcu' ? invPicked.length === 0 : !directAddr.trim()}
             >
-              {submitting ? <Loader2 size={13} className="ops-spin" /> : <PhoneOutgoing size={13} />}{' '}
-              {submitting
-                ? t('operations.callingBtn')
-                : invTab === 'mcu'
-                  ? t('operations.inviteSelectedBtn', { count: invPicked.length })
-                  : t('operations.dialNowBtn')}
+              <PhoneOutgoing size={13} />{' '}
+              {invTab === 'mcu'
+                ? t('operations.inviteSelectedBtn', { count: invPicked.length })
+                : t('operations.dialNowBtn')}
             </button>
           </div>
         </form>

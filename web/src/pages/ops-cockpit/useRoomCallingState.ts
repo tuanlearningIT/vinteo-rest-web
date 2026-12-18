@@ -7,6 +7,9 @@ import type {
   ParticipantInfo,
   SharedAddressbook,
 } from '@/types/vinteo';
+import { canonicalCallTargetId, isEphemeralBrowserParticipant, stripProtoPrefix } from '@/utils/participantList';
+
+export { canonicalCallTargetId, stripProtoPrefix };
 
 export interface CallingTargetEntry {
   confId: string;
@@ -23,10 +26,20 @@ export interface PendingSlotPin {
   expiresAt: number;
 }
 
+interface CancelledTargetGuard {
+  expiresAt: number;
+  disconnectSent: boolean;
+}
+
 const EMPTY_CALLING_TARGETS: CallingTargetEntry[] = [];
 const EMPTY_CALLING_IDS: Set<string> = new Set();
+const CANCEL_GUARD_MS = 15_000;
 
-export const stripProtoPrefix = (s: string): string => s.replace(/^(?:SIP|H323)\//i, '');
+function matchesCallId(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (stripProtoPrefix(a) === stripProtoPrefix(b)) return true;
+  return canonicalCallTargetId(a) === canonicalCallTargetId(b);
+}
 
 interface UseRoomCallingStateParams {
   mcuId: string;
@@ -37,6 +50,8 @@ interface UseRoomCallingStateParams {
   directory: DirectoryEntry[];
   sharedAddressbook: SharedAddressbook;
   place: (idx: number, source: Record<string, unknown>, label?: string) => Promise<void>;
+  onOptimisticDisconnect?: (ids: string[]) => void;
+  onScheduleRefresh?: (delayMs?: number) => void;
 }
 
 export function useRoomCallingState({
@@ -48,12 +63,15 @@ export function useRoomCallingState({
   directory,
   sharedAddressbook,
   place,
+  onOptimisticDisconnect,
+  onScheduleRefresh,
 }: UseRoomCallingStateParams) {
   const [callingMap, setCallingMap] = useState<Record<string, CallingTargetEntry>>({});
 
   const callingTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const autoClearingCellsRef = useRef<Map<string, number>>(new Map());
   const pendingSlotPinsRef = useRef<PendingSlotPin[]>([]);
+  const cancelledTargetsRef = useRef<Map<string, CancelledTargetGuard>>(new Map());
 
   const partsRef = useRef(parts);
   const detailCellsRef = useRef(detail?.layout?.cells);
@@ -66,9 +84,11 @@ export function useRoomCallingState({
   useEffect(() => {
     const timers = callingTimersRef.current;
     const clearMap = autoClearingCellsRef.current;
+    const cancelledMap = cancelledTargetsRef.current;
     return () => {
       for (const t of Object.values(timers)) clearTimeout(t);
       clearMap.clear();
+      cancelledMap.clear();
     };
   }, []);
 
@@ -84,6 +104,50 @@ export function useRoomCallingState({
     return m;
   }, [sharedAddressbook]);
 
+  const clearCalling = useCallback(
+    (rawIds: string[]) => {
+      if (!activeConfId || rawIds.length === 0) return;
+      const cleaned = rawIds.map((r) => String(r).trim()).filter(Boolean);
+      if (cleaned.length === 0) return;
+      const prefix = `${activeConfId}:`;
+      const keysToRemove = new Set<string>();
+      for (const id of cleaned) {
+        keysToRemove.add(`${prefix}${id}`);
+        keysToRemove.add(`${prefix}${stripProtoPrefix(id)}`);
+        keysToRemove.add(`${prefix}${canonicalCallTargetId(id)}`);
+      }
+      for (const k of Object.keys(callingTimersRef.current)) {
+        if (!k.startsWith(prefix)) continue;
+        const kId = k.slice(prefix.length);
+        if (cleaned.some((id) => matchesCallId(kId, id))) keysToRemove.add(k);
+      }
+      for (const k of keysToRemove) {
+        if (callingTimersRef.current[k]) {
+          clearTimeout(callingTimersRef.current[k]);
+          delete callingTimersRef.current[k];
+        }
+      }
+      setCallingMap((cur) => {
+        let changed = false;
+        const copy = { ...cur };
+        for (const k of Object.keys(copy)) {
+          if (
+            keysToRemove.has(k) ||
+            (k.startsWith(prefix) && cleaned.some((id) => matchesCallId(k.slice(prefix.length), id)))
+          ) {
+            delete copy[k];
+            changed = true;
+          }
+        }
+        return changed ? copy : cur;
+      });
+      pendingSlotPinsRef.current = pendingSlotPinsRef.current.filter(
+        (item) => !(item.confId === activeConfId && cleaned.some((id) => matchesCallId(item.id, id)))
+      );
+    },
+    [activeConfId]
+  );
+
   const markCalling = useCallback(
     (targets: Array<{ id: string; name?: string; protocol?: string }>) => {
       if (!activeConfId || targets.length === 0) return;
@@ -91,6 +155,7 @@ export function useRoomCallingState({
       for (const t of targets) {
         const id = String(t.id).trim();
         if (!id) continue;
+        cancelledTargetsRef.current.delete(`${activeConfId}:${canonicalCallTargetId(id)}`);
         const key = `${activeConfId}:${id}`;
         const dirHit = dirMap.get(id);
         const abHit = abMap.get(id);
@@ -128,21 +193,62 @@ export function useRoomCallingState({
     [activeConfId, dirMap, abMap]
   );
 
+  // Permanently clear callingMap entries once a matching participant connects so a later disconnect
+  // never resurrects a stale "Đang gọi..." row.
+  useEffect(() => {
+    if (!activeConfId) return;
+    const onlineExact = new Set<string>();
+    const onlineBare = new Set<string>();
+    const onlineCanon = new Set<string>();
+    for (const p of parts) {
+      if (!p.online || isEphemeralBrowserParticipant(p)) continue;
+      const pid = String(p.id);
+      onlineExact.add(pid);
+      onlineBare.add(stripProtoPrefix(pid));
+      onlineCanon.add(canonicalCallTargetId(pid));
+    }
+    if (onlineExact.size === 0) return;
+    const prefix = `${activeConfId}:`;
+    setCallingMap((cur) => {
+      let changed = false;
+      const copy = { ...cur };
+      for (const [k, entry] of Object.entries(copy)) {
+        if (!k.startsWith(prefix)) continue;
+        const eid = entry.id;
+        if (
+          onlineExact.has(eid) ||
+          onlineBare.has(stripProtoPrefix(eid)) ||
+          onlineCanon.has(canonicalCallTargetId(eid))
+        ) {
+          delete copy[k];
+          if (callingTimersRef.current[k]) {
+            clearTimeout(callingTimersRef.current[k]);
+            delete callingTimersRef.current[k];
+          }
+          changed = true;
+        }
+      }
+      return changed ? copy : cur;
+    });
+  }, [activeConfId, parts]);
+
   const activeCallingTargets = useMemo(() => {
     const vals = Object.values(callingMap);
     if (vals.length === 0) return EMPTY_CALLING_TARGETS;
     const onlineSet = new Set<string>();
     for (const p of parts) {
-      if (!p.online) continue;
+      if (!p.online || isEphemeralBrowserParticipant(p)) continue;
       const pid = String(p.id);
       onlineSet.add(pid);
       onlineSet.add(stripProtoPrefix(pid));
+      onlineSet.add(canonicalCallTargetId(pid));
     }
     const filtered = vals.filter(
       (entry) =>
         entry.confId === activeConfId &&
         !onlineSet.has(entry.id) &&
-        !onlineSet.has(stripProtoPrefix(entry.id))
+        !onlineSet.has(stripProtoPrefix(entry.id)) &&
+        !onlineSet.has(canonicalCallTargetId(entry.id))
     );
     return filtered.length > 0 ? filtered : EMPTY_CALLING_TARGETS;
   }, [callingMap, activeConfId, parts]);
@@ -153,6 +259,7 @@ export function useRoomCallingState({
     for (const t of activeCallingTargets) {
       s.add(t.id);
       s.add(stripProtoPrefix(t.id));
+      s.add(canonicalCallTargetId(t.id));
     }
     return s;
   }, [activeCallingTargets]);
@@ -170,7 +277,7 @@ export function useRoomCallingState({
         ...pendingSlotPinsRef.current.filter(
           (item) =>
             item.expiresAt > now &&
-            !(item.confId === activeConfId && (item.id === id || item.cellIdx === cellIdx))
+            !(item.confId === activeConfId && (matchesCallId(item.id, id) || item.cellIdx === cellIdx))
         ),
         { confId: activeConfId, id, cellIdx, label, expiresAt: now + 30_000 },
       ];
@@ -183,47 +290,31 @@ export function useRoomCallingState({
       if (!activeConfId) return;
       const id = String(rawId).trim();
       if (!id) return;
-      const bareId = stripProtoPrefix(id);
-      const keysToRemove = new Set<string>([`${activeConfId}:${id}`, `${activeConfId}:${bareId}`]);
-      for (const k of Object.keys(callingTimersRef.current)) {
-        if (k.startsWith(`${activeConfId}:`)) {
-          const kId = k.slice(activeConfId.length + 1);
-          if (kId === id || stripProtoPrefix(kId) === bareId) keysToRemove.add(k);
-        }
-      }
-      for (const k of keysToRemove) {
-        if (callingTimersRef.current[k]) {
-          clearTimeout(callingTimersRef.current[k]);
-          delete callingTimersRef.current[k];
-        }
-      }
-      setCallingMap((cur) => {
-        let changed = false;
-        const copy = { ...cur };
-        for (const k of Object.keys(copy)) {
-          if (
-            keysToRemove.has(k) ||
-            (k.startsWith(`${activeConfId}:`) && stripProtoPrefix(k.slice(activeConfId.length + 1)) === bareId)
-          ) {
-            delete copy[k];
-            changed = true;
-          }
-        }
-        return changed ? copy : cur;
+      clearCalling([id]);
+      const canonId = canonicalCallTargetId(id);
+      cancelledTargetsRef.current.set(`${activeConfId}:${canonId}`, {
+        expiresAt: Date.now() + CANCEL_GUARD_MS,
+        disconnectSent: false,
       });
-      pendingSlotPinsRef.current = pendingSlotPinsRef.current.filter(
-        (item) => !(item.confId === activeConfId && (item.id === id || stripProtoPrefix(item.id) === bareId))
+
+      const matched = partsRef.current.find(
+        (p) => String(p.id) === id || (!isEphemeralBrowserParticipant(p) && matchesCallId(String(p.id), id))
       );
-      const matched = partsRef.current.find((p) => String(p.id) === id || stripProtoPrefix(String(p.id)) === bareId);
       const disconnectId = matched ? String(matched.id) : id;
+      if (matched?.online) {
+        onOptimisticDisconnect?.([disconnectId]);
+      }
       if (mcuId) {
-        void opsApi.action(mcuId, activeConfId, 'disconnect', [disconnectId], false).catch(() => {});
+        void opsApi
+          .action(mcuId, activeConfId, 'disconnect', [disconnectId], false)
+          .catch(() => {})
+          .finally(() => onScheduleRefresh?.(700));
         const pinnedCells = detailCellsRef.current || [];
         const indicesToClear: number[] = [];
         pinnedCells.forEach((cellPid, idx) => {
           if (!cellPid) return;
           const s = String(cellPid);
-          if (s === id || s === disconnectId || stripProtoPrefix(s) === bareId) {
+          if (matchesCallId(s, id) || matchesCallId(s, disconnectId)) {
             indicesToClear.push(idx);
           }
         });
@@ -236,8 +327,35 @@ export function useRoomCallingState({
         }
       }
     },
-    [activeConfId, mcuId]
+    [activeConfId, clearCalling, mcuId, onOptimisticDisconnect, onScheduleRefresh]
   );
+
+  // If a cancelled dial-out arrives late from Vinteo as online, immediately tear it down once.
+  useEffect(() => {
+    if (!mcuId || !activeConfId || cancelledTargetsRef.current.size === 0) return;
+    const now = Date.now();
+    for (const [k, guard] of cancelledTargetsRef.current) {
+      if (guard.expiresAt <= now) cancelledTargetsRef.current.delete(k);
+    }
+    if (cancelledTargetsRef.current.size === 0) return;
+
+    const toDisconnect: string[] = [];
+    for (const p of parts) {
+      if (!p.online || isEphemeralBrowserParticipant(p)) continue;
+      const key = `${activeConfId}:${canonicalCallTargetId(String(p.id))}`;
+      const guard = cancelledTargetsRef.current.get(key);
+      if (guard && !guard.disconnectSent && guard.expiresAt > now) {
+        guard.disconnectSent = true;
+        toDisconnect.push(String(p.id));
+      }
+    }
+    if (toDisconnect.length === 0) return;
+    onOptimisticDisconnect?.(toDisconnect);
+    void opsApi
+      .action(mcuId, activeConfId, 'disconnect', toDisconnect, false)
+      .catch(() => {})
+      .finally(() => onScheduleRefresh?.(700));
+  }, [activeConfId, mcuId, onOptimisticDisconnect, onScheduleRefresh, parts]);
 
   // Auto-pin endpoints queued for a stage slot once they connect
   useEffect(() => {
@@ -255,9 +373,8 @@ export function useRoomCallingState({
         remaining.push(item);
         continue;
       }
-      const bareItem = stripProtoPrefix(item.id);
       const found = onlineParts.find(
-        (p) => String(p.id) === item.id || stripProtoPrefix(String(p.id)) === bareItem
+        (p) => String(p.id) === item.id || (!isEphemeralBrowserParticipant(p) && matchesCallId(String(p.id), item.id))
       );
       if (found) {
         matched.push({ cellIdx: item.cellIdx, pid: String(found.id), label: item.label || found.name });
@@ -292,9 +409,12 @@ export function useRoomCallingState({
     const byId = new Map<string, ParticipantInfo>();
     for (const p of parts) {
       const id = String(p.id);
-      const bare = stripProtoPrefix(id);
       if (!byId.has(id) || p.online) byId.set(id, p);
+      if (isEphemeralBrowserParticipant(p)) continue;
+      const bare = stripProtoPrefix(id);
+      const canon = canonicalCallTargetId(id);
       if (!byId.has(bare) || p.online) byId.set(bare, p);
+      if (!byId.has(canon) || p.online) byId.set(canon, p);
     }
 
     const toClear: number[] = [];
@@ -303,9 +423,10 @@ export function useRoomCallingState({
       if (!rawPid) continue;
       const pid = String(rawPid);
       const barePid = stripProtoPrefix(pid);
-      const p = byId.get(pid) ?? byId.get(barePid);
+      const canonPid = canonicalCallTargetId(pid);
+      const p = byId.get(pid) ?? byId.get(barePid) ?? byId.get(canonPid);
       if (p?.online) continue;
-      if (activeCallingIds.has(pid) || activeCallingIds.has(barePid)) continue;
+      if (activeCallingIds.has(pid) || activeCallingIds.has(barePid) || activeCallingIds.has(canonPid)) continue;
 
       const clearKey = `${mcuId}:${activeConfId}:${idx}:${pid}`;
       const lastAttempt = autoClearingCellsRef.current.get(clearKey) ?? 0;
@@ -332,7 +453,10 @@ export function useRoomCallingState({
     activeCallingIds,
     activeCallingIdsRef,
     markCalling,
+    clearCalling,
     cancelCalling,
     queuePendingPin,
   };
 }
+
+export type RoomCallingState = ReturnType<typeof useRoomCallingState>;

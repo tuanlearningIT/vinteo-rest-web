@@ -12,10 +12,9 @@ import { useOpsDirectory, useOpsInfra } from '@/context';
 import { useListVirtualizer } from '@/hooks';
 import { opsApi } from '@/services';
 import type { AddressEntry, ConferenceGroupNode, ConferenceSummary, DirectoryEntry, DragPayload, ParticipantInfo, SharedAddressbook } from '@/types/vinteo';
-import { buildAddressBookTree, type AddressTreeNode } from '@/utils/addressTree';
+import { buildAddressBookTree, flattenAddressTree, type AddressTreeNode } from '@/utils/addressTree';
 import { setDrag } from '@/utils/dnd';
-
-const stripProtoPrefix = (s: string): string => s.replace(/^(?:SIP|H323)\//i, '');
+import { canonicalCallTargetId, isEphemeralBrowserParticipant, stripProtoPrefix } from '@/utils/participantList';
 
 interface FolderItem {
   key: string;
@@ -131,10 +130,11 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
     const s = new Set<string>();
     if (parts) {
       for (const p of parts) {
-        if (!p.online) continue;
+        if (!p.online || isEphemeralBrowserParticipant(p)) continue;
         const id = String(p.id);
         s.add(id);
         s.add(stripProtoPrefix(id));
+        s.add(canonicalCallTargetId(id));
       }
     }
     return s;
@@ -145,14 +145,19 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
     [sharedAddressbook, deferredQuery]
   );
 
+  const flatAbGroups = useMemo(
+    () => flattenAddressTree(buildAddressBookTree(sharedAddressbook?.groups || [], [], '').roots),
+    [sharedAddressbook?.groups]
+  );
+
   const folders = useMemo(() => {
     const q = deferredQuery.trim().toLowerCase();
     const out: Array<{ id: string; name: string; items: FolderItem[] }> = [];
 
-    if (abTree.ungrouped.length) {
+    if (!q || abTree.ungrouped.length > 0) {
       out.push({
         id: 'ab_other',
-        name: t('directory.sharedRootName'),
+        name: t('directory.ungroupedName'),
         items: abTree.ungrouped.map((e) => ({
           key: `ab:${e.id}`,
           entryId: e.id,
@@ -274,7 +279,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
 
   const selectedTitle = useMemo(() => {
     if (groupMemberItems.has(effectiveNodeId)) return groupMemberItems.get(effectiveNodeId)!.node.name;
-    if (effectiveNodeId === 'ab_other') return t('directory.sharedRootName');
+    if (effectiveNodeId === 'ab_other') return t('directory.ungroupedName');
     if (effectiveNodeId === 'mcu_dir') return t('directory.mcuDirName');
     const findNode = (nodes: AddressTreeNode[]): AddressTreeNode | null => {
       for (const n of nodes) {
@@ -347,9 +352,14 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                 const isCollapsed = !!collapsedFolders[fid];
                 const isSel = effectiveNodeId === fid;
                 const branchItems = abBranchItemsMap.get(fid) ?? [];
-                const dialableBranch = branchItems.filter(
-                  (it) => !effectiveOnlineSet.has(it.address) && !(callingIds && callingIds.has(it.address))
-                );
+                const dialableBranch = branchItems.filter((it) => {
+                  const canon = canonicalCallTargetId(it.address);
+                  return (
+                    !effectiveOnlineSet.has(it.address) &&
+                    !effectiveOnlineSet.has(canon) &&
+                    !(callingIds && (callingIds.has(it.address) || callingIds.has(canon)))
+                  );
+                });
                 const canDragBranch = !!conf?.active && !touchMode && dialableBranch.length > 0;
                 return (
                   <div key={fid}>
@@ -526,19 +536,48 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
 
             {folders.map((folder) => {
               const isSel = effectiveNodeId === folder.id;
+              const dialableFolder = folder.items.filter((it) => {
+                const canon = canonicalCallTargetId(it.address);
+                return (
+                  !effectiveOnlineSet.has(it.address) &&
+                  !effectiveOnlineSet.has(canon) &&
+                  !(callingIds && (callingIds.has(it.address) || callingIds.has(canon)))
+                );
+              });
+              const canDragFolder = !!conf?.active && !touchMode && dialableFolder.length > 0;
               return (
                 <div
                   key={folder.id}
                   className={`rmx-tree-header${isSel ? ' rmx-row--selected' : ''}`}
-                  style={{ paddingLeft: 4, paddingRight: 4, height: 24, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3 }}
+                  draggable={canDragFolder}
+                  style={{ paddingLeft: 4, paddingRight: 4, height: 24, cursor: canDragFolder ? 'grab' : 'pointer', display: 'flex', alignItems: 'center', gap: 3 }}
                   onClick={() => setSelectedNodeId(folder.id)}
+                  onDragStart={(e) => {
+                    if (!canDragFolder) {
+                      e.preventDefault();
+                      return;
+                    }
+                    setDrag(e, {
+                      kind: 'folder',
+                      label: folder.name,
+                      items: dialableFolder.map((it) => ({
+                        kind: it.kind,
+                        number: it.number,
+                        address: it.address,
+                        protocol: it.protocol,
+                        label: it.name,
+                      })),
+                    });
+                  }}
                   onContextMenu={(e) => {
                     e.stopPropagation();
-                    openMenu(
-                      e,
-                      buildAddressBookGroupMenuItems({ id: folder.id, name: folder.name }, !!conf?.active, folder.items.length, {
+                    const baseItems = buildAddressBookGroupMenuItems(
+                      { id: folder.id, name: folder.name },
+                      !!conf?.active,
+                      dialableFolder.length,
+                      {
                         onDialGroup: () => {
-                          folder.items.forEach((it) => {
+                          dialableFolder.forEach((it) => {
                             if (it.kind === 'account' && it.number) onInviteNumber?.(it.number);
                             else onDialAddress?.(it.address, it.protocol);
                           });
@@ -549,8 +588,21 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                                 setGroupPrompt({ scope: 'ab', mode: 'create', parentId: null, title: t('directory.createAbGroupTitle') }),
                             }
                           : {}),
-                      })
+                      }
                     );
+                    const menuItems =
+                      folder.id === 'ab_other'
+                        ? [
+                            ...baseItems,
+                            {
+                              id: 'ab-other-add-entry',
+                              label: t('directory.addEntryMenu'),
+                              icon: <UserPlus size={13} color="var(--text-accent)" />,
+                              onSelect: () => setEntryModal({ name: '', address: '', protocol: 'SIP', groupId: null }),
+                            },
+                          ]
+                        : baseItems;
+                    openMenu(e, menuItems);
                   }}
                 >
                   <span style={{ width: 14, height: 14, flexShrink: 0 }} aria-hidden="true" />
@@ -648,8 +700,13 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                     </tr>
                   )}
                   {visibleDirItems.map((item) => {
-                    const isOnlineInRoom = effectiveOnlineSet.has(item.address);
-                    const isCalling = !!callingIds && (callingIds.has(item.address) || (item.number ? callingIds.has(item.number) : false));
+                    const canonAddr = canonicalCallTargetId(item.address);
+                    const isOnlineInRoom = effectiveOnlineSet.has(item.address) || effectiveOnlineSet.has(canonAddr);
+                    const isCalling =
+                      !!callingIds &&
+                      (callingIds.has(item.address) ||
+                        callingIds.has(canonAddr) ||
+                        (item.number ? callingIds.has(item.number) : false));
                     const canDrag = !!conf?.active && !touchMode && !isOnlineInRoom && !isCalling;
                     const isPicked =
                       touchMode &&
@@ -809,7 +866,6 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
           }
           ariaLabel={entryModal.id ? t('directory.editEntryAria') : t('directory.addEntryAria')}
           width={400}
-          closeOnBackdrop
           onClose={() => setEntryModal(null)}
           rawContent
         >
@@ -860,6 +916,22 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                 >
                   <option value="SIP">SIP</option>
                   <option value="H323">H.323</option>
+                </select>
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontWeight: 600 }}>
+                {t('directory.entryGroupLabel')}
+                <select
+                  className="ops-select"
+                  value={entryModal.groupId ?? ''}
+                  onChange={(e) => setEntryModal({ ...entryModal, groupId: e.target.value || null })}
+                >
+                  <option value="">{t('directory.entryGroupNone')}</option>
+                  {flatAbGroups.map((n) => (
+                    <option key={n.group.id} value={n.group.id}>
+                      {'\u00A0\u00A0'.repeat(n.depth)}
+                      {n.group.name}
+                    </option>
+                  ))}
                 </select>
               </label>
             </div>

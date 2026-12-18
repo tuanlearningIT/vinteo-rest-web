@@ -306,7 +306,6 @@ export const ParticipantAdvancedModal: FC<ParticipantAdvancedModalProps> = ({
       }
       ariaLabel={t('participants.advancedModalAria', { name: participant.name || pid })}
       width={680}
-      closeOnBackdrop
       onClose={onClose}
       bodyStyle={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10, maxHeight: '78vh', overflowY: 'auto' }}
       footer={

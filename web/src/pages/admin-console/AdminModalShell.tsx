@@ -8,6 +8,7 @@ import {
   Code2,
   FileClock,
   FileText,
+  Film,
   History,
   Key,
   KeyRound,
@@ -32,6 +33,7 @@ const AddressBookAdminView = lazyWithRetry(() => import('@/features/admin/Addres
 const TemplatesAdminView = lazyWithRetry(() => import('@/features/admin/TemplatesAdminView'));
 const ConferencesAdminView = lazyWithRetry(() => import('@/features/admin/ConferencesAdminView'));
 const AuditView = lazyWithRetry(() => import('@/features/admin/AuditView'));
+const RecordingsView = lazyWithRetry(() => import('@/features/admin/RecordingsView'));
 const CdrHistoryView = lazyWithRetry(() => import('@/features/admin/CdrHistoryView'));
 const UsersView = lazyWithRetry(() => import('@/features/admin/UsersView'));
 const BrandingSettingsView = lazyWithRetry(() => import('@/features/admin/BrandingSettingsView'));
@@ -71,6 +73,7 @@ const NAV_ITEMS: NavDef[] = [
   { key: 'conferences', group: 'mcu', labelKey: 'admin.shell.nav.conferences', titleKey: 'admin.shell.nav.conferencesTitle', perm: 'console', Icon: Server },
   { key: 'addressbook', group: 'mcu', labelKey: 'admin.shell.nav.addressbook', titleKey: 'admin.shell.nav.addressbookTitle', perm: 'console', Icon: BookUser },
   { key: 'schedule', group: 'mcu', labelKey: 'admin.shell.nav.schedule', titleKey: 'admin.shell.nav.scheduleTitle', perm: 'console', Icon: CalendarClock },
+  { key: 'recordings', group: 'mcu', labelKey: 'admin.shell.nav.recordings', titleKey: 'admin.shell.nav.recordingsTitle', perm: 'recordings.view', Icon: Film },
   { key: 'cdr', group: 'mcu', labelKey: 'admin.shell.nav.cdr', titleKey: 'admin.shell.nav.cdrTitle', perm: 'audit.view', Icon: History },
   { key: 'gateways', group: 'mcu', labelKey: 'admin.shell.nav.gateways', titleKey: 'admin.shell.nav.gatewaysTitle', perm: 'admin', Icon: Network },
   { key: 'webhooks', group: 'mcu', labelKey: 'admin.shell.nav.webhooks', titleKey: 'admin.shell.nav.webhooksTitle', perm: 'admin', Icon: Webhook },
@@ -323,6 +326,9 @@ export const AdminModalShell: FC<AdminModalShellProps> = ({
                   <ConferencesAdminView mcuId={mcuId} confs={confs} onRefreshData={onRefreshData} say={say} />
                 )}
                 {activeKey === 'audit' && <AuditView />}
+                {activeKey === 'recordings' && (
+                  <RecordingsView mcuId={mcuId} canDelete={hasPerm('recordings.delete')} say={say} />
+                )}
                 {activeKey === 'cdr' && <CdrHistoryView mcuId={mcuId} say={say} />}
                 {activeKey === 'security-logs' && <SecurityLogsView />}
                 {activeKey === 'developer-logs' && <DeveloperLogsView />}

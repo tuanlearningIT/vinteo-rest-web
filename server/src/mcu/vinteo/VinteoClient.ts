@@ -150,31 +150,93 @@ export class VinteoClient {
     return { contentType: String(res.headers['content-type'] || 'application/octet-stream'), buffer: res.buffer };
   }
 
-  async streamBinary(path: string, _retried = false): Promise<{ contentType: string; contentLength?: string; stream: http.IncomingMessage }> {
-    const headers: Record<string, string> = { 'User-Agent': this.userAgent, Accept: '*/*', ...(await this._authHeaders()) };
-    const url = new URL(this.baseUrl + path);
+  async streamBinary(
+    pathOrUrl: string,
+    optsOrRetried: boolean | { range?: string; maxRedirects?: number; _retried?: boolean } = {}
+  ): Promise<{
+    status: number;
+    contentType: string;
+    contentLength?: string;
+    contentRange?: string;
+    acceptRanges?: string;
+    contentDisposition?: string;
+    stream: http.IncomingMessage;
+  }> {
+    const opts = typeof optsOrRetried === 'boolean' ? { _retried: optsOrRetried } : optsOrRetried;
+    const { range, maxRedirects = 5, _retried = false } = opts;
+
+    const baseOrigin = new URL(this.baseUrl).origin;
+    const isAbsolute = /^https?:\/\//i.test(pathOrUrl);
+    const url = isAbsolute
+      ? new URL(pathOrUrl)
+      : new URL(this.baseUrl + (pathOrUrl.startsWith('/') ? pathOrUrl : `/${pathOrUrl}`));
+
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      throw new VinteoApiError(`Unsupported protocol for binary stream: ${url.protocol}`, { httpStatus: 400, method: 'GET', path: pathOrUrl });
+    }
+
+    const sameOrigin = url.origin === baseOrigin;
+    const headers: Record<string, string> = {
+      'User-Agent': this.userAgent,
+      Accept: '*/*',
+      ...(sameOrigin ? await this._authHeaders() : {}),
+    };
+    if (range) headers.Range = range;
+
+    const transport = url.protocol === 'https:' ? https : http;
+    const agent = sameOrigin ? this._agent : undefined;
 
     const upstream = await new Promise<http.IncomingMessage>((resolve, reject) => {
-      const req = this._transport.request(url, { method: 'GET', headers, agent: this._agent }, (res) => resolve(res));
+      const req = transport.request(url, { method: 'GET', headers, agent }, (res) => {
+        req.setTimeout(0);
+        resolve(res);
+      });
       req.setTimeout(this.timeoutMs, () => req.destroy(new Error(`timeout after ${this.timeoutMs} ms`)));
-      req.on('error', (err) => reject(new VinteoApiError(`Network error calling GET ${path}: ${err.message}`, { method: 'GET', path })));
+      req.on('error', (err) => reject(new VinteoApiError(`Network error calling GET ${pathOrUrl}: ${err.message}`, { method: 'GET', path: pathOrUrl })));
       req.end();
     });
 
     const status = upstream.statusCode || 0;
-    if (status === 401 && !this.apiKey && !_retried) {
+    if (status === 401 && sameOrigin && !this.apiKey && !_retried) {
       upstream.resume();
       this._access = null;
       await this._ensureAuth({ forceRefresh: true });
-      return this.streamBinary(path, true);
+      return this.streamBinary(pathOrUrl, { range, maxRedirects, _retried: true });
     }
-    if (status < 200 || status >= 300) {
+
+    if ([301, 302, 303, 307, 308].includes(status) && upstream.headers.location && maxRedirects > 0) {
+      const nextUrl = new URL(String(upstream.headers.location), url).toString();
       upstream.resume();
-      throw new VinteoApiError(`Vinteo GET ${path} -> ${status}`, { httpStatus: status, method: 'GET', path });
+      return this.streamBinary(nextUrl, { range, maxRedirects: maxRedirects - 1, _retried });
     }
+
+    const contentType = String(upstream.headers['content-type'] || 'application/octet-stream');
+    const isJsonPayload = /\b(?:application|text)\/json\b/i.test(contentType);
+
+    if (status < 200 || status >= 300 || isJsonPayload) {
+      const bodyText = await readStreamSnippet(upstream, 8192);
+      const json = parseJson(bodyText);
+      const msg =
+        json?.message ||
+        (json?.data && typeof json.data === 'object' ? Object.values(json.data).join('; ') : '') ||
+        snippet(bodyText) ||
+        `HTTP ${status}`;
+      const errStatus = status >= 200 && status < 300 ? 502 : status;
+      throw new VinteoApiError(`Vinteo GET ${pathOrUrl} -> ${status}: ${msg}`, {
+        httpStatus: errStatus,
+        vendorStatus: json?.status,
+        method: 'GET',
+        path: pathOrUrl,
+      });
+    }
+
     return {
-      contentType: String(upstream.headers['content-type'] || 'application/octet-stream'),
+      status,
+      contentType,
       contentLength: typeof upstream.headers['content-length'] === 'string' ? upstream.headers['content-length'] : undefined,
+      contentRange: typeof upstream.headers['content-range'] === 'string' ? upstream.headers['content-range'] : undefined,
+      acceptRanges: typeof upstream.headers['accept-ranges'] === 'string' ? upstream.headers['accept-ranges'] : undefined,
+      contentDisposition: typeof upstream.headers['content-disposition'] === 'string' ? upstream.headers['content-disposition'] : undefined,
       stream: upstream,
     };
   }
@@ -285,4 +347,32 @@ function jwtExpiry(token: string): number | null {
   } catch {
     return null;
   }
+}
+
+function readStreamSnippet(stream: http.IncomingMessage, maxBytes = 8192): Promise<string> {
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks).toString('utf8'));
+    };
+    stream.on('data', (chunk) => {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      if (total < maxBytes) {
+        const slice = buf.subarray(0, maxBytes - total);
+        chunks.push(slice);
+        total += slice.length;
+      }
+      if (total >= maxBytes) {
+        stream.destroy();
+        finish();
+      }
+    });
+    stream.on('end', finish);
+    stream.on('close', finish);
+    stream.on('error', finish);
+  });
 }

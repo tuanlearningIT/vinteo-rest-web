@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { ParticipantInfo } from '../types/vinteo.ts';
 import {
   buildOnlineIdSet,
+  canonicalCallTargetId,
   computeOnlineIdKey,
   computeParticipantStats,
   filterAndSortParticipants,
@@ -158,5 +159,48 @@ describe('participantList pure helpers', () => {
     });
     assert.equal(searched.length, 1);
     assert.equal(searched[0].id, 'SIP/ep-051');
+  });
+
+  it('canonicalCallTargetId normalizes protocol prefixes and ephemeral Vinteo suffixes without mangling room names', () => {
+    assert.equal(canonicalCallTargetId('1001'), '1001');
+    assert.equal(canonicalCallTargetId('SIP/1001'), '1001');
+    assert.equal(canonicalCallTargetId('H323/192.168.1.50'), '192.168.1.50');
+    assert.equal(canonicalCallTargetId('SIP/192.168.1.50-12345'), '192.168.1.50');
+    assert.equal(canonicalCallTargetId('H323/10.20.30.40-9876'), '10.20.30.40');
+    assert.equal(canonicalCallTargetId('SIP/guest-0x7f1a'), 'guest');
+    assert.equal(canonicalCallTargetId('room-hn-01'), 'room-hn-01');
+
+    const onlineKey = computeOnlineIdKey([
+      makePart(1, { id: 'SIP/192.168.1.50-12345', online: true }),
+      makePart(2, { id: 'SIP/guest-0x7f1a', online: true }),
+    ]);
+    const onlineSet = buildOnlineIdSet(onlineKey);
+    assert.equal(onlineSet.has('SIP/192.168.1.50-12345'), true);
+    assert.equal(onlineSet.has('192.168.1.50'), true);
+    assert.equal(onlineSet.has('guest'), true);
+  });
+
+  it('Live Monitor WS session sharing operator IP does not mark H323/SIP directory endpoint as online', () => {
+    const wsMonitor = makePart(1, {
+      id: 'SIP/192.168.100.71-0x14cac7157c00',
+      name: 'Giám sát 01',
+      protocol: 'WS',
+      online: true,
+    });
+    const offlineH323 = makePart(2, {
+      id: 'H323/192.168.100.71',
+      name: 'TUANNV',
+      protocol: 'H323',
+      online: false,
+    });
+    const onlineSet = buildOnlineIdSet(computeOnlineIdKey([wsMonitor, offlineH323]));
+    assert.equal(onlineSet.has('SIP/192.168.100.71-0x14cac7157c00'), false);
+    assert.equal(onlineSet.has('192.168.100.71'), false);
+    assert.equal(onlineSet.has('H323/192.168.100.71'), false);
+
+    const onlineH323 = { ...offlineH323, online: true };
+    const onlineSetWithH323 = buildOnlineIdSet(computeOnlineIdKey([wsMonitor, onlineH323]));
+    assert.equal(onlineSetWithH323.has('192.168.100.71'), true);
+    assert.equal(onlineSetWithH323.has('H323/192.168.100.71'), true);
   });
 });

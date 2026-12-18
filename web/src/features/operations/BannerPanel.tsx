@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FC } from 'react';
 import {
+  Circle,
   Headphones,
   Loader2,
   MessageSquare,
@@ -10,6 +11,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Trash2,
+  Video,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { getIntlLocale } from '@/i18n';
@@ -23,6 +25,7 @@ import {
   type ConferenceSummary,
   type ParticipantInfo,
 } from '@/types/vinteo';
+import { RecordingConfigPanel } from './RecordingConfigPanel';
 
 export interface BannerStyleOptions {
   size?: number;
@@ -40,6 +43,8 @@ export interface BannerPanelProps {
   conf: ConferenceSummary;
   parts?: ParticipantInfo[];
   selectedIds: string[];
+  pendingRecording?: boolean;
+  onToggleRecording?: (on: boolean) => Promise<void> | void;
   onSendMessage: (text: string, ids?: string[], style?: BannerStyleOptions) => Promise<boolean | void>;
   onSaveMediaConfig?: (cfg: ConferenceMediaConfig) => Promise<void>;
   say?: (msg: string, level?: 'info' | 'warn' | 'error') => void;
@@ -69,12 +74,14 @@ export const BannerPanel: FC<BannerPanelProps> = ({
   conf,
   parts = [],
   selectedIds,
+  pendingRecording = false,
+  onToggleRecording,
   onSendMessage,
   onSaveMediaConfig,
   say,
 }) => {
   const { t } = useTranslation();
-  const [subTab, setSubTab] = useState<'banner' | 'media' | 'modchat'>('banner');
+  const [subTab, setSubTab] = useState<'banner' | 'media' | 'recording' | 'modchat'>('banner');
 
   // 1. Banner state
   const [bannerText, setBannerText] = useState('');
@@ -98,6 +105,7 @@ export const BannerPanel: FC<BannerPanelProps> = ({
     showSelfVideo: !!conf.showSelfVideo,
     autoLayout: conf.autoLayout !== false,
     cropVideo: !!conf.cropVideo,
+    recordingIndication: conf.recordingIndication !== false,
   });
   const [savingCfg, setSavingCfg] = useState(false);
 
@@ -130,10 +138,11 @@ export const BannerPanel: FC<BannerPanelProps> = ({
         showSelfVideo: !!conf.showSelfVideo,
         autoLayout: conf.autoLayout !== false,
         cropVideo: !!conf.cropVideo,
+        recordingIndication: conf.recordingIndication !== false,
       });
     }, 0);
     return () => window.clearTimeout(t);
-  }, [conf.id, conf.anonymousBandwidth, conf.anonymousResolution, conf.anonymousFPS, conf.micOff, conf.reCall, conf.displayWatermark, conf.showSelfVideo, conf.autoLayout, conf.cropVideo, conf.maxBandwidthTx]);
+  }, [conf.id, conf.anonymousBandwidth, conf.anonymousResolution, conf.anonymousFPS, conf.micOff, conf.reCall, conf.displayWatermark, conf.showSelfVideo, conf.autoLayout, conf.cropVideo, conf.recordingIndication, conf.maxBandwidthTx]);
 
   const confId = String(conf.id);
 
@@ -214,6 +223,14 @@ export const BannerPanel: FC<BannerPanelProps> = ({
           onClick={() => setSubTab('media')}
         >
           <SlidersHorizontal size={11} /> {t('operations.bannerSubTabs.media')}
+        </button>
+        <button
+          type="button"
+          className={`ops-segmented__btn${subTab === 'recording' ? ' ops-segmented__btn--active' : ''}`}
+          onClick={() => setSubTab('recording')}
+        >
+          <Video size={11} /> {t('operations.bannerSubTabs.recording')}
+          {conf.recording && <Circle size={7} fill="var(--status-danger)" color="var(--status-danger)" />}
         </button>
         <button
           type="button"
@@ -385,6 +402,7 @@ export const BannerPanel: FC<BannerPanelProps> = ({
                   ['showSelfVideo', t('operations.mediaSelfVideo')],
                   ['autoLayout', t('operations.mediaAutoLayout')],
                   ['cropVideo', t('operations.mediaCropVideo')],
+                  ['recordingIndication', t('operations.mediaRecordingIndication')],
                 ] as const
               ).map(([key, label]) => (
                 <label key={key} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
@@ -502,7 +520,18 @@ export const BannerPanel: FC<BannerPanelProps> = ({
         </div>
       )}
 
-      {/* TAB 3: MODERATOR & LIVE CONFERENCE CHAT */}
+      {/* TAB 3: RECORDING CONFIG */}
+      {subTab === 'recording' && (
+        <RecordingConfigPanel
+          mcuId={mcuId}
+          conf={conf}
+          pendingToggle={pendingRecording}
+          onToggleRecording={onToggleRecording}
+          say={say}
+        />
+      )}
+
+      {/* TAB 4: MODERATOR & LIVE CONFERENCE CHAT */}
       {subTab === 'modchat' && (
         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 1fr) minmax(300px, 1.4fr)', gap: 8 }}>
           <div className="ops-subpanel" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>

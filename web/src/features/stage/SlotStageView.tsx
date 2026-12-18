@@ -664,7 +664,6 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
           }
           ariaLabel={t('stage.pickModalTitle', { num: pickerCellIdx + 1 })}
           width={440}
-          closeOnBackdrop
           onClose={closePickerModal}
           bodyStyle={{ padding: 0, display: 'flex', flexDirection: 'column', maxHeight: '65vh', overflow: 'hidden' }}
           footer={
@@ -755,7 +754,6 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
           title={t('stage.touchMenuTitle', { num: cellMenuIdx + 1 })}
           ariaLabel={t('stage.touchMenuTitle', { num: cellMenuIdx + 1 })}
           width={340}
-          closeOnBackdrop
           onClose={() => setCellMenuIdx(null)}
           bodyStyle={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}
         >

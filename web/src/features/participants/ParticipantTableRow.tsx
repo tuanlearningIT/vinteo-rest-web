@@ -93,6 +93,7 @@ export interface ParticipantRowProps {
   hasQuickPlace: boolean;
   isTouchPicked: boolean;
   isCallingRow: boolean;
+  pendingAction?: string;
   isPending: boolean;
   touchMode: boolean;
   onToggleOne: (id: string, shiftKey?: boolean) => void;
@@ -119,6 +120,7 @@ export const ParticipantRow: FC<ParticipantRowProps> = memo(
     hasQuickPlace,
     isTouchPicked,
     isCallingRow,
+    pendingAction,
     isPending,
     touchMode,
     onToggleOne,
@@ -187,7 +189,9 @@ export const ParticipantRow: FC<ParticipantRowProps> = memo(
           ? 'var(--badge-amber-text)'
           : 'var(--text-success)';
 
-    const canDragRow = !touchMode && !isCallingRow;
+    const isDisconnecting = pendingAction === 'disconnect';
+    const isCallingPending = !p.online && pendingAction === 'call';
+    const canDragRow = !touchMode && !isCallingRow && !isDisconnecting;
 
     return (
       <tr
@@ -306,7 +310,12 @@ export const ParticipantRow: FC<ParticipantRowProps> = memo(
               : t('participants.memberBadge')}
         </td>
         <td style={{ whiteSpace: 'nowrap' }}>
-          {isCallingRow ? (
+          {isDisconnecting ? (
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 600, color: 'var(--badge-red-text)', whiteSpace: 'nowrap' }}>
+              <Loader2 size={11} className="ops-spin" />
+              <span>{t('participants.disconnectingStatus')}</span>
+            </span>
+          ) : isCallingRow || isCallingPending ? (
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 600, color: 'var(--text-accent)', whiteSpace: 'nowrap' }}>
               <Loader2 size={11} className="ops-spin" />
               <span>{t('participants.callingStatus')}</span>
@@ -384,7 +393,11 @@ export const ParticipantRow: FC<ParticipantRowProps> = memo(
         <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
             {!p.online ? (
-              isCallingRow ? (
+              isDisconnecting ? (
+                <button type="button" className="ops-btn ops-btn--xs ops-btn--red-soft" style={{ height: 22, padding: '0 7px', opacity: 0.9, cursor: 'default' }} disabled>
+                  <Loader2 size={10} className="ops-spin" /> {t('participants.disconnectingShort')}
+                </button>
+              ) : isCallingRow ? (
                 <>
                   <button type="button" className="ops-btn ops-btn--xs ops-btn--sky-soft" style={{ height: 22, padding: '0 7px', opacity: 1, cursor: 'default' }} disabled>
                     <Loader2 size={10} className="ops-spin" /> {t('participants.callingShort')}
@@ -401,9 +414,13 @@ export const ParticipantRow: FC<ParticipantRowProps> = memo(
                     </button>
                   )}
                 </>
+              ) : isCallingPending ? (
+                <button type="button" className="ops-btn ops-btn--xs ops-btn--sky-soft" style={{ height: 22, padding: '0 7px', opacity: 1, cursor: 'default' }} disabled>
+                  <Loader2 size={10} className="ops-spin" /> {t('participants.callingShort')}
+                </button>
               ) : (
                 <button type="button" className="ops-btn ops-btn--xs ops-btn--emerald-soft" style={{ height: 22, padding: '0 7px' }} disabled={!confActive || isPending} onClick={() => onRowAction('call', [p.id], true)}>
-                  <RefreshCw size={10} className={isPending ? 'ops-spin' : ''} /> {t('participants.redialBtn')}
+                  <RefreshCw size={10} /> {t('participants.redialBtn')}
                 </button>
               )
             ) : (

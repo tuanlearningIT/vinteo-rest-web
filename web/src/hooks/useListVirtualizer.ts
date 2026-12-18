@@ -70,21 +70,47 @@ export function useListVirtualizer<T>(
     const measure = () => {
       const h = Math.round(containerEl.clientHeight || 0);
       if (h > 0) {
+        viewportRef.current = h;
         setViewportHeight((prev) => (Math.abs(prev - h) >= 4 ? h : prev));
       }
+      return h;
     };
-    measure();
-    if (!isVirtualized || typeof ResizeObserver === 'undefined') return;
+    const measuredH = measure();
+    const currentTop = containerEl.scrollTop || 0;
+    const synced = computeWindow(currentTop, measuredH || viewportRef.current, totalRef.current, rowHeight, overscan);
+    const curKey = resetKeyRef.current;
+    queueMicrotask(() => {
+      setWindowState((prev) =>
+        prev.key === curKey && prev.start === synced.start && prev.end === synced.end
+          ? prev
+          : { key: curKey, start: synced.start, end: synced.end }
+      );
+    });
+    if (!isVirtualized || typeof ResizeObserver === 'undefined') {
+      return () => {
+        if (scrollRafRef.current !== null) {
+          window.cancelAnimationFrame(scrollRafRef.current);
+          scrollRafRef.current = null;
+        }
+      };
+    }
     const observer = new ResizeObserver((entries) => {
       const h = entries[0]?.contentRect.height;
       if (typeof h === 'number' && h > 0) {
         const rounded = Math.round(h);
+        viewportRef.current = rounded;
         setViewportHeight((prev) => (Math.abs(prev - rounded) >= 4 ? rounded : prev));
       }
     });
     observer.observe(containerEl);
-    return () => observer.disconnect();
-  }, [containerEl, isVirtualized]);
+    return () => {
+      observer.disconnect();
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+    };
+  }, [containerEl, isVirtualized, rowHeight, overscan]);
 
   useEffect(() => {
     if (containerElRef.current) {

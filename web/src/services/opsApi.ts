@@ -24,6 +24,7 @@ import type {
   PersonalLayoutConfig,
   RecordingConfig,
   RecordingConversionItem,
+  RecordingConversionsPayload,
   RecordingProtocolItem,
   ScheduleItem,
   SecurityLogEntry,
@@ -41,8 +42,6 @@ import type {
   VinteoWebhookConfig,
   VinteoWebhookDaemonStatus,
   VinteoWebhookEventItem,
-  WebcastConfig,
-  WebcastParticipationRequest,
 } from '@/types/vinteo';
 
 export interface LockConferenceOptions {
@@ -151,17 +150,6 @@ export const opsApi = {
     ),
   muteGuests: (m: string, c: string, on: boolean) => req('POST', `${C(m, c)}/mute-guests`, { on }),
   setPresentation: (m: string, c: string, on: boolean) => req('POST', `${C(m, c)}/presentation`, { on }),
-  setWebcast: (m: string, c: string, on: boolean) => req('POST', `${C(m, c)}/webcast`, { on }),
-  getWebcastConfig: (m: string, c: string) =>
-    req<WebcastConfig>('GET', `${C(m, c)}/webcast-config`),
-  updateWebcastConfig: (m: string, c: string, cfg: Partial<WebcastConfig>) =>
-    req<WebcastConfig>('PATCH', `${C(m, c)}/webcast-config`, cfg),
-  listWebcastRequests: (m: string, c: string) =>
-    req<WebcastParticipationRequest[]>('GET', `${C(m, c)}/webcast/requests`),
-  acceptWebcastRequest: (m: string, c: string, account: string) =>
-    req('POST', `${C(m, c)}/webcast/requests/${e(account)}/accept`, {}),
-  moveWebcastRequest: (m: string, c: string, account: string) =>
-    req('POST', `${C(m, c)}/webcast/move/${e(account)}`, {}),
   updateMediaConfig: (m: string, c: string, cfg: ConferenceMediaConfig) =>
     req('PUT', `${C(m, c)}/media-config`, cfg),
   getAudioChannels: (m: string, c: string) =>
@@ -205,8 +193,8 @@ export const opsApi = {
 
   invite: (m: string, c: string, numbers: string[]) =>
     req('POST', `${C(m, c)}/invite`, { numbers }),
-  dial: (m: string, c: string, address: string, protocol = 'SIP') =>
-    req('POST', `${C(m, c)}/dial`, { address, protocol }),
+  dial: (m: string, c: string, address: string, protocol = 'SIP', name?: string) =>
+    req('POST', `${C(m, c)}/dial`, name ? { address, protocol, name } : { address, protocol }),
   move: (m: string, toConf: string, from: string, ids: string[]) =>
     req('POST', `${C(m, toConf)}/move`, { from, ids }),
   message: (
@@ -265,12 +253,25 @@ export const opsApi = {
     req('DELETE', `/api/mcus/${e(m)}/recordings/${e(id)}`),
   bulkDeleteRecordings: (m: string, ids: string[]) =>
     req<{ ok: boolean; deleted: number }>('POST', `/api/mcus/${e(m)}/recordings/bulk-delete`, { ids }),
+  recordingDownloadUrl: (m: string, id: string) =>
+    `/api/mcus/${e(m)}/recordings/${e(id)}/download`,
+  recordingStreamUrl: (m: string, id: string) =>
+    `/api/mcus/${e(m)}/recordings/${e(id)}/stream`,
   recordingThumbnailUrl: (m: string, id: string) =>
     `/api/mcus/${e(m)}/recordings/${e(id)}/thumbnail`,
+  probeDownload: (url: string) =>
+    req<{ ok: boolean; contentType?: string; contentLength?: string | null; filename?: string }>(
+      'GET',
+      `${url}${url.includes('?') ? '&' : '?'}probe=1`
+    ),
   listRecordingConversions: (m: string, id: string) =>
-    req<RecordingConversionItem[]>('GET', `/api/mcus/${e(m)}/recordings/${e(id)}/conversions`),
-  createRecordingConversion: (m: string, id: string, body: Record<string, unknown> = {}) =>
+    req<RecordingConversionsPayload | RecordingConversionItem[]>('GET', `/api/mcus/${e(m)}/recordings/${e(id)}/conversions`),
+  createRecordingConversion: (m: string, id: string, body: { format: string }) =>
     req<RecordingConversionItem>('POST', `/api/mcus/${e(m)}/recordings/${e(id)}/conversions`, body),
+  deleteRecordingConversion: (m: string, conversionId: string) =>
+    req<{ ok: boolean }>('DELETE', `/api/mcus/${e(m)}/recording-conversions/${e(conversionId)}`),
+  recordingConversionDownloadUrl: (m: string, conversionId: string) =>
+    `/api/mcus/${e(m)}/recording-conversions/${e(conversionId)}/download`,
   listRecordingProtocols: (m: string, id: string) =>
     req<RecordingProtocolItem[]>('GET', `/api/mcus/${e(m)}/recordings/${e(id)}/protocols`),
   recordingProtocolDownloadUrl: (m: string, id: string, pid: string) =>

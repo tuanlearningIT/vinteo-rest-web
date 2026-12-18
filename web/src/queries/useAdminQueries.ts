@@ -4,6 +4,9 @@ import type {
   AddressEntry,
   AddressGroup,
   CdrRecord,
+  RecordingConversionFormat,
+  RecordingConversionItem,
+  RecordingConversionsPayload,
   RecordingItem,
   ScheduleItem,
   TemplateItem,
@@ -388,23 +391,57 @@ export function useBulkDeleteRecordingsMutation(mcu: string) {
   });
 }
 
+export function isRecordingConversionPending(c: RecordingConversionItem): boolean {
+  if (c.downloadLink && String(c.downloadLink).trim() !== '') return false;
+  const rawStatus = String(c.status ?? '').toLowerCase();
+  if (rawStatus === 'error' || rawStatus === 'failed' || rawStatus === 'done' || rawStatus === 'completed') {
+    return false;
+  }
+  const numStatus = typeof c.status === 'number' ? c.status : Number(c.status);
+  if (Number.isFinite(numStatus) && numStatus < 0) return false;
+  return true;
+}
+
 export function useRecordingConversionsQuery(mcu: string, id: string | null) {
-  return useQuery({
+  return useQuery<RecordingConversionsPayload>({
     queryKey: queryKeys.recordingConversions(mcu, id || ''),
     queryFn: async () => {
-      const list = await opsApi.listRecordingConversions(mcu, id!);
-      return Array.isArray(list) ? list : [];
+      const res = await opsApi.listRecordingConversions(mcu, id!);
+      if (Array.isArray(res)) {
+        return { conversions: res as RecordingConversionItem[], availableFormats: [] as RecordingConversionFormat[] };
+      }
+      if (res && typeof res === 'object') {
+        const conversions = Array.isArray(res.conversions) ? res.conversions : [];
+        const availableFormats = Array.isArray(res.availableFormats) ? res.availableFormats : [];
+        return { conversions, availableFormats };
+      }
+      return { conversions: [], availableFormats: [] };
     },
     enabled: !!mcu && !!id,
+    retry: false,
+    refetchInterval: (query) => {
+      const list = query.state.data?.conversions;
+      if (!list?.length) return false;
+      return list.some(isRecordingConversionPending) ? 2500 : false;
+    },
   });
 }
 
 export function useCreateRecordingConversionMutation(mcu: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, body }: { id: string; body: Record<string, unknown> }) =>
-      opsApi.createRecordingConversion(mcu, id, body),
+    mutationFn: ({ id, format }: { id: string; format: string }) =>
+      opsApi.createRecordingConversion(mcu, id, { format }),
     onSuccess: (_, { id }) => qc.invalidateQueries({ queryKey: queryKeys.recordingConversions(mcu, id) }),
+  });
+}
+
+export function useDeleteRecordingConversionMutation(mcu: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ conversionId }: { recordingId: string; conversionId: string }) =>
+      opsApi.deleteRecordingConversion(mcu, conversionId),
+    onSuccess: (_, { recordingId }) => qc.invalidateQueries({ queryKey: queryKeys.recordingConversions(mcu, recordingId) }),
   });
 }
 
@@ -416,6 +453,7 @@ export function useRecordingProtocolsQuery(mcu: string, id: string | null) {
       return Array.isArray(list) ? list : [];
     },
     enabled: !!mcu && !!id,
+    retry: false,
   });
 }
 

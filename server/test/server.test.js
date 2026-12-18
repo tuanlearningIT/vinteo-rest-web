@@ -686,12 +686,9 @@ test('Vinteo 2.42.4 Part 1/2/3: lock/PIN, per-participant controls, MCU admin CR
   const snapRes = await fetch(`${base}/api/mcus/hn1/conferences/1000/participants/101/snapshot?direction=in`);
   assert.equal(snapRes.status, 200);
 
-  // Part 3: Recording Config, Webcast Config/Requests, Moderator, Chat
+  // Part 3: Recording Config, Moderator, Chat
   assert.equal((await api('GET', '/api/mcus/hn1/conferences/1000/recording-config')).status, 200);
   assert.equal((await api('PATCH', '/api/mcus/hn1/conferences/1000/recording-config', { resolution: '1920x1080', fps: 30 })).status, 200);
-  assert.equal((await api('GET', '/api/mcus/hn1/conferences/1000/webcast-config')).status, 200);
-  assert.equal((await api('PATCH', '/api/mcus/hn1/conferences/1000/webcast-config', { hlsEnabled: true })).status, 200);
-  assert.equal((await api('GET', '/api/mcus/hn1/conferences/1000/webcast/requests')).status, 200);
   assert.equal((await api('PATCH', '/api/mcus/hn1/conferences/1000/moderator', { moderator: '101' })).status, 200);
   const msg = await api('POST', '/api/mcus/hn1/conferences/1000/chat', { text: 'Xin chào hội nghị' });
   assert.equal(msg.status, 200);
@@ -805,4 +802,255 @@ test('participant role action promotes/demotes moderator without changing lectur
   const p103After = afterDemote.find((p) => p.id === '103');
   assert.equal(p103After.isModerator, false);
   assert.equal(afterDemote.find((p) => p.id === '102').isLecturer, true);
+});
+
+test('disconnect resolves prefixed/ephemeral participant IDs from bare address', async () => {
+  const conf1000 = mock.state.data.conferences[1000];
+  conf1000.participants.push({
+    id: 'SIP/10.9.8.7-5060',
+    number: 'SIP/10.9.8.7-5060',
+    displayName: 'Ephemeral SIP',
+    type: 'SIP',
+    isOnline: true,
+    params: { mic: true, camera: true, audio: true, video: true },
+  });
+
+  const res = await api('POST', '/api/mcus/hn1/conferences/1000/participants/action', {
+    action: 'disconnect',
+    ids: ['10.9.8.7'],
+    on: false,
+  });
+  assert.equal(res.status, 200);
+  const lastDisc = mock.lastCall('/api/v1/disconnect');
+  assert.ok(lastDisc.body.participants.includes('SIP/10.9.8.7-5060'));
+  assert.equal(conf1000.participants.find((p) => p.id === 'SIP/10.9.8.7-5060').isOnline, false);
+});
+
+test('cancelling via disconnect while invite is in-flight suppresses dialOut', async () => {
+  const conf1000 = mock.state.data.conferences[1000];
+  conf1000.participants = conf1000.participants.filter((p) => p.id !== '513');
+
+  const adapter = app.hub.get('hn1').adapter;
+  const origAdd = adapter.addParticipants.bind(adapter);
+  adapter.addParticipants = async (confId, nums) => {
+    await origAdd(confId, nums);
+    // Simulate user clicking "Hủy" before invite reaches dialOut
+    await api('POST', '/api/mcus/hn1/conferences/1000/participants/action', {
+      action: 'disconnect',
+      ids: ['513'],
+      on: false,
+    });
+  };
+
+  try {
+    const inv = await api('POST', '/api/mcus/hn1/conferences/1000/invite', { numbers: ['513'] });
+    assert.equal(inv.status, 200);
+    assert.deepEqual(inv.body.called, []);
+    const p513 = conf1000.participants.find((p) => p.id === '513');
+    assert.ok(p513);
+    assert.equal(p513.isOnline, false);
+  } finally {
+    adapter.addParticipants = origAdd;
+  }
+});
+
+test('Recording Vinteo 2.42.4 compliance: validation, conversions, bulk-delete', async () => {
+  // 1. Inactive conference (1001) rejects start recording with 422
+  await api('POST', '/api/mcus/hn1/conferences/1001/stop', {});
+  const recInactive = await api('POST', '/api/mcus/hn1/conferences/1001/recording', { on: true });
+  assert.equal(recInactive.status, 422);
+
+  // 2. Active conference (1000) toggles recording cleanly
+  assert.equal((await api('POST', '/api/mcus/hn1/conferences/1000/recording', { on: true })).status, 200);
+  assert.equal((await api('GET', '/api/mcus/hn1/conferences/1000')).body.conference.recording, true);
+  assert.equal((await api('POST', '/api/mcus/hn1/conferences/1000/recording', { on: false })).status, 200);
+
+  // 3. Recording config PATCH strips unknown legacy fields (fps) & accepts Vinteo 2.42.4 fields
+  const recCfgRes = await api('PATCH', '/api/mcus/hn1/conferences/1000/recording-config', {
+    resolution: '1920x1080',
+    bandwidth: 4096,
+    onlyAudio: false,
+    recordProtocols: true,
+    fps: 60,
+  });
+  assert.equal(recCfgRes.status, 200);
+  const lastRecPatch = mock.lastCall('/api/v1/recording/1000');
+  assert.equal(lastRecPatch.body.resolution, '1920x1080');
+  assert.equal(lastRecPatch.body.bandwidth, 4096);
+  assert.equal(lastRecPatch.body.recordProtocols, true);
+  assert.equal('fps' in lastRecPatch.body, false);
+
+  // 4. Recording conversions (availableFormats, create with { format } only, download, delete)
+  const convList = await api('GET', '/api/mcus/hn1/recordings/rec_1000_01/conversions');
+  assert.equal(convList.status, 200);
+  assert.ok(Array.isArray(convList.body.conversions));
+  assert.ok(Array.isArray(convList.body.availableFormats) && convList.body.availableFormats.length >= 1);
+  assert.equal((await api('POST', '/api/mcus/hn1/recordings/rec_1000_01/conversions', {})).status, 400);
+  const convCreated = await api('POST', '/api/mcus/hn1/recordings/rec_1000_01/conversions', { format: 'mp3' });
+  assert.equal(convCreated.status, 200);
+  assert.ok(convCreated.body.id);
+  const convDl = await fetch(`${base}/api/mcus/hn1/recording-conversions/${convCreated.body.id}/download`);
+  assert.equal(convDl.status, 200);
+  assert.equal((await api('DELETE', `/api/mcus/hn1/recording-conversions/${convCreated.body.id}`)).status, 200);
+
+  // 5. Bulk-delete recordings sends { recordings: [...] } to Vinteo v2
+  mock.state.data.recordings.push({
+    id: 9901,
+    conferenceNumber: '1000',
+    description: 'Temp Recording',
+    startedAt: new Date().toISOString(),
+    duration: 10,
+    fileSize: 1024,
+  });
+  const bulkDel = await api('POST', '/api/mcus/hn1/recordings/bulk-delete', { ids: ['9901'] });
+  assert.equal(bulkDel.status, 200);
+  const lastBulk = mock.lastCall('/api/v2/recordings/bulkDelete');
+  assert.deepEqual(lastBulk.body.recordings, [9901]);
+});
+
+test('Raised Hands: dismissFloor suppresses sticky MCU flag until newer requestWordTs and giveFloor clears it', async () => {
+  const conf1000 = mock.state.data.conferences[1000];
+  const p101 = conf1000.participants.find((p) => p.id === '101');
+  assert.ok(p101);
+  p101.isOnline = true;
+  p101.requestWord = true;
+  p101.requestWordTs = 1000;
+
+  const before = (await api('GET', '/api/mcus/hn1/conferences/1000')).body;
+  assert.equal(before.participants.find((p) => p.id === '101').requestingFloor, true);
+
+  // Dismiss floor request
+  const dismissRes = await api('POST', '/api/mcus/hn1/conferences/1000/participants/action', {
+    action: 'dismissFloor',
+    ids: ['101'],
+  });
+  assert.equal(dismissRes.status, 200);
+
+  // Even if MCU keeps returning sticky requestWord: true with the same requestWordTs, hub suppresses it
+  p101.requestWord = true;
+  p101.requestWordTs = 1000;
+  const afterDismiss = (await api('GET', '/api/mcus/hn1/conferences/1000')).body;
+  assert.equal(afterDismiss.participants.find((p) => p.id === '101').requestingFloor, false);
+
+  // A newer raise-hand event (higher requestWordTs) must reappear
+  p101.requestWord = true;
+  p101.requestWordTs = 2000;
+  const afterReRaise = (await api('GET', '/api/mcus/hn1/conferences/1000')).body;
+  assert.equal(afterReRaise.participants.find((p) => p.id === '101').requestingFloor, true);
+
+  // giveFloor enables mic, appoints lecturer, and clears requestingFloor
+  p101.params.mic = false;
+  const giveRes = await api('POST', '/api/mcus/hn1/conferences/1000/participants/action', {
+    action: 'giveFloor',
+    ids: ['101'],
+  });
+  assert.equal(giveRes.status, 200);
+  const afterGive = (await api('GET', '/api/mcus/hn1/conferences/1000')).body;
+  const p101After = afterGive.participants.find((p) => p.id === '101');
+  assert.equal(p101After.requestingFloor, false);
+  assert.equal(p101After.media.mic, true);
+  assert.equal(p101After.isLecturer, true);
+});
+
+test('Live Monitor WS session sharing operator IP does not collide with H323/SIP directory endpoint', async () => {
+  const conf1000 = mock.state.data.conferences[1000];
+  conf1000.participants.push(
+    {
+      id: 'SIP/192.168.100.71-0x14cac7157c00',
+      number: 'SIP/192.168.100.71-0x14cac7157c00',
+      displayName: 'Giám sát 01',
+      type: 'WS',
+      isOnline: true,
+      params: { mic: false, camera: false, audio: true, video: true },
+    },
+    {
+      id: 'H323/192.168.100.71',
+      number: 'H323/192.168.100.71',
+      displayName: 'TUANNV',
+      type: 'H323',
+      isOnline: true,
+      params: { mic: true, camera: true, audio: true, video: true },
+    }
+  );
+
+  // Disconnecting bare IP 192.168.100.71 must disconnect H323/192.168.100.71, NOT the WS monitor session
+  const discRes = await api('POST', '/api/mcus/hn1/conferences/1000/participants/action', {
+    action: 'disconnect',
+    ids: ['192.168.100.71'],
+    on: false,
+  });
+  assert.equal(discRes.status, 200);
+  const wsMonitor = conf1000.participants.find((p) => p.id === 'SIP/192.168.100.71-0x14cac7157c00');
+  const h323Endpoint = conf1000.participants.find((p) => p.id === 'H323/192.168.100.71');
+  assert.equal(h323Endpoint.isOnline, false);
+  assert.equal(wsMonitor.isOnline, true);
+});
+
+test('retained offline endpoints: failed dial & dropped disconnect stay in table for fast_call redial or remove', async () => {
+  const mcu = app.hub.get('hn1');
+  const origDial = mcu.adapter.dialAddress.bind(mcu.adapter);
+
+  // 1. Simulate unreachable direct-dial failure -> endpoint must stay offline in table with clean ID & preserved name
+  mcu.adapter.dialAddress = async () => {
+    throw new Error('Unreachable endpoint');
+  };
+  try {
+    const failRes = await api('POST', '/api/mcus/hn1/conferences/1000/dial', {
+      address: '192.168.100.73',
+      protocol: 'SIP',
+      name: 'Điểm cầu 73',
+    });
+    assert.equal(failRes.status, 500);
+  } finally {
+    mcu.adapter.dialAddress = origDial;
+  }
+
+  const afterFail = (await api('GET', '/api/mcus/hn1/conferences/1000')).body;
+  const retainedRow = afterFail.participants.find((p) => p.id === 'SIP/192.168.100.73');
+  assert.ok(retainedRow, 'Failed direct-dial endpoint should remain in participant table');
+  assert.equal(retainedRow.online, false);
+  assert.equal(retainedRow.name, 'Điểm cầu 73');
+  assert.equal(retainedRow.protocol, 'SIP');
+
+  // 2. Redialing the retained external endpoint must invoke /api/v1/fast_call
+  const redialRes = await api('POST', '/api/mcus/hn1/conferences/1000/participants/action', {
+    action: 'call',
+    ids: ['SIP/192.168.100.73'],
+    on: true,
+  });
+  assert.equal(redialRes.status, 200);
+  assert.deepEqual(mock.lastCall('/api/v1/fast_call').body, {
+    conference: '1000',
+    number: '192.168.100.73',
+    type: 'SIP',
+  });
+
+  // 3. Disconnecting when Vinteo drops the external participant from /api/v1/participants still keeps it offline
+  const discRes = await api('POST', '/api/mcus/hn1/conferences/1000/participants/action', {
+    action: 'disconnect',
+    ids: ['SIP/192.168.100.73'],
+    on: false,
+  });
+  assert.equal(discRes.status, 200);
+  const conf1000 = mock.state.data.conferences[1000];
+  conf1000.participants = conf1000.participants.filter(
+    (p) => p.id !== '192.168.100.73' && p.id !== 'SIP/192.168.100.73'
+  );
+  const afterDrop = (await api('GET', '/api/mcus/hn1/conferences/1000')).body;
+  const stillThere = afterDrop.participants.find((p) => p.id === 'SIP/192.168.100.73');
+  assert.ok(stillThere, 'Disconnected external endpoint dropped by MCU should stay offline in table');
+  assert.equal(stillThere.online, false);
+
+  // 4. Explicit remove clears it permanently
+  const rmRes = await api('POST', '/api/mcus/hn1/conferences/1000/participants/action', {
+    action: 'remove',
+    ids: ['SIP/192.168.100.73'],
+  });
+  assert.equal(rmRes.status, 200);
+  const afterRemove = (await api('GET', '/api/mcus/hn1/conferences/1000')).body;
+  assert.equal(
+    afterRemove.participants.some((p) => p.id === 'SIP/192.168.100.73'),
+    false,
+    'Explicitly removed endpoint should disappear from table'
+  );
 });

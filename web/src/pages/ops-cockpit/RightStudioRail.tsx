@@ -69,6 +69,7 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
   onInviteNumber,
   onInviteGroup,
   onDialAddress,
+  onCancelCalling,
   onRunTemplate,
   backgroundUrl,
   run,
@@ -151,6 +152,7 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
             onInviteNumber={onInviteNumber}
             onInviteGroup={onInviteGroup}
             onDialAddress={onDialAddress}
+            onCancelCalling={onCancelCalling}
           />
         )}
 

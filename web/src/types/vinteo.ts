@@ -37,7 +37,9 @@ export type {
   Permission,
   PersonalLayoutConfig,
   RecordingConfig,
+  RecordingConversionFormat,
   RecordingConversionItem,
+  RecordingConversionsPayload,
   RecordingItem,
   RecordingProtocolItem,
   ScheduleItem,
@@ -64,8 +66,6 @@ export type {
   VinteoWebhookConfig,
   VinteoWebhookDaemonStatus,
   VinteoWebhookEventItem,
-  WebcastConfig,
-  WebcastParticipationRequest,
 } from '@contracts/index';
 
 export {

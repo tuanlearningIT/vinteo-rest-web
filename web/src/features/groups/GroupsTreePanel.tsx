@@ -690,7 +690,6 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
           ariaLabel={t('groups.addMembersTitle', { name: addTargetGroup.name })}
           width={440}
           maxHeight="80vh"
-          closeOnBackdrop
           onClose={() => setAddTargetGroup(null)}
           bodyStyle={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}
           footer={

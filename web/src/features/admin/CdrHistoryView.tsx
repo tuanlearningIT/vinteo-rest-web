@@ -438,7 +438,6 @@ export const CdrHistoryView: FC<CdrHistoryViewProps> = ({ mcuId, say }) => {
           title={t('admin.cdr.byeModalTitle', { id: byeModal.id })}
           ariaLabel={t('admin.cdr.byeModalAria')}
           width={620}
-          closeOnBackdrop
           onClose={() => setByeModal(null)}
           bodyStyle={{ padding: 12 }}
         >

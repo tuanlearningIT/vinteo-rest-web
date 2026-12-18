@@ -1,4 +1,10 @@
 import { MOSAICS } from '../../../../shared/mosaics.ts';
+import {
+  canonicalCallTargetId,
+  isEphemeralBrowserParticipant,
+  isExternalCallTargetId,
+  stripProtoPrefix,
+} from '../../services/mcuHub.ts';
 import type { AuthedRequest } from '../../types/server.ts';
 import { HttpError, need, type ApiRouter } from '../router.ts';
 import { mcuOf, type ApiDeps } from './types.ts';
@@ -35,6 +41,24 @@ function clampNum(val: unknown, min: number, max: number): number | undefined {
   return Math.max(min, Math.min(max, Math.round(n)));
 }
 
+function sanitizeRecordingPatch(body: any): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  if (typeof body?.resolution === 'string' && body.resolution.trim()) {
+    patch.resolution = body.resolution.trim();
+  }
+  const bw = clampNum(body?.bandwidth ?? body?.bitrate, 64, 32768);
+  if (bw !== undefined) patch.bandwidth = bw;
+  if (body?.onlyAudio !== undefined) {
+    patch.onlyAudio = Boolean(body.onlyAudio);
+  } else if (body?.recordAudioOnly !== undefined) {
+    patch.onlyAudio = Boolean(body.recordAudioOnly);
+  }
+  if (body?.recordProtocols !== undefined) {
+    patch.recordProtocols = Boolean(body.recordProtocols);
+  }
+  return patch;
+}
+
 export function registerConferenceRoutes(r: ApiRouter, { hub, userOf }: ApiDeps) {
   const actCtx = (req: AuthedRequest, params: Record<string, string>, action: string, detail?: any) => ({
     mcu: params.mcu,
@@ -43,6 +67,20 @@ export function registerConferenceRoutes(r: ApiRouter, { hub, userOf }: ApiDeps)
     detail,
     user: userOf(req),
   });
+
+  const disconnectSafely = async (mcuId: string, confId: string, adapter: any, rawIds: string[]) => {
+    const plan = await hub.resolveDisconnectPlan(mcuId, confId, adapter, rawIds);
+    if (plan.live.length > 0) {
+      await adapter.disconnect(confId, plan.live);
+    }
+    for (const cand of plan.fallback) {
+      try {
+        await adapter.disconnect(confId, [cand]);
+      } catch (e: any) {
+        if (e?.httpStatus !== 404 && e?.httpStatus !== 422) throw e;
+      }
+    }
+  };
 
   // ---------- Conferences CRUD & lifecycle ----------
   r.get('/api/mcus/:mcu/conferences', { perm: 'console' }, async ({ params, query }) => {
@@ -93,11 +131,12 @@ export function registerConferenceRoutes(r: ApiRouter, { hub, userOf }: ApiDeps)
     mcuOf(hub, params).adapter.getRecordingConfig(params.conf)
   );
 
-  r.patch('/api/mcus/:mcu/conferences/:conf/recording-config', { perm: 'console' }, ({ req, params, body }) =>
-    hub.act(actCtx(req, params, 'recording.config.update', body), (a) =>
-      a.updateRecordingConfig(params.conf, body || {})
-    )
-  );
+  r.patch('/api/mcus/:mcu/conferences/:conf/recording-config', { perm: 'console' }, ({ req, params, body }) => {
+    const patch = sanitizeRecordingPatch(body || {});
+    return hub.act(actCtx(req, params, 'recording.config.update', patch), (a) =>
+      a.updateRecordingConfig(params.conf, patch)
+    );
+  });
 
   r.post('/api/mcus/:mcu/conferences/:conf/lecturer-mode', { perm: 'console' }, ({ req, params, body }) =>
     hub.act(actCtx(req, params, body?.on ? 'lecturerMode.enable' : 'lecturerMode.disable'), (a) =>
@@ -136,38 +175,6 @@ export function registerConferenceRoutes(r: ApiRouter, { hub, userOf }: ApiDeps)
   r.post('/api/mcus/:mcu/conferences/:conf/presentation', { perm: 'console' }, ({ req, params, body }) =>
     hub.act(actCtx(req, params, body?.on ? 'presentation.enable' : 'presentation.disable'), (a) =>
       a.setPresentation(params.conf, !!body?.on)
-    )
-  );
-
-  r.post('/api/mcus/:mcu/conferences/:conf/webcast', { perm: 'console' }, ({ req, params, body }) =>
-    hub.act(actCtx(req, params, body?.on ? 'webcast.enable' : 'webcast.disable'), (a) =>
-      a.setWebcast(params.conf, !!body?.on)
-    )
-  );
-
-  r.get('/api/mcus/:mcu/conferences/:conf/webcast-config', { perm: 'console' }, ({ params }) =>
-    mcuOf(hub, params).adapter.getWebcastConfig(params.conf)
-  );
-
-  r.patch('/api/mcus/:mcu/conferences/:conf/webcast-config', { perm: 'console' }, ({ req, params, body }) =>
-    hub.act(actCtx(req, params, 'webcast.config.update', body), (a) =>
-      a.updateWebcastConfig(params.conf, body || {})
-    )
-  );
-
-  r.get('/api/mcus/:mcu/conferences/:conf/webcast/requests', { perm: 'console' }, ({ params }) =>
-    mcuOf(hub, params).adapter.listWebcastParticipationRequests(params.conf)
-  );
-
-  r.post('/api/mcus/:mcu/conferences/:conf/webcast/requests/:account/accept', { perm: 'console' }, ({ req, params }) =>
-    hub.act(actCtx(req, params, 'webcast.request.accept', { account: params.account }), (a) =>
-      a.acceptWebcastParticipation(params.conf, params.account)
-    )
-  );
-
-  r.post('/api/mcus/:mcu/conferences/:conf/webcast/move/:account', { perm: 'console' }, ({ req, params }) =>
-    hub.act(actCtx(req, params, 'webcast.request.move', { account: params.account }), (a) =>
-      a.moveWebcastParticipant(params.conf, params.account)
     )
   );
 
@@ -259,13 +266,106 @@ export function registerConferenceRoutes(r: ApiRouter, { hub, userOf }: ApiDeps)
           return a.setAudioOut(c, list, on);
         case 'videoOut':
           return a.setVideoOut(c, list, on);
-        case 'disconnect':
-          return a.disconnect(c, list);
-        case 'call':
-          return a.dialOut(c, list);
+        case 'disconnect': {
+          const cachedParts: any[] = hub.snapshotConference(params.mcu, c)?.participants ?? [];
+          for (const reqId of list) {
+            const reqCanon = canonicalCallTargetId(reqId);
+            const match = cachedParts.find(
+              (p: any) =>
+                String(p.id) === reqId ||
+                (!isEphemeralBrowserParticipant(p) && canonicalCallTargetId(String(p.id)) === reqCanon)
+            );
+            if (match && !isEphemeralBrowserParticipant(match)) {
+              hub.retainParticipant(params.mcu, c, {
+                id: String(match.id),
+                name: match.name,
+                protocol: match.protocol,
+              });
+            }
+          }
+          hub.markDisconnected(params.mcu, c, list);
+          await disconnectSafely(params.mcu, c, a, list);
+          return { ok: true };
+        }
+        case 'call': {
+          hub.clearDisconnected(params.mcu, c, list);
+          const startedAt = Date.now();
+          const toCall = list.filter((id) => !hub.wasDisconnectedSince(params.mcu, c, id, startedAt));
+          if (!toCall.length) return { ok: true, cancelled: true };
+
+          const liveResp = await a.listAllParticipants(c).catch(() => null);
+          const liveIds = new Set<string>((liveResp?.items ?? []).map((p: any) => String(p.id)));
+          const rosterIds: string[] = [];
+          const externalIds: string[] = [];
+          const missingAccountIds: string[] = [];
+
+          for (const id of toCall) {
+            if (liveIds.has(id)) {
+              rosterIds.push(id);
+            } else {
+              const retained = hub.getRetainedParticipant(params.mcu, c, id);
+              if (retained?.isExternal || isExternalCallTargetId(id)) {
+                externalIds.push(id);
+              } else {
+                missingAccountIds.push(id);
+              }
+            }
+          }
+
+          let res: any = { ok: true };
+          if (rosterIds.length > 0) {
+            try {
+              res = await a.dialOut(c, rosterIds);
+            } catch (err: any) {
+              const extFallback = rosterIds.filter((id) => {
+                const retained = hub.getRetainedParticipant(params.mcu, c, id);
+                return retained?.isExternal || isExternalCallTargetId(id);
+              });
+              if (extFallback.length === rosterIds.length && (err?.httpStatus === 404 || err?.httpStatus === 422)) {
+                externalIds.push(...extFallback);
+              } else {
+                throw err;
+              }
+            }
+          }
+          if (missingAccountIds.length > 0) {
+            await a.addParticipants(c, missingAccountIds);
+            const stillToCall = missingAccountIds.filter((id) => !hub.wasDisconnectedSince(params.mcu, c, id, startedAt));
+            if (stillToCall.length > 0) {
+              res = await a.dialOut(c, stillToCall);
+            }
+          }
+          for (const id of externalIds) {
+            if (hub.wasDisconnectedSince(params.mcu, c, id, startedAt)) continue;
+            const retained = hub.getRetainedParticipant(params.mcu, c, id);
+            const bare = stripProtoPrefix(id);
+            const protoRaw = String(retained?.protocol || '').toUpperCase();
+            const protocol =
+              /^(?:H323|OOH323)\//i.test(id) || protoRaw === 'H323' || protoRaw === 'H.323' ? 'H323' : 'SIP';
+            hub.retainParticipant(params.mcu, c, {
+              id: `${protocol}/${bare}`,
+              name: retained?.name || bare,
+              protocol,
+              isExternal: true,
+            });
+            hub.registerActiveDial(params.mcu, c, bare, protocol);
+            try {
+              await a.dialAddress(c, bare, { protocol });
+            } finally {
+              hub.unregisterActiveDial(params.mcu, c, bare);
+            }
+          }
+
+          const cancelled = toCall.filter((id) => hub.wasDisconnectedSince(params.mcu, c, id, startedAt));
+          if (cancelled.length) {
+            await disconnectSafely(params.mcu, c, a, cancelled).catch(() => null);
+          }
+          return res ?? { ok: true };
+        }
         case 'remove': {
+          hub.forgetRetainedParticipants(params.mcu, c, list);
+          hub.dismissParticipants(params.mcu, c, list);
           const res = await a.removeParticipants(c, list);
-          if (res?.notFound?.length) hub.dismissParticipants(params.mcu, c, res.notFound);
           return res;
         }
         case 'lecturer':
@@ -274,11 +374,17 @@ export function registerConferenceRoutes(r: ApiRouter, { hub, userOf }: ApiDeps)
           const role = body?.role === 'chair' || (body?.role !== 'participant' && on) ? 'chair' : 'participant';
           return a.setParticipantRole(c, list, role);
         }
-        case 'giveFloor':
+        case 'giveFloor': {
           await a.setMic(c, [list[0]], true);
-          return a.setLecturer(c, list[0], true);
-        case 'dismissFloor':
+          await a.setLecturer(c, list[0], true);
+          await a.approveFloorRequest(c, list[0]).catch(() => null);
+          hub.dismissFloorRequests(params.mcu, c, [list[0]]);
+          return { ok: true, gaveFloor: list[0] };
+        }
+        case 'dismissFloor': {
+          hub.dismissFloorRequests(params.mcu, c, list);
           return a.dismissFloorRequests(c, list);
+        }
         case 'stopPresentation':
           for (const pid of list) {
             await a.stopParticipantPresentation(c, pid);
@@ -373,28 +479,69 @@ export function registerConferenceRoutes(r: ApiRouter, { hub, userOf }: ApiDeps)
       .map((n: unknown) => String(n ?? '').trim())
       .filter(Boolean);
     if (!numbers.length) throw new HttpError(400, 'Chưa chọn ai để mời');
+    hub.clearDisconnected(params.mcu, params.conf, numbers);
+    const startedAt = Date.now();
     return hub.act(actCtx(req, params, 'participant.invite', { numbers }), async (a) => {
       const current = new Map((await a.listAllParticipants(params.conf)).items.map((p: any) => [p.id, p]));
       const fresh = numbers.filter((n: string) => !current.has(n));
       if (fresh.length) await a.addParticipants(params.conf, fresh);
-      const toCall = numbers.filter((n: string) => !current.get(n)?.online);
-      if (toCall.length) await a.dialOut(params.conf, toCall);
+      const toCall = numbers.filter(
+        (n: string) => !current.get(n)?.online && !hub.wasDisconnectedSince(params.mcu, params.conf, n, startedAt)
+      );
+      if (toCall.length) {
+        await a.dialOut(params.conf, toCall);
+        const cancelled = toCall.filter((n: string) => hub.wasDisconnectedSince(params.mcu, params.conf, n, startedAt));
+        if (cancelled.length) {
+          await disconnectSafely(params.mcu, params.conf, a, cancelled).catch(() => null);
+        }
+      }
       return { added: fresh, called: toCall };
     });
   });
 
   r.post('/api/mcus/:mcu/conferences/:conf/dial', { perm: 'console' }, ({ req, params, body }) => {
     need(body, 'address');
+    const addr = String(body.address).trim();
+    const bare = stripProtoPrefix(addr);
     const protocol = body.protocol === 'H323' || body.protocol === 'H.323' ? 'H323' : 'SIP';
-    return hub.act(actCtx(req, params, 'participant.dial', { address: body.address, protocol }), (a) =>
-      a.dialAddress(params.conf, String(body.address).trim(), { protocol })
-    );
+    const name = typeof body?.name === 'string' && body.name.trim() ? body.name.trim() : bare;
+    hub.clearDisconnected(params.mcu, params.conf, [addr]);
+    const startedAt = Date.now();
+    return hub.act(actCtx(req, params, 'participant.dial', { address: addr, protocol }), async (a) => {
+      if (hub.wasDisconnectedSince(params.mcu, params.conf, addr, startedAt)) {
+        return { ok: true, cancelled: true };
+      }
+      hub.retainParticipant(params.mcu, params.conf, {
+        id: `${protocol}/${bare}`,
+        name,
+        protocol,
+        isExternal: true,
+      });
+      hub.registerActiveDial(params.mcu, params.conf, addr, protocol);
+      let res: any;
+      try {
+        res = await a.dialAddress(params.conf, bare, { protocol });
+      } catch (err: any) {
+        if (/not active/i.test(String(err?.message || ''))) {
+          hub.forgetRetainedParticipants(params.mcu, params.conf, [`${protocol}/${bare}`, addr]);
+        }
+        throw err;
+      } finally {
+        hub.unregisterActiveDial(params.mcu, params.conf, addr);
+      }
+      if (hub.wasDisconnectedSince(params.mcu, params.conf, addr, startedAt)) {
+        await disconnectSafely(params.mcu, params.conf, a, [addr]).catch(() => null);
+        return { ok: true, cancelled: true };
+      }
+      return res;
+    });
   });
 
   r.post('/api/mcus/:mcu/conferences/:conf/move', { perm: 'console' }, ({ req, params, body }) => {
     need(body, 'from');
     const list = parseIds(body);
     return hub.act(actCtx(req, params, 'participant.move', { from: body.from, ids: list }), async (a) => {
+      hub.forgetRetainedParticipants(params.mcu, String(body.from), list);
       const res = await a.moveParticipants(
         params.conf,
         list.map((id) => ({ fromConfId: body.from, participantId: id }))

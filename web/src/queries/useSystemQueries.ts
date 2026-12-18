@@ -15,6 +15,9 @@ const DEFAULT_WEBHOOK_EVENTS = [
   'conference.stopped',
   'participant.joined',
   'participant.left',
+  'recording.started',
+  'recording.stopped',
+  'recording.completed',
 ];
 
 export function useSystemStatusQuery(mcu: string, enabled = true) {
@@ -97,8 +100,7 @@ export function useWebhookEventTypesQuery(mcu: string, enabled = true) {
     queryFn: async () => {
       const types = await opsApi.webhookEventTypes(mcu).catch(() => DEFAULT_WEBHOOK_EVENTS);
       if (Array.isArray(types) && types.length > 0) {
-        const filtered = types.filter((ev) => !/^(recording|webcast)\b/i.test(ev));
-        return filtered.length > 0 ? filtered : DEFAULT_WEBHOOK_EVENTS;
+        return types;
       }
       return DEFAULT_WEBHOOK_EVENTS;
     },

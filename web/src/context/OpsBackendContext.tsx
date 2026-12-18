@@ -651,7 +651,7 @@ export function OpsBackendProvider({ children }: { children: ReactNode }) {
   );
 
   const patchDetail = useCallback(
-    (mcuId: string, confId: string, updater: (cur: ConferenceDetail) => ConferenceDetail) => {
+    (mcuId: string, confId: string, updater: (cur: ConferenceDetail) => ConferenceDetail, guardMs = 1800) => {
       if (!mcuId || !confId) return;
       const key = `${mcuId}:${confId}`;
       const cur = roomSnapRef.current.detailByKey[key];
@@ -659,7 +659,10 @@ export function OpsBackendProvider({ children }: { children: ReactNode }) {
       const next = updater(cur);
       if (next === cur) return;
       detailReqSeqRef.current[key] = (detailReqSeqRef.current[key] || 0) + 1;
-      optimisticGuardUntilRef.current[key] = Date.now() + 1800;
+      optimisticGuardUntilRef.current[key] = Math.max(
+        optimisticGuardUntilRef.current[key] ?? 0,
+        Date.now() + guardMs
+      );
       setDetailForKey(key, next, true);
     },
     [setDetailForKey]

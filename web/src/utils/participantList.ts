@@ -23,24 +23,66 @@ export interface ParticipantListStats {
   weak: number;
 }
 
-const stripProtoPrefix = (s: string): string => s.replace(/^(?:SIP|H323)\//i, '');
+export const stripProtoPrefix = (s: string): string =>
+  String(s ?? '')
+    .trim()
+    .replace(/^(?:SIP|PJSIP|H323|OOH323|WS|WEBRTC|RTMP)\//i, '')
+    .replace(/^ip\$/i, '');
+
+/**
+ * Normalizes a Vinteo participant or dial target ID for matching across protocol prefixes
+ * and ephemeral channel suffixes (e.g. `H323/192.168.1.50-0000001a` -> `192.168.1.50`, `SIP/user-0x7f1a` -> `user`).
+ */
+export function canonicalCallTargetId(raw: string): string {
+  let bare = stripProtoPrefix(raw);
+  bare = bare.replace(/-0x[0-9a-f]+$/i, '');
+  bare = bare.replace(/^((?:\d{1,3}\.){3}\d{1,3})(?::\d+)?-(?:[0-9a-f]+)$/i, '$1');
+  bare = bare.replace(/^((?:\d{1,3}\.){3}\d{1,3}):\d+$/, '$1');
+  bare = bare.replace(/^(.+)-[0-9a-f]{6,}$/i, '$1');
+  return bare;
+}
+
+export const EPHEMERAL_WS_SESSION_RE =
+  /^(?:(?:WS|WEBRTC)\/[^/]+-(?:0x)?[0-9a-f]{4,}|(?:SIP|PJSIP)\/[^/]+-0x[0-9a-f]{8,})$/i;
+
+/**
+ * Returns true for ephemeral browser/WebRTC sessions (e.g. Live Monitor `Giám sát 01`
+ * joining with `protocol: "WS"` and `id: "SIP/192.168.100.71-0x14cac7157c00"`).
+ * These must NEVER match H.323/SIP directory endpoints sharing the same LAN IP.
+ */
+export function isEphemeralBrowserParticipant(
+  p: Pick<ParticipantInfo, 'id' | 'protocol' | 'clientType' | 'isAnonymous'>
+): boolean {
+  const id = String(p.id ?? '');
+  const proto = String(p.protocol ?? '').toUpperCase();
+  if (EPHEMERAL_WS_SESSION_RE.test(id)) return true;
+  if (proto === 'WS') return true;
+  if (
+    (proto === 'WEBRTC' || String(p.clientType ?? '').toLowerCase() === 'webrtc') &&
+    (p.isAnonymous || /^(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?$/.test(stripProtoPrefix(id)))
+  ) {
+    return true;
+  }
+  return false;
+}
 
 /**
  * Produces a stable string key representing the set of currently online participant IDs.
  * Changes ONLY when a participant joins or leaves — never on media/telemetry/speaking ticks.
+ * Ephemeral browser/WS monitor sessions are excluded so their IP never masks directory endpoints.
  */
 export function computeOnlineIdKey(parts: readonly ParticipantInfo[]): string {
   const ids: string[] = [];
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i];
-    if (p.online) ids.push(String(p.id));
+    if (p.online && !isEphemeralBrowserParticipant(p)) ids.push(String(p.id));
   }
   ids.sort();
   return ids.join('\x1f');
 }
 
 /**
- * Reconstructs a lookup Set of online participant IDs (both full and protocol-stripped) from a key.
+ * Reconstructs a lookup Set of online participant IDs (full, protocol-stripped, and canonical) from a key.
  */
 export function buildOnlineIdSet(key: string): Set<string> {
   const out = new Set<string>();
@@ -52,6 +94,8 @@ export function buildOnlineIdSet(key: string): Set<string> {
     out.add(id);
     const bare = stripProtoPrefix(id);
     if (bare !== id) out.add(bare);
+    const canon = canonicalCallTargetId(id);
+    if (canon !== id && canon !== bare) out.add(canon);
   }
   return out;
 }

@@ -1,5 +1,6 @@
 import {
   memo,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -10,11 +11,11 @@ import {
   type FC,
   type SetStateAction,
 } from 'react';
-import { Hand, PhoneOutgoing, SlidersHorizontal, Users, X } from 'lucide-react';
+import { Hand, Loader2, PhoneOutgoing, SlidersHorizontal, Users, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { opsApi, type LockConferenceOptions } from '@/services/opsApi';
 import { usePaneHeight } from '@/hooks';
-import { BannerPanel, RaiseHandBar } from '@/features/operations';
+import { RaiseHandBar } from '@/features/operations/RaiseHandBar';
 import { ParticipantGroupPanel } from '@/features/participants';
 import { SlotStageView } from '@/features/stage';
 import {
@@ -32,26 +33,32 @@ import {
   type TemplateItem,
 } from '@/types/vinteo';
 import { allowDrop, clearDrag, getDrag, hasGroupDragPayload, hasInviteDragPayload } from '@/utils/dnd';
-import { resolveStageSlots } from '@/utils/participantList';
+import { lazyWithRetry } from '@/utils/lazyWithRetry';
+import { canonicalCallTargetId, isEphemeralBrowserParticipant, resolveStageSlots } from '@/utils/participantList';
 import { RoomCommandStrip, type PendingRoomCmd, type WorkspaceMode } from './RoomCommandStrip';
 import { RoomModals } from './RoomModals';
-import { stripProtoPrefix, useRoomCallingState } from './useRoomCallingState';
+import { stripProtoPrefix, type RoomCallingState } from './useRoomCallingState';
+
+const BannerPanel = lazyWithRetry(() =>
+  import('@/features/operations/BannerPanel').then((m) => ({ default: m.BannerPanel }))
+);
 
 export interface RoomWorkspaceActions {
   startStop: (on: boolean) => Promise<void>;
   lockConference?: (lockedOrOpts: boolean | LockConferenceOptions) => Promise<void>;
   muteGuests?: (on: boolean) => Promise<void>;
+  setRecording?: (on: boolean) => Promise<void>;
   updateMediaConfig?: (cfg: ConferenceMediaConfig) => Promise<void>;
   mosaic: (code: string) => Promise<void>;
   place: (idx: number, source: Record<string, unknown>, label?: string) => Promise<void>;
   clear: (idx: number) => Promise<void>;
   clearAll: () => Promise<void>;
   swap: (a: number, b: number) => Promise<void>;
-  participant: (action: string, ids: string[], on?: boolean) => Promise<void>;
+  participant: (action: string, ids: string[], on?: boolean) => Promise<boolean | void>;
   move: (toConf: string, ids: string[]) => Promise<void>;
   invite: (numbers: string[]) => Promise<boolean | void>;
   inviteGroup: (groupId: string, label?: string) => Promise<void>;
-  dial: (addr: string, proto: string) => Promise<boolean | void>;
+  dial: (addr: string, proto: string, name?: string) => Promise<boolean | void>;
   message: (
     text: string,
     ids?: string[],
@@ -90,6 +97,7 @@ export interface RoomWorkspaceProps {
   rightOpen: boolean;
   onToggleRight: () => void;
   actions: RoomWorkspaceActions;
+  callingState: RoomCallingState;
   run: <T>(label: string, fn: () => Promise<T>) => Promise<T | null>;
   say: (msg: string, level?: 'info' | 'warn' | 'error') => void;
 }
@@ -108,6 +116,7 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
   backgroundUrl,
   rightOpen,
   actions,
+  callingState,
   say,
 }) => {
   const { t } = useTranslation();
@@ -175,18 +184,10 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
     activeCallingIds,
     activeCallingIdsRef,
     markCalling,
+    clearCalling,
     cancelCalling,
     queuePendingPin,
-  } = useRoomCallingState({
-    mcuId,
-    activeConfId,
-    effectiveConf,
-    detail,
-    parts,
-    directory,
-    sharedAddressbook,
-    place: actions.place,
-  });
+  } = callingState;
 
   const openLockModal = useCallback(() => {
     const c = effectiveConf;
@@ -362,7 +363,9 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
         queuePendingPin(num, idx, lbl);
         if (!curCallingIds.has(num)) {
           markCalling([{ id: num, name: lbl }]);
-          void actions.invite([num]);
+          void Promise.resolve(actions.invite([num])).then((ok) => {
+            if (ok === false) clearCalling([num]);
+          });
         }
         say?.(t('room.callingAutoPin', { label: lbl || num, slot: idx + 1 }));
         return;
@@ -371,17 +374,25 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
       if (src.kind === 'address' && src.address) {
         const addr = String(src.address).trim();
         const proto = String(src.protocol || 'SIP');
+        const canonAddr = canonicalCallTargetId(addr);
         const onlineMatch = curParts.find(
-          (p) => p.online && (String(p.id) === addr || String(p.id).endsWith(`/${addr}`))
+          (p) =>
+            p.online &&
+            !isEphemeralBrowserParticipant(p) &&
+            (String(p.id) === addr ||
+              String(p.id).endsWith(`/${addr}`) ||
+              canonicalCallTargetId(String(p.id)) === canonAddr)
         );
         if (onlineMatch) {
           void actions.place(idx, { kind: 'participant', id: String(onlineMatch.id) }, lbl);
           return;
         }
         queuePendingPin(addr, idx, lbl || addr);
-        if (!curCallingIds.has(addr)) {
+        if (!curCallingIds.has(addr) && !curCallingIds.has(canonAddr)) {
           markCalling([{ id: addr, name: lbl || addr, protocol: proto }]);
-          void actions.dial(addr, proto);
+          void Promise.resolve(actions.dial(addr, proto, lbl || addr)).then((ok) => {
+            if (ok === false) clearCalling([addr]);
+          });
         }
         say?.(t('room.callingAutoPin', { label: lbl || addr, slot: idx + 1 }));
         return;
@@ -403,7 +414,7 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
 
       void actions.place(idx, src, lbl);
     },
-    [actions, activeCallingIdsRef, activeConfId, markCalling, partsRef, queuePendingPin, say, t]
+    [actions, activeCallingIdsRef, activeConfId, clearCalling, markCalling, partsRef, queuePendingPin, say, t]
   );
 
   const handleStageClear = useCallback((idx: number) => void actions.clear(idx), [actions]);
@@ -416,7 +427,9 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
 
   const handlePartAction = useCallback(
     async (a: string, ids: string[], on?: boolean) => {
-      if (a === 'call') {
+      if (a === 'disconnect' || a === 'remove') {
+        clearCalling(ids);
+      } else if (a === 'call') {
         const curParts = partsRef.current;
         markCalling(
           ids.map((id) => {
@@ -425,9 +438,12 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
           })
         );
       }
-      await actions.participant(a, ids, on);
+      const ok = await actions.participant(a, ids, on);
+      if (a === 'call' && ok === false) {
+        clearCalling(ids);
+      }
     },
-    [actions, markCalling, partsRef]
+    [actions, clearCalling, markCalling, partsRef]
   );
 
   const handlePartMove = useCallback(
@@ -471,20 +487,25 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
     if (d.kind === 'account') {
       if (activeCallingIds.has(String(d.number))) return;
       markCalling([{ id: d.number, name: d.label }]);
-      void actions.invite([d.number]);
+      void Promise.resolve(actions.invite([d.number])).then((ok) => {
+        if (ok === false) clearCalling([d.number]);
+      });
     } else if (d.kind === 'address') {
-      if (activeCallingIds.has(String(d.address))) return;
+      if (activeCallingIds.has(String(d.address)) || activeCallingIds.has(canonicalCallTargetId(String(d.address)))) return;
       markCalling([{ id: d.address, name: d.label || d.address, protocol: d.protocol || 'SIP' }]);
-      void actions.dial(d.address, d.protocol || 'SIP');
+      void Promise.resolve(actions.dial(d.address, d.protocol || 'SIP', d.label || d.address)).then((ok) => {
+        if (ok === false) clearCalling([d.address]);
+      });
     } else if (d.kind === 'group') {
       handleInviteGroup(d.id, d.label);
     } else if (d.kind === 'folder') {
       const onlineIds = new Set<string>();
       for (const p of parts) {
-        if (!p.online) continue;
+        if (!p.online || isEphemeralBrowserParticipant(p)) continue;
         const pid = String(p.id);
         onlineIds.add(pid);
         onlineIds.add(stripProtoPrefix(pid));
+        onlineIds.add(canonicalCallTargetId(pid));
       }
       const accounts = d.items.filter(
         (it) =>
@@ -499,16 +520,23 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
           it.address &&
           !onlineIds.has(String(it.address)) &&
           !onlineIds.has(stripProtoPrefix(String(it.address))) &&
-          !activeCallingIds.has(String(it.address))
+          !onlineIds.has(canonicalCallTargetId(String(it.address))) &&
+          !activeCallingIds.has(String(it.address)) &&
+          !activeCallingIds.has(canonicalCallTargetId(String(it.address)))
       );
       if (accounts.length > 0) {
+        const nums = accounts.map((a) => String(a.number));
         markCalling(accounts.map((a) => ({ id: String(a.number), name: a.label, protocol: a.protocol })));
-        void actions.invite(accounts.map((a) => String(a.number)));
+        void Promise.resolve(actions.invite(nums)).then((ok) => {
+          if (ok === false) clearCalling(nums);
+        });
       }
       if (addresses.length > 0) {
         markCalling(addresses.map((a) => ({ id: a.address, name: a.label || a.address, protocol: a.protocol || 'SIP' })));
         for (const a of addresses) {
-          void actions.dial(a.address, a.protocol || 'SIP');
+          void Promise.resolve(actions.dial(a.address, a.protocol || 'SIP', a.label || a.address)).then((ok) => {
+            if (ok === false) clearCalling([a.address]);
+          });
         }
       }
     }
@@ -520,6 +548,14 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
   const handleToggleMuteGuests = useCallback(
     () => void runCmd('muteGuests', () => actions.muteGuests?.(!allGuestsMuted)),
     [actions, allGuestsMuted, runCmd]
+  );
+  const handleSetRecording = useCallback(
+    (on: boolean) => runCmd('recording', () => actions.setRecording?.(on)),
+    [actions, runCmd]
+  );
+  const handleToggleRecording = useCallback(
+    () => void handleSetRecording(!effectiveConf?.recording),
+    [effectiveConf?.recording, handleSetRecording]
   );
   const handleStartRoom = useCallback(
     () => void runCmd('power', () => actions.startStop(true)),
@@ -542,6 +578,7 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
         onOpenInvite={handleOpenInvite}
         onOpenLockModal={openLockModal}
         onToggleMuteGuests={handleToggleMuteGuests}
+        onToggleRecording={handleToggleRecording}
         onStartRoom={handleStartRoom}
         onRequestEndRoom={handleRequestEndRoom}
         onSelectMosaic={handleStageMosaic}
@@ -766,15 +803,25 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
                       />
                     ) : (
                       <div style={{ padding: 8, flex: 1, minHeight: 0, overflow: 'auto' }}>
-                        <BannerPanel
-                          mcuId={mcuId}
-                          conf={effectiveConf}
-                          parts={parts}
-                          selectedIds={selParts}
-                          onSendMessage={actions.message}
-                          onSaveMediaConfig={actions.updateMediaConfig}
-                          say={say}
-                        />
+                        <Suspense
+                          fallback={
+                            <div className="ops-empty" style={{ padding: 20 }}>
+                              <Loader2 size={16} className="ops-spin" />
+                            </div>
+                          }
+                        >
+                          <BannerPanel
+                            mcuId={mcuId}
+                            conf={effectiveConf}
+                            parts={parts}
+                            selectedIds={selParts}
+                            pendingRecording={pendingCmd === 'recording'}
+                            onToggleRecording={handleSetRecording}
+                            onSendMessage={actions.message}
+                            onSaveMediaConfig={actions.updateMediaConfig}
+                            say={say}
+                          />
+                        </Suspense>
                       </div>
                     )}
                   </div>
@@ -790,17 +837,22 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
         activeConfId={activeConfId}
         effectiveConf={effectiveConf}
         directory={directory}
+        sharedAddressbook={sharedAddressbook}
         parts={parts}
         pendingCmd={pendingCmd}
         inviteOpen={inviteOpen}
         onCloseInvite={() => setInviteOpen(false)}
         onInvite={async (nums) => {
           markCalling(nums.map((id) => ({ id })));
-          return actions.invite(nums);
+          const ok = await actions.invite(nums);
+          if (ok === false) clearCalling(nums);
+          return ok;
         }}
-        onDial={async (addr, proto) => {
-          markCalling([{ id: addr, name: addr, protocol: proto }]);
-          return actions.dial(addr, proto);
+        onDial={async (addr, proto, name) => {
+          markCalling([{ id: addr, name: name || addr, protocol: proto }]);
+          const ok = await actions.dial(addr, proto, name);
+          if (ok === false) clearCalling([addr]);
+          return ok;
         }}
         lockModalOpen={lockModalOpen}
         lockOpenConf={lockOpenConf}

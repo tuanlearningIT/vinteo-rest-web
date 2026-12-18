@@ -51,7 +51,6 @@ export const ConfirmDialog: FC<ConfirmDialogProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      onClick={onCancel}
     >
       <div className="ops-panel rmx-modal-window" style={{ width: 400, maxWidth: '94vw' }} onClick={(e) => e.stopPropagation()}>
         <div className="rmx-pane-header rmx-modal-header">

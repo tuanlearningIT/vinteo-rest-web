@@ -1,7 +1,6 @@
 import i18next from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import { MOSAICS } from '@contracts/index';
-import { en } from './locales/en';
 import { vi } from './locales/vi';
 import { LOCALE_STORAGE_KEY, type AppLocale } from './types';
 
@@ -23,15 +22,31 @@ function syncDocumentLocale(locale: AppLocale): void {
   document.documentElement.setAttribute('lang', locale);
 }
 
+let enLoadPromise: Promise<void> | null = null;
+
+async function ensureLocaleLoaded(locale: AppLocale): Promise<void> {
+  if (locale === 'vi' || i18next.hasResourceBundle('en', 'translation')) return;
+  if (!enLoadPromise) {
+    enLoadPromise = import('./locales/en')
+      .then(({ en }) => {
+        i18next.addResourceBundle('en', 'translation', en, true, true);
+      })
+      .catch((err) => {
+        enLoadPromise = null;
+        throw err;
+      });
+  }
+  await enLoadPromise;
+}
+
 const initialLocale = readStoredLocale();
 syncDocumentLocale(initialLocale);
 
 void i18next.use(initReactI18next).init({
   resources: {
     vi: { translation: vi },
-    en: { translation: en },
   },
-  lng: initialLocale,
+  lng: 'vi',
   fallbackLng: 'vi',
   interpolation: {
     escapeValue: false,
@@ -40,6 +55,14 @@ void i18next.use(initReactI18next).init({
     useSuspense: false,
   },
 });
+
+export const i18nReady: Promise<void> =
+  initialLocale === 'en'
+    ? ensureLocaleLoaded('en')
+        .then(() => i18next.changeLanguage('en'))
+        .then(() => undefined)
+        .catch(() => undefined)
+    : Promise.resolve();
 
 export function getAppLocale(): AppLocale {
   return i18next.language === 'en' ? 'en' : 'vi';
@@ -58,6 +81,7 @@ export async function setAppLocale(locale: AppLocale): Promise<void> {
       /* ignore storage restrictions */
     }
   }
+  await ensureLocaleLoaded(locale);
   if (i18next.language !== locale) {
     await i18next.changeLanguage(locale);
   }

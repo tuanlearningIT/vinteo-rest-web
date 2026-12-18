@@ -29,14 +29,23 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('node_modules/react') || id.includes('node_modules/react-dom')) {
+          if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) {
             return 'vendor-react';
           }
-          if (id.includes('node_modules/lucide-react')) {
+          if (/[\\/]node_modules[\\/](i18next|react-i18next)[\\/]/.test(id)) {
+            return 'vendor-i18n';
+          }
+          if (/[\\/]node_modules[\\/]lucide-react[\\/]/.test(id)) {
             return 'vendor-icons';
           }
-          if (id.includes('node_modules/zustand') || id.includes('node_modules/@tanstack/react-query')) {
+          if (/[\\/]node_modules[\\/](zustand|@tanstack[\\/]react-query)[\\/]/.test(id)) {
             return 'vendor-state';
+          }
+          if (/[\\/]src[\\/]i18n[\\/]locales[\\/]vi[\\/]/.test(id)) {
+            return 'i18n-vi';
+          }
+          if (/[\\/]src[\\/]i18n[\\/]locales[\\/]en[\\/]/.test(id)) {
+            return 'i18n-en';
           }
           return undefined;
         },

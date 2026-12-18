@@ -75,7 +75,12 @@ export interface OpsRoomStore {
   setWatch: (mcuId: string, confId: string) => void;
   refreshDetail: (mcuId: string, confId: string) => Promise<void>;
   scheduleRefreshDetail: (mcuId: string, confId: string, delayMs?: number) => void;
-  patchDetail: (mcuId: string, confId: string, updater: (cur: ConferenceDetail) => ConferenceDetail) => void;
+  patchDetail: (
+    mcuId: string,
+    confId: string,
+    updater: (cur: ConferenceDetail) => ConferenceDetail,
+    guardMs?: number
+  ) => void;
 }
 
 export const OpsAuthContext = createContext<OpsAuthContextValue | null>(null);

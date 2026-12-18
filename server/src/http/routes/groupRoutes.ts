@@ -88,14 +88,25 @@ export function registerGroupRoutes(r: ApiRouter, { hub, store, sse, auditServic
     const numbers = all.filter((m) => m.mcu === body.mcu).map((m) => m.number);
     const skipped = all.length - numbers.length;
     if (!numbers.length) throw new HttpError(400, 'Nhóm không có thành viên nào trên MCU này');
+    const confId = String(body.conf);
+    const startedAt = Date.now();
     const res = await hub.act(
-      { mcu: body.mcu, conf: String(body.conf), action: 'group.invite', detail: { group: params.id, numbers }, user: userOf(req) },
+      { mcu: body.mcu, conf: confId, action: 'group.invite', detail: { group: params.id, numbers }, user: userOf(req) },
       async (a) => {
-        const current = new Map((await a.listParticipants(body.conf)).items.map((p: any) => [p.id, p]));
+        const current = new Map((await a.listAllParticipants(confId)).items.map((p: any) => [p.id, p]));
         const fresh = numbers.filter((n) => !current.has(n));
-        if (fresh.length) await a.addParticipants(body.conf, fresh);
-        const toCall = numbers.filter((n) => !current.get(n)?.online);
-        if (toCall.length) await a.dialOut(body.conf, toCall);
+        if (fresh.length) await a.addParticipants(confId, fresh);
+        const toCall = numbers.filter(
+          (n) => !current.get(n)?.online && !hub.wasDisconnectedSince(body.mcu, confId, n, startedAt)
+        );
+        if (toCall.length) {
+          await a.dialOut(confId, toCall);
+          const cancelled = toCall.filter((n) => hub.wasDisconnectedSince(body.mcu, confId, n, startedAt));
+          if (cancelled.length) {
+            const resolved = await hub.resolveDisconnectTargets(body.mcu, confId, a, cancelled);
+            await a.disconnect(confId, resolved).catch(() => null);
+          }
+        }
         return { added: fresh, called: toCall };
       }
     );

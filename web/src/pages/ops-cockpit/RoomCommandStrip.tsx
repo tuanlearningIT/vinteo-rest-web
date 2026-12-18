@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState, type FC } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Check,
+  Circle,
   LayoutTemplate,
   List,
   Loader2,
@@ -12,6 +13,7 @@ import {
   PinOff,
   Play,
   Rows2,
+  Square,
   Unlock,
   UserPlus,
 } from 'lucide-react';
@@ -21,7 +23,7 @@ import { getCurrentUiZoom } from '@/constants/layout';
 import { Z_INDEX } from '@/styles/zIndex';
 import type { ConferenceDetail, ConferenceSummary } from '@/types/vinteo';
 
-export type PendingRoomCmd = 'lock' | 'muteGuests' | 'power' | 'mosaic' | 'clearAll' | null;
+export type PendingRoomCmd = 'lock' | 'muteGuests' | 'recording' | 'power' | 'mosaic' | 'clearAll' | null;
 export type WorkspaceMode = 'list' | 'balanced' | 'stage';
 
 export interface RoomCommandStripProps {
@@ -36,6 +38,7 @@ export interface RoomCommandStripProps {
   onOpenInvite: () => void;
   onOpenLockModal: () => void;
   onToggleMuteGuests: () => void;
+  onToggleRecording: () => void;
   onStartRoom: () => void;
   onRequestEndRoom: () => void;
   onSelectMosaic: (code: string) => void;
@@ -60,6 +63,7 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
   onOpenInvite,
   onOpenLockModal,
   onToggleMuteGuests,
+  onToggleRecording,
   onStartRoom,
   onRequestEndRoom,
   onSelectMosaic,
@@ -202,6 +206,24 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
                 <MicOff size={12} />
               )}
               <span className="ops-cmd-label">{allGuestsMuted ? t('room.unmuteGuestsShort') : t('room.muteGuestsShort')}</span>
+            </button>
+            <button
+              type="button"
+              className={`ops-btn ops-btn--sm${effectiveConf.recording ? ' ops-btn--danger' : ''}`}
+              disabled={pendingCmd !== null}
+              onClick={onToggleRecording}
+              title={effectiveConf.recording ? t('room.stopRecordingTitle') : t('room.startRecordingTitle')}
+            >
+              {pendingCmd === 'recording' ? (
+                <Loader2 size={12} className="ops-spin" />
+              ) : effectiveConf.recording ? (
+                <Square size={10} fill="currentColor" />
+              ) : (
+                <Circle size={10} fill="var(--status-danger)" color="var(--status-danger)" />
+              )}
+              <span className="ops-cmd-label">
+                {effectiveConf.recording ? t('room.recordingActiveShort') : t('room.recordShort')}
+              </span>
             </button>
           </>
         )}

@@ -6,6 +6,108 @@ function sanitizeFileSegment(raw: unknown, fallback = 'file'): string {
   return String(raw ?? '').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || fallback;
 }
 
+function inferExtFromContentType(ct: string): string {
+  const mime = String(ct || '').split(';')[0].trim().toLowerCase();
+  const map: Record<string, string> = {
+    'video/mp4': '.mp4',
+    'video/x-matroska': '.mkv',
+    'video/webm': '.webm',
+    'video/quicktime': '.mov',
+    'video/x-msvideo': '.avi',
+    'audio/mpeg': '.mp3',
+    'audio/mp3': '.mp3',
+    'audio/mp4': '.m4a',
+    'audio/ogg': '.ogg',
+    'audio/wav': '.wav',
+    'audio/x-wav': '.wav',
+    'audio/webm': '.weba',
+    'application/zip': '.zip',
+    'application/pdf': '.pdf',
+    'text/csv': '.csv',
+    'text/plain': '.txt',
+  };
+  return map[mime] || '';
+}
+
+function extractFilenameFromDisposition(disp?: string): string | null {
+  if (!disp) return null;
+  const star = /filename\*\s*=\s*(?:UTF-8''|utf-8'')([^;\r\n]+)/i.exec(disp);
+  if (star) {
+    try {
+      const decoded = decodeURIComponent(star[1].trim().replace(/^["']|["']$/g, ''));
+      const clean = sanitizeFileSegment(decoded, '');
+      if (clean) return clean;
+    } catch {
+      /* ignore malformed */
+    }
+  }
+  const plain = /filename\s*=\s*"?([^";\r\n]+)"?/i.exec(disp);
+  if (plain) {
+    const clean = sanitizeFileSegment(plain[1].trim(), '');
+    if (clean) return clean;
+  }
+  return null;
+}
+
+async function openRecordingStream(adapter: any, id: string, range?: string) {
+  const fallback = `/api/v2/recordings/downloadSource/${encodeURIComponent(id)}`;
+  const primary = typeof adapter.resolveRecordingDownloadPath === 'function'
+    ? await adapter.resolveRecordingDownloadPath(id)
+    : fallback;
+  try {
+    return await adapter.client.streamBinary(primary, { range });
+  } catch (e: any) {
+    if (primary !== fallback && (e?.httpStatus === 404 || e?.httpStatus === 405)) {
+      return await adapter.client.streamBinary(fallback, { range });
+    }
+    throw e;
+  }
+}
+
+function sendBinaryMedia(
+  res: any,
+  bin: {
+    status?: number;
+    contentType: string;
+    contentLength?: string;
+    contentRange?: string;
+    acceptRanges?: string;
+    contentDisposition?: string;
+    stream: any;
+  },
+  { fallbackBase, defaultExt, inline, probe }: { fallbackBase: string; defaultExt: string; inline: boolean; probe: boolean }
+) {
+  const inferredExt = inferExtFromContentType(bin.contentType) || defaultExt;
+  const upstreamName = extractFilenameFromDisposition(bin.contentDisposition);
+  const filename = upstreamName || `${fallbackBase}${inferredExt}`;
+
+  if (probe) {
+    if (bin.stream && !bin.stream.destroyed) bin.stream.destroy();
+    return {
+      ok: true,
+      contentType: bin.contentType || 'application/octet-stream',
+      contentLength: bin.contentLength ?? null,
+      filename,
+    };
+  }
+
+  const headers: Record<string, string> = {
+    'Content-Type': bin.contentType || 'application/octet-stream',
+    'Content-Disposition': inline ? `inline; filename="${filename}"` : `attachment; filename="${filename}"`,
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Accept-Ranges': bin.acceptRanges || 'bytes',
+  };
+  if (bin.contentLength) headers['Content-Length'] = bin.contentLength;
+  if (bin.contentRange) headers['Content-Range'] = bin.contentRange;
+
+  res.writeHead(bin.status || 200, headers);
+  res.on('close', () => { if (bin.stream && !bin.stream.destroyed) bin.stream.destroy(); });
+  bin.stream.on('error', () => { if (!res.writableEnded) res.destroy(); });
+  bin.stream.pipe(res);
+  return undefined;
+}
+
 export function registerMcuRoutes(r: ApiRouter, { hub, userOf }: ApiDeps) {
   r.get('/api/mosaics', { perm: 'login' }, () => MOSAIC_LIST);
   r.get('/api/mcus', { perm: 'login' }, () => hub.listMcus());
@@ -91,23 +193,29 @@ export function registerMcuRoutes(r: ApiRouter, { hub, userOf }: ApiDeps) {
     );
   });
 
-  r.get('/api/mcus/:mcu/recordings/:id/download', { perm: 'recordings.view' }, async ({ params, res }) => {
+  r.get('/api/mcus/:mcu/recordings/:id/stream', { perm: 'recordings.view' }, async ({ req, params, res }) => {
     const adapter = mcuOf(hub, params).adapter;
-    const { contentType, contentLength, stream } = await adapter.client.streamBinary(
-      `/api/v2/recordings/downloadSource/${encodeURIComponent(params.id)}`
-    );
-    const safeId = sanitizeFileSegment(params.id);
-    const headers: Record<string, string> = {
-      'Content-Type': contentType || 'application/octet-stream',
-      'Content-Disposition': `attachment; filename="recording-${safeId}.mp4"`,
-      'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff',
-    };
-    if (contentLength) headers['Content-Length'] = contentLength;
-    res.writeHead(200, headers);
-    res.on('close', () => { if (!stream.destroyed) stream.destroy(); });
-    stream.on('error', () => { if (!res.writableEnded) res.destroy(); });
-    stream.pipe(res);
+    const range = typeof req.headers.range === 'string' ? req.headers.range : undefined;
+    const bin = await openRecordingStream(adapter, params.id, range);
+    return sendBinaryMedia(res, bin, {
+      fallbackBase: `recording-${sanitizeFileSegment(params.id)}`,
+      defaultExt: '.mp4',
+      inline: true,
+      probe: false,
+    });
+  });
+
+  r.get('/api/mcus/:mcu/recordings/:id/download', { perm: 'recordings.view' }, async ({ req, params, query, res }) => {
+    const adapter = mcuOf(hub, params).adapter;
+    const probe = query.probe === '1' || query.probe === 'true';
+    const range = probe ? 'bytes=0-0' : (typeof req.headers.range === 'string' ? req.headers.range : undefined);
+    const bin = await openRecordingStream(adapter, params.id, range);
+    return sendBinaryMedia(res, bin, {
+      fallbackBase: `recording-${sanitizeFileSegment(params.id)}`,
+      defaultExt: '.mp4',
+      inline: false,
+      probe,
+    });
   });
 
   r.get('/api/mcus/:mcu/recordings/:id/thumbnail', { perm: 'recordings.view' }, async ({ params, res }) => {
@@ -125,34 +233,87 @@ export function registerMcuRoutes(r: ApiRouter, { hub, userOf }: ApiDeps) {
     mcuOf(hub, params).adapter.listRecordingConversions(params.id)
   );
 
-  r.post('/api/mcus/:mcu/recordings/:id/conversions', { perm: 'recordings.view' }, ({ req, params, body }) =>
+  r.post('/api/mcus/:mcu/recordings/:id/conversions', { perm: 'recordings.view' }, ({ req, params, body }) => {
+    const format = String(body?.format ?? '').trim();
+    if (!format) throw new HttpError(400, 'Thiếu định dạng chuyển đổi (format)');
+    return hub.act(
+      { mcu: params.mcu, action: 'recording.conversion.create', detail: { id: params.id, format }, user: userOf(req) },
+      (a) => a.createRecordingConversion(params.id, { format })
+    );
+  });
+
+  r.delete('/api/mcus/:mcu/recording-conversions/:conversionId', { perm: 'recordings.delete' }, ({ req, params }) =>
     hub.act(
-      { mcu: params.mcu, action: 'recording.conversion.create', detail: { id: params.id, ...body }, user: userOf(req) },
-      (a) => a.createRecordingConversion(params.id, body || {})
+      { mcu: params.mcu, action: 'recording.conversion.delete', detail: { conversionId: params.conversionId }, user: userOf(req) },
+      (a) => a.deleteRecordingConversion(params.conversionId)
     )
   );
 
-  r.get('/api/mcus/:mcu/recordings/:id/protocols', { perm: 'recordings.view' }, ({ params }) =>
-    mcuOf(hub, params).adapter.listRecordingProtocols(params.id)
-  );
-
-  r.get('/api/mcus/:mcu/recordings/:id/protocols/:pid/download', { perm: 'recordings.view' }, async ({ params, res }) => {
+  r.get('/api/mcus/:mcu/recording-conversions/:conversionId/download', { perm: 'recordings.view' }, async ({ req, params, query, res }) => {
     const adapter = mcuOf(hub, params).adapter;
-    const { contentType, contentLength, stream } = await adapter.client.streamBinary(
-      `/api/v2/recordings/${encodeURIComponent(params.id)}/protocols/${encodeURIComponent(params.pid)}/download`
-    );
-    const safeId = sanitizeFileSegment(`${params.id}-${params.pid}`, 'protocol');
-    const headers: Record<string, string> = {
-      'Content-Type': contentType || 'text/plain; charset=utf-8',
-      'Content-Disposition': `attachment; filename="protocol-${safeId}.txt"`,
-      'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff',
-    };
-    if (contentLength) headers['Content-Length'] = contentLength;
-    res.writeHead(200, headers);
-    res.on('close', () => { if (!stream.destroyed) stream.destroy(); });
-    stream.on('error', () => { if (!res.writableEnded) res.destroy(); });
-    stream.pipe(res);
+    const probe = query.probe === '1' || query.probe === 'true';
+    const range = probe ? 'bytes=0-0' : (typeof req.headers.range === 'string' ? req.headers.range : undefined);
+    let bin: any;
+    try {
+      bin = await adapter.client.streamBinary(
+        `/api/v2/recordingConversions/${encodeURIComponent(params.conversionId)}/download`,
+        { range }
+      );
+    } catch (e: any) {
+      if (e?.httpStatus === 404) {
+        bin = await adapter.client.streamBinary(
+          `/api/v2/recordings/downloadConversion/${encodeURIComponent(params.conversionId)}`,
+          { range }
+        );
+      } else {
+        throw e;
+      }
+    }
+    return sendBinaryMedia(res, bin, {
+      fallbackBase: `conversion-${sanitizeFileSegment(params.conversionId, 'conversion')}`,
+      defaultExt: '',
+      inline: false,
+      probe,
+    });
+  });
+
+  r.get('/api/mcus/:mcu/recordings/:id/protocols', { perm: 'recordings.view' }, async ({ params }) => {
+    try {
+      return await mcuOf(hub, params).adapter.listRecordingProtocols(params.id);
+    } catch (e: any) {
+      if (e?.httpStatus === 403) {
+        throw new HttpError(403, 'Tính năng ghi âm tách kênh (Protocol) chưa được bật trên máy chủ Vinteo MCU');
+      }
+      throw e;
+    }
+  });
+
+  r.get('/api/mcus/:mcu/recordings/:id/protocols/:pid/download', { perm: 'recordings.view' }, async ({ req, params, query, res }) => {
+    const adapter = mcuOf(hub, params).adapter;
+    const probe = query.probe === '1' || query.probe === 'true';
+    const range = probe ? 'bytes=0-0' : (typeof req.headers.range === 'string' ? req.headers.range : undefined);
+    let bin: any;
+    try {
+      bin = await adapter.client.streamBinary(
+        `/api/v2/recordingProtocols/${encodeURIComponent(params.pid)}/download`,
+        { range }
+      );
+    } catch (e: any) {
+      if (e?.httpStatus === 404) {
+        bin = await adapter.client.streamBinary(
+          `/api/v2/recordings/${encodeURIComponent(params.id)}/protocols/${encodeURIComponent(params.pid)}/download`,
+          { range }
+        );
+      } else {
+        throw e;
+      }
+    }
+    return sendBinaryMedia(res, bin, {
+      fallbackBase: `protocol-${sanitizeFileSegment(`${params.id}-${params.pid}`, 'protocol')}`,
+      defaultExt: '',
+      inline: false,
+      probe,
+    });
   });
 
   r.delete('/api/mcus/:mcu/recordings/:id', { perm: 'recordings.delete' }, ({ req, params }) =>

@@ -1,6 +1,6 @@
 // Maps the vendor-neutral McuAdapter interface onto the Vinteo 2.42.4 VCS REST API (v1 + v2).
 import { McuAdapter, DEFAULT_CAPABILITIES } from '../McuAdapter.ts';
-import { VinteoClient, type VinteoClientOptions } from './VinteoClient.ts';
+import { VinteoApiError, VinteoClient, type VinteoClientOptions } from './VinteoClient.ts';
 
 const POSITIONS = 150;
 
@@ -33,7 +33,6 @@ export class VinteoAdapter extends McuAdapter {
       personalLayout: true,
       moveParticipant: true,
       recording: true,
-      webcast: true,
       screenMessage: true,
       lecturerMode: true,
       webhooks: true,
@@ -257,13 +256,30 @@ export class VinteoAdapter extends McuAdapter {
     return data ?? { ok: true, watermark };
   }
 
-  async dismissFloorRequests(confId: string, participantIds: string[]) {
+  async approveFloorRequest(confId: string, participantId: string) {
     try {
-      await this.client.v1('POST', '/dismiss_request_word', {
-        body: { conference: confStr(confId), participants: participantIds.map(String) },
+      await this.client.v2('PUT', `/conferences/${enc(confId)}/participations/${enc(participantId)}`, {
+        body: {},
       });
-    } catch {
-      // Some older Vinteo firmware versions do not expose /dismiss_request_word; UI/hub dismissal still applies
+    } catch (e: any) {
+      if (e?.httpStatus !== 400 && e?.httpStatus !== 404 && e?.httpStatus !== 405 && e?.httpStatus !== 422) {
+        throw e;
+      }
+    }
+    return { ok: true, approved: participantId };
+  }
+
+  async dismissFloorRequests(confId: string, participantIds: string[]) {
+    for (const rawId of participantIds) {
+      const pid = String(rawId ?? '').trim();
+      if (!pid) continue;
+      try {
+        await this.client.v2('DELETE', `/conferences/${enc(confId)}/participations/${enc(pid)}`);
+      } catch (e: any) {
+        if (e?.httpStatus !== 400 && e?.httpStatus !== 404 && e?.httpStatus !== 405 && e?.httpStatus !== 422) {
+          throw e;
+        }
+      }
     }
     return { ok: true, dismissed: participantIds };
   }
@@ -426,7 +442,6 @@ export class VinteoAdapter extends McuAdapter {
   }
 
   async setRecording(confId: string, on: boolean) { await this.#confAction(on ? '/start_recording' : '/stop_recording', confId); }
-  async setWebcast(confId: string, on: boolean) { await this.#confAction(on ? '/enable_webcast' : '/disable_webcast', confId); }
   async setPresentation(confId: string, on: boolean) { await this.#confAction(on ? '/enable_presentation' : '/disable_presentation', confId); }
 
   // ---------- Recording Config, Bulk Delete, Thumbnails, Conversions & Protocols ----------
@@ -446,11 +461,47 @@ export class VinteoAdapter extends McuAdapter {
     return { items: rows, total: total ?? rows.length };
   }
 
+  async getRecording(id: string) {
+    const { data } = await this.client.v2('GET', `/recordings/${enc(id)}`);
+    return data?.recording ?? data ?? null;
+  }
+
+  async resolveRecordingDownloadPath(id: string): Promise<string> {
+    const fallback = `/api/v2/recordings/downloadSource/${enc(id)}`;
+    try {
+      const rec = await this.getRecording(id);
+      if (rec && typeof rec === 'object') {
+        const direct = rec.downloadLink ?? rec.link;
+        if (typeof direct === 'string' && direct.trim() !== '') {
+          const trimmed = direct.trim();
+          return /^https?:\/\//i.test(trimmed) || trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+        }
+        if (rec.downloadLink === null && rec.link === null) {
+          throw new VinteoApiError('Tệp ghi hình không còn tồn tại trên máy chủ Vinteo MCU', {
+            httpStatus: 404,
+            method: 'GET',
+            path: `/api/v2/recordings/${enc(id)}`,
+          });
+        }
+      }
+    } catch (e: any) {
+      if (e instanceof VinteoApiError && e.httpStatus === 404 && /không còn tồn tại/.test(e.message)) {
+        throw e;
+      }
+      // Older firmware or endpoints without GET /api/v2/recordings/{id}: fall back to downloadSource
+    }
+    return fallback;
+  }
+
   async deleteRecording(id: string) { await this.client.v1('DELETE', `/record/${enc(id)}`); }
 
   async bulkDeleteRecordings(ids: string[]) {
-    const { data } = await this.client.v2('POST', '/recordings/bulkDelete', { body: { ids: ids.map(String) } });
-    return data ?? { ok: true, deleted: ids.length };
+    const recordings = ids
+      .map((raw) => String(raw).trim())
+      .filter(Boolean)
+      .map((s) => (/^\d+$/.test(s) ? Number(s) : s));
+    const { data } = await this.client.v2('POST', '/recordings/bulkDelete', { body: { recordings } });
+    return data ?? { ok: true, deleted: recordings.length };
   }
 
   async fetchRecordingThumbnail(id: string) {
@@ -465,43 +516,111 @@ export class VinteoAdapter extends McuAdapter {
 
   async listRecordingConversions(id: string) {
     const { data } = await this.client.v2('GET', `/recordings/${enc(id)}/conversions`);
-    return pickArray(data, 'conversions');
+    const root =
+      Array.isArray(data) &&
+      data.length > 0 &&
+      data[0] &&
+      typeof data[0] === 'object' &&
+      ('conversions' in data[0] || 'availableFormats' in data[0])
+        ? data[0]
+        : data;
+    const rawConversions = Array.isArray(root?.conversions)
+      ? root.conversions
+      : pickArray(data, 'conversions');
+    const conversions = rawConversions
+      .filter((c: any) => c && typeof c === 'object' && c.id != null)
+      .map((c: any) => {
+        const pct = num(c.conversionPercentage ?? c.progress);
+        const dl =
+          c.downloadLink != null && String(c.downloadLink).trim() !== ''
+            ? String(c.downloadLink).trim()
+            : null;
+        return {
+          id: String(c.id),
+          recordingId: String(id),
+          format: String(c.format || c.extension || ''),
+          extension: c.extension != null ? String(c.extension) : undefined,
+          fileSize: num(c.fileSize ?? c.size) ?? undefined,
+          status: c.status != null ? c.status : undefined,
+          conversionPercentage: pct ?? undefined,
+          progress: pct ?? undefined,
+          downloadLink: dl,
+          createdAt: c.createdAt ?? undefined,
+        };
+      });
+
+    const rawFormats = root?.availableFormats;
+    let availableFormats: any[] = [];
+    if (Array.isArray(rawFormats)) {
+      availableFormats = rawFormats
+        .map((f: any) => {
+          if (typeof f === 'string') {
+            return { format: f, description: f };
+          }
+          if (!f || typeof f !== 'object') return null;
+          const fmt = String(f.format ?? f.id ?? f.name ?? '').trim();
+          if (!fmt) return null;
+          return {
+            id: f.id != null ? String(f.id) : fmt,
+            format: fmt,
+            name: f.name != null ? String(f.name) : undefined,
+            description: f.description != null ? String(f.description) : undefined,
+            extension: f.extension != null ? String(f.extension) : undefined,
+            requiresVideoStream: f.requiresVideoStream !== undefined ? toBool(f.requiresVideoStream) : undefined,
+          };
+        })
+        .filter(Boolean);
+    } else if (rawFormats && typeof rawFormats === 'object') {
+      availableFormats = Object.entries(rawFormats)
+        .map(([key, val]: [string, any]) => {
+          if (typeof val === 'string') return { format: key, description: val };
+          if (val && typeof val === 'object') {
+            const fmt = String(val.format ?? key).trim();
+            return {
+              id: val.id != null ? String(val.id) : fmt,
+              format: fmt,
+              name: val.name != null ? String(val.name) : undefined,
+              description: val.description != null ? String(val.description) : fmt,
+              extension: val.extension != null ? String(val.extension) : undefined,
+              requiresVideoStream: val.requiresVideoStream !== undefined ? toBool(val.requiresVideoStream) : undefined,
+            };
+          }
+          return { format: key, description: key };
+        })
+        .filter((x) => Boolean(x.format));
+    }
+
+    return { conversions, availableFormats };
   }
 
   async createRecordingConversion(id: string, body: any) {
-    const { data } = await this.client.v2('POST', `/recordings/${enc(id)}/conversions`, { body });
-    return data;
+    const format = String(body?.format ?? '').trim();
+    const payload = format ? { format } : {};
+    const { data } = await this.client.v2('POST', `/recordings/${enc(id)}/conversions`, { body: payload });
+    return data ?? { ok: true };
+  }
+
+  async deleteRecordingConversion(conversionId: string) {
+    await this.client.v2('DELETE', `/recordingConversions/${enc(conversionId)}`);
+    return { ok: true };
   }
 
   async listRecordingProtocols(id: string) {
     const { data } = await this.client.v2('GET', `/recordings/${enc(id)}/protocols`);
-    return pickArray(data, 'protocols');
-  }
-
-  // ---------- Webcast Config & Participation Requests ----------
-  async getWebcastConfig(confId: string) {
-    const { data } = await this.client.v1('GET', `/webcast/${enc(confId)}`);
-    return data?.webcast ?? data ?? {};
-  }
-
-  async updateWebcastConfig(confId: string, body: any) {
-    const { data } = await this.client.v1('PATCH', `/webcast/${enc(confId)}`, { body });
-    return data?.webcast ?? data ?? body;
-  }
-
-  async listWebcastParticipationRequests(confId: string) {
-    const { data } = await this.client.v2('GET', `/webcast/${enc(confId)}/participation`);
-    return pickArray(data, 'requests');
-  }
-
-  async acceptWebcastParticipation(confId: string, account: string) {
-    const { data } = await this.client.v2('POST', `/webcast/${enc(confId)}/participation/${enc(account)}/accept`, { body: {} });
-    return data ?? { ok: true };
-  }
-
-  async moveWebcastParticipant(confId: string, account: string) {
-    const { data } = await this.client.v2('POST', `/webcast/${enc(confId)}/move/${enc(account)}`, { body: {} });
-    return data ?? { ok: true };
+    const rows = Array.isArray(data?.list) ? data.list : pickArray(data, 'protocols');
+    return rows.map((p: any) => ({
+      id: String(p.id ?? ''),
+      recordingId: String(id),
+      name: String(p.description || p.name || p.channel || p.id || ''),
+      channel: p.channel != null ? String(p.channel) : undefined,
+      description: p.description != null ? String(p.description) : undefined,
+      type: p.type != null ? String(p.type) : (p.channel ? 'audio' : 'protocol'),
+      startedAt: p.startedAt ?? p.createdAt,
+      createdAt: p.createdAt ?? p.startedAt,
+      fileSize: num(p.fileSize ?? p.size) ?? undefined,
+      size: num(p.size ?? p.fileSize) ?? undefined,
+      downloadLink: p.downloadLink != null ? String(p.downloadLink) : undefined,
+    }));
   }
 
   // ---------- Moderator & Conference Chat ----------
@@ -961,7 +1080,6 @@ export function mapConference(c: any = {}) {
     locked: !openConference,
     allowAnonymousCalls,
     recording: toBool(c.recording),
-    webcast: toBool(c.webcast),
     presentation: toBool(c.presentation),
     lecturerMode: toBool(c.lecturerMode),
     layout: s.mosaic != null ? String(s.mosaic) : (c.mosaic != null ? String(c.mosaic) : null),
@@ -1030,6 +1148,7 @@ export function mapParticipant(p: any = {}) {
     isModerator: toBool(p.isModerator ?? p.moderator ?? prm.isModerator),
     isAnonymous: toBool(p.isAnonymous),
     requestingFloor: toBool(p.requestWord),
+    requestWordTs: num(p.requestWordTs),
     spectator: toBool(prm.spectator),
     clientType: p.clientType ?? null,
     presenting,

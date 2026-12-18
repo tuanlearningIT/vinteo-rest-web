@@ -20,10 +20,10 @@ import {
   useOpsInfra,
   useOpsRoomStore,
 } from '@/context';
-import { LoginScreen } from '@/features/auth';
+import { LoginScreen } from '@/features/auth/LoginScreen';
 import { ClusterSidebar, ClusterStatusFooter } from '@/features/cluster';
 import { useResizableSidebars, useRoomTabs, useThemeMode, useTouchMode } from '@/hooks';
-import { AppHeader, RightStudioRail, RoomWorkspace, type RoomWorkspaceActions } from '@/pages/ops-cockpit';
+import { AppHeader, RightStudioRail, RoomWorkspace, useRoomCallingState, type RoomWorkspaceActions } from '@/pages/ops-cockpit';
 import { useSystemStatusQuery } from '@/queries';
 import { opsApi } from '@/services';
 import type {
@@ -37,12 +37,22 @@ import type {
 } from '@/types/vinteo';
 import { readStorage, writeStorage } from '@/utils/formatters';
 import { lazyWithRetry } from '@/utils/lazyWithRetry';
-import { buildOnlineIdSet, computeOnlineIdKey } from '@/utils/participantList';
+import {
+  buildOnlineIdSet,
+  canonicalCallTargetId,
+  computeOnlineIdKey,
+  isEphemeralBrowserParticipant,
+  stripProtoPrefix,
+} from '@/utils/participantList';
 
 const AdminModalShell = lazyWithRetry(() => import('@/pages/admin-console/AdminModalShell'));
-const CalendarPage = lazyWithRetry(() => import('@/features/calendar').then((m) => ({ default: m.CalendarPage })));
+const CalendarPage = lazyWithRetry(() =>
+  import('@/features/calendar/CalendarPage').then((m) => ({ default: m.CalendarPage }))
+);
 const PortalView = lazyWithRetry(() => import('@/pages/portal/PortalView'));
-const ChangePasswordModal = lazyWithRetry(() => import('@/features/auth').then((m) => ({ default: m.ChangePasswordModal })));
+const ChangePasswordModal = lazyWithRetry(() =>
+  import('@/features/auth/ChangePasswordModal').then((m) => ({ default: m.ChangePasswordModal }))
+);
 
 function isCalendarHash(): boolean {
   if (typeof window === 'undefined') return false;
@@ -108,22 +118,128 @@ const CockpitWorkspaceRegion = memo(function CockpitWorkspaceRegion({
   say,
 }: CockpitWorkspaceRegionProps) {
   const { t } = useTranslation();
+  const roomStore = useOpsRoomStore();
   const detail = useConferenceDetail(selectedMcu, activeConfId);
   const parts = detail?.participants || EMPTY_PARTS;
+  const detailConf = detail?.conference;
+  const effectiveConf = useMemo(
+    () => (detailConf ? ({ ...activeConf, ...detailConf } as ConferenceSummary) : activeConf),
+    [activeConf, detailConf]
+  );
 
   // Derive a stable Set of online IDs so RightStudioRail / DirectoryTreePanel only re-render on join/leave
   const onlineIdKey = useMemo(() => computeOnlineIdKey(parts), [parts]);
   const onlineIdSet = useMemo(() => buildOnlineIdSet(onlineIdKey), [onlineIdKey]);
 
-  const handleInviteNumber = useCallback((num: string) => {
-    void actions.invite([num]);
-  }, [actions]);
-  const handleInviteGroup = useCallback((groupId: string, label?: string) => {
-    void actions.inviteGroup(groupId, label);
-  }, [actions]);
-  const handleDialAddress = useCallback((addr: string, proto: string) => {
-    void actions.dial(addr, proto);
-  }, [actions]);
+  const handleOptimisticDisconnect = useCallback(
+    (ids: string[]) => {
+      if (!selectedMcu || !activeConfId || ids.length === 0) return;
+      const idSet = new Set(ids.map(String));
+      const canonSet = new Set(ids.map((id) => canonicalCallTargetId(String(id))));
+      roomStore.patchDetail(
+        selectedMcu,
+        activeConfId,
+        (cur) => {
+          const list = cur.participants || [];
+          let changed = false;
+          const nextParts = list.map((p) => {
+            if (!p.online) return p;
+            const pid = String(p.id);
+            const exact = idSet.has(pid);
+            if (!exact && (isEphemeralBrowserParticipant(p) || !canonSet.has(canonicalCallTargetId(pid)))) return p;
+            changed = true;
+            return { ...p, online: false, speaking: false };
+          });
+          return changed ? { ...cur, participants: nextParts } : cur;
+        },
+        900
+      );
+    },
+    [selectedMcu, activeConfId, roomStore]
+  );
+
+  const handleScheduleRefresh = useCallback(
+    (delayMs = 700) => {
+      if (!selectedMcu || !activeConfId) return;
+      roomStore.scheduleRefreshDetail(selectedMcu, activeConfId, delayMs);
+    },
+    [selectedMcu, activeConfId, roomStore]
+  );
+
+  const callingState = useRoomCallingState({
+    mcuId: selectedMcu,
+    activeConfId,
+    effectiveConf,
+    detail,
+    parts,
+    directory,
+    sharedAddressbook: sharedAb,
+    place: actions.place,
+    onOptimisticDisconnect: handleOptimisticDisconnect,
+    onScheduleRefresh: handleScheduleRefresh,
+  });
+
+  const { activeCallingIds, activeCallingIdsRef, markCalling, clearCalling, cancelCalling } = callingState;
+
+  const handleInviteNumber = useCallback(
+    (num: string) => {
+      const id = String(num).trim();
+      if (!id) return;
+      const callingNow = activeCallingIdsRef.current;
+      if (callingNow.has(id) || callingNow.has(stripProtoPrefix(id)) || callingNow.has(canonicalCallTargetId(id))) return;
+      markCalling([{ id }]);
+      void Promise.resolve(actions.invite([id])).then((ok) => {
+        if (ok === false) clearCalling([id]);
+      });
+    },
+    [actions, activeCallingIdsRef, clearCalling, markCalling]
+  );
+
+  const handleInviteGroup = useCallback(
+    (groupId: string, label?: string) => {
+      const findGroup = (nodes: ConferenceGroupNode[]): ConferenceGroupNode | null => {
+        for (const n of nodes) {
+          if (n.id === groupId) return n;
+          if (n.children?.length) {
+            const sub = findGroup(n.children);
+            if (sub) return sub;
+          }
+        }
+        return null;
+      };
+      const collectMembers = (node: ConferenceGroupNode, out: Array<{ id: string }> = []) => {
+        for (const m of node.members || []) {
+          if (!m.mcu || m.mcu === selectedMcu) out.push({ id: m.number });
+        }
+        for (const ch of node.children || []) collectMembers(ch, out);
+        return out;
+      };
+      const gNode = findGroup(groups);
+      if (gNode) markCalling(collectMembers(gNode));
+      void actions.inviteGroup(groupId, label);
+    },
+    [actions, groups, markCalling, selectedMcu]
+  );
+
+  const handleDialAddress = useCallback(
+    (addr: string, proto: string) => {
+      const target = String(addr).trim();
+      if (!target) return;
+      const callingNow = activeCallingIdsRef.current;
+      const bare = stripProtoPrefix(target);
+      const canon = canonicalCallTargetId(target);
+      if (callingNow.has(target) || callingNow.has(bare) || callingNow.has(canon)) return;
+      const abMatch = sharedAb.entries.find(
+        (e) => e.address.trim() === target || canonicalCallTargetId(e.address) === canon
+      );
+      const displayName = abMatch?.name || target;
+      markCalling([{ id: target, name: displayName, protocol: proto || 'SIP' }]);
+      void Promise.resolve(actions.dial(target, proto || 'SIP', displayName)).then((ok) => {
+        if (ok === false) clearCalling([target]);
+      });
+    },
+    [actions, activeCallingIdsRef, clearCalling, markCalling, sharedAb.entries]
+  );
 
   return (
     <>
@@ -149,6 +265,7 @@ const CockpitWorkspaceRegion = memo(function CockpitWorkspaceRegion({
           rightOpen={rightOpen}
           onToggleRight={toggleRight}
           actions={actions}
+          callingState={callingState}
           run={run}
           say={say}
         />
@@ -172,6 +289,7 @@ const CockpitWorkspaceRegion = memo(function CockpitWorkspaceRegion({
             conf={activeConf}
             confs={confs}
             onlineIdSet={onlineIdSet}
+            callingIds={activeCallingIds}
             directory={directory}
             groups={groups}
             onGroupsChanged={refreshGroups}
@@ -182,6 +300,7 @@ const CockpitWorkspaceRegion = memo(function CockpitWorkspaceRegion({
             onInviteNumber={handleInviteNumber}
             onInviteGroup={handleInviteGroup}
             onDialAddress={handleDialAddress}
+            onCancelCalling={cancelCalling}
             onRunTemplate={actions.runTemplate}
             onCloseRightRail={toggleRight}
             run={run}
@@ -363,8 +482,51 @@ export default function App() {
       },
       muteGuests: async (on) => {
         if (!selectedMcu || !activeConfId) return;
-        await run(on ? t('room.actions.muteGuests') : t('room.actions.unmuteGuests'), () => opsApi.muteGuests(selectedMcu, activeConfId, on));
-        await roomStore.refreshDetail(selectedMcu, activeConfId);
+        roomStore.patchDetail(
+          selectedMcu,
+          activeConfId,
+          (cur) => {
+            const list = cur.participants || [];
+            let changed = false;
+            const nextParts = list.map((p) => {
+              if (!p.online || p.isModerator || p.isLecturer) return p;
+              const nextMic = !on;
+              const nextSpeaking = on ? false : p.speaking;
+              if (p.media?.mic === nextMic && p.speaking === nextSpeaking) return p;
+              changed = true;
+              return {
+                ...p,
+                speaking: nextSpeaking,
+                media: { ...p.media, mic: nextMic },
+              };
+            });
+            return changed ? { ...cur, participants: nextParts } : cur;
+          },
+          3500
+        );
+        const ok = await run(on ? t('room.actions.muteGuests') : t('room.actions.unmuteGuests'), () =>
+          opsApi.muteGuests(selectedMcu, activeConfId, on)
+        );
+        if (ok === null) await roomStore.refreshDetail(selectedMcu, activeConfId);
+        else roomStore.scheduleRefreshDetail(selectedMcu, activeConfId, 3500);
+      },
+      setRecording: async (on) => {
+        if (!selectedMcu || !activeConfId) return;
+        roomStore.patchDetail(
+          selectedMcu,
+          activeConfId,
+          (cur) => (cur.conference ? { ...cur, conference: { ...cur.conference, recording: on } } : cur),
+          3500
+        );
+        const ok = await run(on ? t('room.actions.startRecording') : t('room.actions.stopRecording'), () =>
+          opsApi.recording(selectedMcu, activeConfId, on)
+        );
+        if (ok === null) {
+          await Promise.all([refreshMcuData(true), roomStore.refreshDetail(selectedMcu, activeConfId)]);
+        } else {
+          void refreshMcuData(true);
+          roomStore.scheduleRefreshDetail(selectedMcu, activeConfId, 3500);
+        }
       },
       updateMediaConfig: async (cfg) => {
         if (!selectedMcu || !activeConfId) return;
@@ -432,36 +594,42 @@ export default function App() {
         if (!selectedMcu || !activeConfId || !ids.length) return;
         const idSet = new Set(ids.map(String));
         const val = on !== false;
+        const guardMs = action === 'disconnect' ? 900 : 1800;
         if (action !== 'call') {
-          roomStore.patchDetail(selectedMcu, activeConfId, (cur) => {
-            const list = cur.participants || [];
-            if (action === 'remove') {
-              return { ...cur, participants: list.filter((p) => !idSet.has(String(p.id))) };
-            }
-            return {
-              ...cur,
-              participants: list.map((p) => {
-                if (!idSet.has(String(p.id))) {
-                  if ((action === 'lecturer' || action === 'giveFloor') && val && p.isLecturer) {
-                    return { ...p, isLecturer: false };
+          roomStore.patchDetail(
+            selectedMcu,
+            activeConfId,
+            (cur) => {
+              const list = cur.participants || [];
+              if (action === 'remove') {
+                return { ...cur, participants: list.filter((p) => !idSet.has(String(p.id))) };
+              }
+              return {
+                ...cur,
+                participants: list.map((p) => {
+                  if (!idSet.has(String(p.id))) {
+                    if ((action === 'lecturer' || action === 'giveFloor') && val && p.isLecturer) {
+                      return { ...p, isLecturer: false };
+                    }
+                    return p;
                   }
+                  if (action === 'mic') return { ...p, media: { ...p.media, mic: val } };
+                  if (action === 'camera') return { ...p, media: { ...p.media, camera: val } };
+                  if (action === 'audioOut') return { ...p, media: { ...p.media, audioOut: val } };
+                  if (action === 'videoOut') return { ...p, media: { ...p.media, videoOut: val } };
+                  if (action === 'lecturer') return { ...p, isLecturer: val };
+                  if (action === 'role') return { ...p, isModerator: val, role: val ? 'chair' : 'participant' };
+                  if (action === 'giveFloor') return { ...p, isLecturer: true, requestingFloor: false, media: { ...p.media, mic: true } };
+                  if (action === 'dismissFloor') return { ...p, requestingFloor: false };
+                  if (action === 'disconnect') return { ...p, online: false, speaking: false };
+                  if (action === 'hide') return { ...p, hidden: true };
+                  if (action === 'show') return { ...p, hidden: false };
                   return p;
-                }
-                if (action === 'mic') return { ...p, media: { ...p.media, mic: val } };
-                if (action === 'camera') return { ...p, media: { ...p.media, camera: val } };
-                if (action === 'audioOut') return { ...p, media: { ...p.media, audioOut: val } };
-                if (action === 'videoOut') return { ...p, media: { ...p.media, videoOut: val } };
-                if (action === 'lecturer') return { ...p, isLecturer: val };
-                if (action === 'role') return { ...p, isModerator: val, role: val ? 'chair' : 'participant' };
-                if (action === 'giveFloor') return { ...p, isLecturer: true, requestingFloor: false, media: { ...p.media, mic: true } };
-                if (action === 'dismissFloor') return { ...p, requestingFloor: false };
-                if (action === 'disconnect') return { ...p, online: false, speaking: false };
-                if (action === 'hide') return { ...p, hidden: true };
-                if (action === 'show') return { ...p, hidden: false };
-                return p;
-              }),
-            };
-          });
+                }),
+              };
+            },
+            guardMs
+          );
         }
         const CHUNK = 200;
         const ok = await run(`${t('room.actions.participantOp', { action })}${ids.length > 1 ? ` (${ids.length})` : ''}`, async () => {
@@ -475,7 +643,8 @@ export default function App() {
           return true;
         });
         if (ok === null) await roomStore.refreshDetail(selectedMcu, activeConfId);
-        else roomStore.scheduleRefreshDetail(selectedMcu, activeConfId);
+        else roomStore.scheduleRefreshDetail(selectedMcu, activeConfId, action === 'disconnect' ? 700 : 2000);
+        return ok !== null;
       },
       move: async (toConf, ids) => {
         if (!selectedMcu || !activeConfId) return;
@@ -485,7 +654,14 @@ export default function App() {
       invite: async (numbers) => {
         if (!selectedMcu || !activeConfId) return false;
         const ok = await run(t('room.actions.inviteParticipants'), () => opsApi.invite(selectedMcu, activeConfId, numbers));
-        if (ok !== null) await roomStore.refreshDetail(selectedMcu, activeConfId);
+        if (ok !== null) {
+          const called = (ok as { called?: unknown[] }).called;
+          if (Array.isArray(called) && called.length === 0) {
+            roomStore.scheduleRefreshDetail(selectedMcu, activeConfId, 700);
+          } else {
+            await roomStore.refreshDetail(selectedMcu, activeConfId);
+          }
+        }
         return ok !== null;
       },
       inviteGroup: async (groupId, label) => {
@@ -493,10 +669,18 @@ export default function App() {
         const ok = await run(t('room.actions.inviteGroup', { name: label || '' }).trim(), () => opsApi.inviteGroup(groupId, selectedMcu, activeConfId));
         if (ok !== null) await roomStore.refreshDetail(selectedMcu, activeConfId);
       },
-      dial: async (addr, proto) => {
+      dial: async (addr, proto, name) => {
         if (!selectedMcu || !activeConfId) return false;
-        const ok = await run(t('room.actions.dialAddress', { addr }), () => opsApi.dial(selectedMcu, activeConfId, addr, proto));
-        if (ok !== null) await roomStore.refreshDetail(selectedMcu, activeConfId);
+        const ok = await run(t('room.actions.dialAddress', { addr }), () => opsApi.dial(selectedMcu, activeConfId, addr, proto, name));
+        if (ok !== null) {
+          if ((ok as { cancelled?: boolean }).cancelled) {
+            roomStore.scheduleRefreshDetail(selectedMcu, activeConfId, 700);
+          } else {
+            await roomStore.refreshDetail(selectedMcu, activeConfId);
+          }
+        } else {
+          roomStore.scheduleRefreshDetail(selectedMcu, activeConfId, 200);
+        }
         return ok !== null;
       },
       message: async (text, ids, style) => {

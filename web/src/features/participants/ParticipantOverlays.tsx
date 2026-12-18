@@ -80,7 +80,6 @@ const ParticipantOverlaysComponent: FC<ParticipantOverlaysProps> = ({
           title={touchSheetPart.name || touchSheetPart.id}
           ariaLabel={t('participants.touchSheetAria', { name: touchSheetPart.name || touchSheetPart.id })}
           width={380}
-          closeOnBackdrop
           onClose={onCloseTouchSheet}
           bodyStyle={{ padding: 12, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}
         >

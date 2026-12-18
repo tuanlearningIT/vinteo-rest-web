@@ -1,7 +1,7 @@
 // Stateful imitation of a Vinteo 2.42.4 server for tests and offline UI work.
 // Full contract parity for Part 1, Part 2 (Gateways, Schedules, Webhooks v2, Accounts/Groups/AB, Users/API Keys),
 // and Part 3 (Personal Layout, Show/Hide, Participant Settings, Watermark, Titer, Status Bar, Audio Channels,
-// Recording Config/BulkDelete/Thumbnails/Conversions/Protocols, Webcast Config/Participation, Moderator, Chat,
+// Recording Config/BulkDelete/Thumbnails/Conversions/Protocols, Moderator, Chat,
 // Diagnostic CDR, SIP BYE packets & CDR Reports).
 import http from 'node:http';
 
@@ -95,7 +95,7 @@ const makePart = (accountsByNum, number, extra = {}) => {
   const a = accountsByNum.get(String(number)) || { description: String(number), type: 'SIP' };
   return {
     id: String(number), number: String(number), displayName: a.description, watermark: a.description, type: a.type, isOnline: true, hidden: false,
-    shots: [`/conferences/screenShot/1000/${number}/in?1.jpg`], volume: 90, requestWord: false, isLecturer: false, isModerator: false,
+    shots: [`/conferences/screenShot/1000/${number}/in?1.jpg`], volume: 90, requestWord: false, requestWordTs: extra.requestWord ? Date.now() : 0, isLecturer: false, isModerator: false,
     settings: { txBandwidth: 2048, rxBandwidth: 2048, txResolution: '1280x720', rxResolution: '1920x1080', txFPS: 30, rxFPS: 30, inVolume: 100, outVolume: 100 },
     personalLayout: { mosaic: 'auto', positions: Array(150).fill('auto'), positionsCanBecomeLecturer: Array(150).fill(1), dontShowYourself: false },
     audioChannels: { listenChannel: '', speakChannel: '' },
@@ -199,7 +199,7 @@ export function initialState({ extraEndpoints = 0 } = {}) {
     conferences: {
       1000: {
         number: '1000', description: 'Giao ban Tổng công ty', active: true, openConference: true, allowAnonymousCalls: true,
-        recording: false, webcast: false, presentation: false, lecturerMode: false,
+        recording: false, presentation: false, lecturerMode: false,
         settings: {
           mosaic: '4', pin: '123456', streamPort: 2000, openConference: true, allowAnonymousCalls: true,
           anonymousBandwidth: 2048, anonymousResolution: '1280x720', anonymousFPS: 30,
@@ -207,9 +207,7 @@ export function initialState({ extraEndpoints = 0 } = {}) {
           recordingIndication: true, autoLayout: true, cropVideo: false,
         },
         audioChannels: { enabled: true, channels: [{ id: 'vi', name: 'Tiếng Việt (Gốc)', code: 'vi', enabled: true }, { id: 'en', name: 'English (Phiên dịch)', code: 'en', enabled: true }] },
-        recordingConfig: { resolution: '1920x1080', fps: 30, bitrate: 2048, layout: 'auto', autoRecord: false, includePresentation: true, recordAudioOnly: false, prefix: 'giaoban' },
-        webcastConfig: { enabled: false, mode: 'hls', hlsEnabled: true, hlsUrl: 'https://mcu.local/hls/1000/index.m3u8', rtmpUrl: '', rtmpKey: '', rtspUrl: '', youtubeUrl: '', youtubeKey: '', resolution: '1280x720', bitrate: 2048, fps: 30, allowParticipationRequests: true },
-        webcastRequests: [{ account: 'guest_web_01', displayName: 'Khán giả Webcast #01', requestedAt: nowIso, status: 'pending' }],
+        recordingConfig: { resolution: '1920x1080', bandwidth: 2048, onlyAudio: false, recordProtocols: true },
         moderatorConfig: { conference: '1000', moderator: '102', moderators: ['102'], allowSelfModerate: false },
         chatMessages: [{ id: 'msg_1', sender: '102', senderName: 'Phòng Ban Giám đốc', message: 'Đề nghị các điểm cầu kiểm tra âm thanh trước khi bắt đầu.', createdAt: hourAgoIso }],
         participants: conf1000Parts,
@@ -217,7 +215,7 @@ export function initialState({ extraEndpoints = 0 } = {}) {
       },
       1001: {
         number: '1001', description: 'Phòng họp Dự phòng (Tạm)', active: false, openConference: true, allowAnonymousCalls: true,
-        recording: false, webcast: false, presentation: false, lecturerMode: false,
+        recording: false, presentation: false, lecturerMode: false,
         settings: {
           mosaic: '105', pin: null, openConference: true, allowAnonymousCalls: true,
           anonymousBandwidth: 2048, anonymousResolution: '1280x720', anonymousFPS: 30,
@@ -225,9 +223,7 @@ export function initialState({ extraEndpoints = 0 } = {}) {
           recordingIndication: true, autoLayout: true, cropVideo: false,
         },
         audioChannels: { enabled: false, channels: [] },
-        recordingConfig: { resolution: '1280x720', fps: 25, bitrate: 1500, layout: 'auto', autoRecord: false, includePresentation: true, recordAudioOnly: false, prefix: '' },
-        webcastConfig: { enabled: false, mode: 'hls', hlsEnabled: false, rtmpUrl: '', rtmpKey: '', rtspUrl: '', youtubeUrl: '', youtubeKey: '', resolution: '1280x720', bitrate: 1500, fps: 25, allowParticipationRequests: false },
-        webcastRequests: [],
+        recordingConfig: { resolution: '1280x720', bandwidth: 1536, onlyAudio: false, recordProtocols: false },
         moderatorConfig: { conference: '1001', moderator: null, moderators: [], allowSelfModerate: false },
         chatMessages: [],
         participants: conf1001Parts,
@@ -274,7 +270,7 @@ export async function startMockVinteo({ extraEndpoints = 0, state = initialState
   const listRow = (c) => ({
     number: c.number, description: c.description, active: c.active,
     openConference: c.openConference !== false, allowAnonymousCalls: c.allowAnonymousCalls !== false,
-    recording: !!c.recording, webcast: !!c.webcast, presentation: !!c.presentation, lecturerMode: !!c.lecturerMode,
+    recording: !!c.recording, presentation: !!c.presentation, lecturerMode: !!c.lecturerMode,
     internal: false, temporary: false, shutdown: true,
     settings: c.settings,
     participants: { total: c.participants.length, online: c.participants.filter((p) => p.isOnline).length }, schedules: null,
@@ -329,12 +325,10 @@ export async function startMockVinteo({ extraEndpoints = 0, state = initialState
       const number = String(body.number || 1000 + Object.keys(S.data.conferences).length);
       S.data.conferences[number] = {
         number, description: body.description, active: false, openConference: true, allowAnonymousCalls: true,
-        recording: false, webcast: false, presentation: false, lecturerMode: false,
+        recording: false, presentation: false, lecturerMode: false,
         settings: { mosaic: body.mosaic || '105', pin: body.pin ?? null, openConference: true, allowAnonymousCalls: true, anonymousBandwidth: 2048, anonymousResolution: '1280x720', anonymousFPS: 30 },
         audioChannels: { enabled: false, channels: [] },
-        recordingConfig: { resolution: '1920x1080', fps: 30, bitrate: 2048, layout: 'auto', autoRecord: false, includePresentation: true, recordAudioOnly: false, prefix: '' },
-        webcastConfig: { enabled: false, mode: 'hls', hlsEnabled: false, resolution: '1280x720', bitrate: 2048, fps: 30, allowParticipationRequests: false },
-        webcastRequests: [],
+        recordingConfig: { resolution: '1920x1080', bandwidth: 2048, onlyAudio: false, recordProtocols: false },
         moderatorConfig: { conference: number, moderator: null, moderators: [], allowSelfModerate: false },
         chatMessages: [],
         participants: [],
@@ -380,36 +374,28 @@ export async function startMockVinteo({ extraEndpoints = 0, state = initialState
       if (M === 'PATCH') { p.audioChannels = { ...(p.audioChannels || {}), ...(body || {}) }; return json(res, 200, { ...p.audioChannels, availableChannels: c.audioChannels?.channels || [] }); }
     }
 
-    // Recording & Webcast config v1
+    // Recording config v1
     if ((m = path.match(/^\/api\/v1\/recording\/([^/]+)$/))) {
       const c = conf(decodeURIComponent(m[1])); if (!c) return fail(res, 404, 'Conference not found');
       if (M === 'GET') return ok(res, { recording: c.recordingConfig || {} });
       if (M === 'PATCH') { c.recordingConfig = { ...(c.recordingConfig || {}), ...(body || {}) }; return ok(res, { recording: c.recordingConfig }); }
     }
-    if ((m = path.match(/^\/api\/v1\/webcast\/([^/]+)$/))) {
-      const c = conf(decodeURIComponent(m[1])); if (!c) return fail(res, 404, 'Conference not found');
-      if (M === 'GET') return ok(res, { webcast: c.webcastConfig || {} });
-      if (M === 'PATCH') { c.webcastConfig = { ...(c.webcastConfig || {}), ...(body || {}) }; return ok(res, { webcast: c.webcastConfig }); }
-    }
 
-    // Webcast Participation Requests v2
-    if (M === 'GET' && (m = path.match(/^\/api\/v2\/webcast\/([^/]+)\/participation$/))) {
-      const c = conf(decodeURIComponent(m[1])); if (!c) return fail(res, 404, 'Conference not found');
-      return json(res, 200, { requests: c.webcastRequests || [] });
-    }
-    if (M === 'POST' && (m = path.match(/^\/api\/v2\/webcast\/([^/]+)\/participation\/([^/]+)\/accept$/))) {
+    // Floor / Participation Requests v2 (Vinteo 2.42.4)
+    if ((m = path.match(/^\/api\/v2\/conferences\/([^/]+)\/participations\/([^/]+)$/))) {
       const c = conf(decodeURIComponent(m[1])); if (!c) return fail(res, 404, 'Conference not found');
       const acc = decodeURIComponent(m[2]);
-      c.webcastRequests = (c.webcastRequests || []).filter((r) => r.account !== acc);
-      if (!c.participants.some((p) => p.id === acc)) c.participants.push(part(acc, { displayName: acc, isOnline: true }));
-      return json(res, 200, { ok: true, accepted: acc });
-    }
-    if (M === 'POST' && (m = path.match(/^\/api\/v2\/webcast\/([^/]+)\/move\/([^/]+)$/))) {
-      const c = conf(decodeURIComponent(m[1])); if (!c) return fail(res, 404, 'Conference not found');
-      const acc = decodeURIComponent(m[2]);
-      c.webcastRequests = (c.webcastRequests || []).filter((r) => r.account !== acc);
-      if (!c.participants.some((p) => p.id === acc)) c.participants.push(part(acc, { displayName: acc, isOnline: true }));
-      return json(res, 200, { ok: true, moved: acc });
+      if (M === 'PUT') {
+        const existing = c.participants.find((p) => p.id === acc);
+        if (existing) { existing.requestWord = false; existing.isOnline = true; }
+        else c.participants.push(part(acc, { displayName: acc, isOnline: true }));
+        return json(res, 200, { ok: true, accepted: acc });
+      }
+      if (M === 'DELETE') {
+        const existing = c.participants.find((p) => p.id === acc);
+        if (existing) existing.requestWord = false;
+        return json(res, 200, { ok: true, rejected: acc });
+      }
     }
 
     // Moderator v2 & Chat v1
@@ -656,7 +642,8 @@ export async function startMockVinteo({ extraEndpoints = 0, state = initialState
       return ok(res, {});
     }
     if (M === 'POST' && path === '/api/v2/recordings/bulkDelete') {
-      const ids = new Set((body?.ids || []).map(String));
+      const rawList = Array.isArray(body?.recordings) ? body.recordings : Array.isArray(body?.ids) ? body.ids : [];
+      const ids = new Set(rawList.map(String));
       S.data.recordings = S.data.recordings.filter((r) => !ids.has(String(r.id)));
       return json(res, 200, { ok: true, deleted: ids.size });
     }
@@ -676,16 +663,39 @@ export async function startMockVinteo({ extraEndpoints = 0, state = initialState
     if ((m = path.match(/^\/api\/v2\/recordings\/([^/]+)\/conversions$/))) {
       const rid = decodeURIComponent(m[1]);
       S.data.recordingConversions = S.data.recordingConversions || {};
-      if (M === 'GET') return json(res, 200, { conversions: S.data.recordingConversions[rid] || [] });
+      const availableFormats = [
+        { format: 'mp4_720p', name: 'MP4 Video (720p)' },
+        { format: 'mp4_1080p', name: 'MP4 Video (1080p)' },
+        { format: 'mp3_128k', name: 'MP3 Audio (128 kbps)' },
+      ];
+      if (M === 'GET') return json(res, 200, { conversions: S.data.recordingConversions[rid] || [], availableFormats });
       if (M === 'POST') {
-        const item = { id: `conv_${Date.now()}`, recordingId: rid, format: body?.format || 'mp4', resolution: body?.resolution || '1280x720', status: 'completed', progress: 100, createdAt: new Date().toISOString() };
+        const item = { id: `conv_${Date.now()}`, recordingId: rid, format: body?.format || 'mp4_720p', status: 'completed', progress: 100, createdAt: new Date().toISOString() };
         S.data.recordingConversions[rid] = [...(S.data.recordingConversions[rid] || []), item];
         return json(res, 201, item);
       }
     }
+    if (M === 'DELETE' && (m = path.match(/^\/api\/v2\/recordingConversions\/([^/]+)$/))) {
+      const cid = decodeURIComponent(m[1]);
+      for (const rid of Object.keys(S.data.recordingConversions || {})) {
+        S.data.recordingConversions[rid] = (S.data.recordingConversions[rid] || []).filter((c) => String(c.id) !== cid);
+      }
+      return json(res, 204, {});
+    }
+    if (M === 'GET' && (m = path.match(/^\/api\/v2\/recordingConversions\/([^/]+)\/download$/))) {
+      const payload = Buffer.from(`VINTEO-SIM-CONVERSION:${m[1]}`, 'utf8');
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': String(payload.length) });
+      return res.end(payload);
+    }
     if (M === 'GET' && (m = path.match(/^\/api\/v2\/recordings\/([^/]+)\/protocols$/))) {
       const rid = decodeURIComponent(m[1]);
-      return json(res, 200, { protocols: (S.data.recordingProtocols || {})[rid] || [] });
+      const list = (S.data.recordingProtocols || {})[rid] || [];
+      return json(res, 200, { list, total: list.length });
+    }
+    if (M === 'GET' && (m = path.match(/^\/api\/v2\/recordingProtocols\/([^/]+)\/download$/))) {
+      const txt = Buffer.from(`Vinteo Conference Protocol\nProtocol: ${m[1]}\nStatus: OK\n`, 'utf8');
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': String(txt.length) });
+      return res.end(txt);
     }
     if (M === 'GET' && (m = path.match(/^\/api\/v2\/recordings\/([^/]+)\/protocols\/([^/]+)\/download$/))) {
       const txt = Buffer.from(`Vinteo Conference Protocol\nRecording: ${m[1]}\nProtocol: ${m[2]}\nStatus: OK\n`, 'utf8');
@@ -872,7 +882,7 @@ export async function startMockVinteo({ extraEndpoints = 0, state = initialState
       switch (action) {
         case 'start_conference': c.active = true; break;
         case 'stop_conference': c.active = false; c.recording = false; c.participants.forEach((p) => { p.isOnline = false; }); break;
-        case 'start_recording': c.recording = true; break;
+        case 'start_recording': if (!c.active) return fail(res, 422, 'Conference is not active'); c.recording = true; break;
         case 'stop_recording': c.recording = false; break;
         case 'enable_mic': setParams(c, ids, 'mic', true); break;
         case 'disable_mic':
@@ -890,8 +900,6 @@ export async function startMockVinteo({ extraEndpoints = 0, state = initialState
         case 'disable_video': setParams(c, ids, 'video', false); break;
         case 'enable_presentation': c.presentation = true; break;
         case 'disable_presentation': c.presentation = false; break;
-        case 'enable_webcast': c.webcast = true; break;
-        case 'disable_webcast': c.webcast = false; break;
         case 'enable_lecturer_mode': c.lecturerMode = true; break;
         case 'disable_lecturer_mode': c.lecturerMode = false; break;
         case 'participants/show': c.participants.forEach((p) => { if (ids.includes(p.id)) p.hidden = false; }); break;

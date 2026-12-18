@@ -4,11 +4,13 @@ import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { RmxModal } from '@/components/RmxModal';
 import { opsApi, type LockConferenceOptions } from '@/services/opsApi';
-import type { ConferenceSummary, DirectoryEntry, ParticipantInfo } from '@/types/vinteo';
+import type { ConferenceSummary, DirectoryEntry, ParticipantInfo, SharedAddressbook } from '@/types/vinteo';
 import { lazyWithRetry } from '@/utils/lazyWithRetry';
 import type { PendingRoomCmd } from './RoomCommandStrip';
 
-const InviteDialog = lazyWithRetry(() => import('@/features/operations').then((m) => ({ default: m.InviteDialog })));
+const InviteDialog = lazyWithRetry(() =>
+  import('@/features/operations/InviteDialog').then((m) => ({ default: m.InviteDialog }))
+);
 const ParticipantAdvancedModal = lazyWithRetry(() =>
   import('@/features/participants/ParticipantAdvancedModal').then((m) => ({ default: m.ParticipantAdvancedModal }))
 );
@@ -18,12 +20,13 @@ export interface RoomModalsProps {
   activeConfId: string;
   effectiveConf: ConferenceSummary | null;
   directory: DirectoryEntry[];
+  sharedAddressbook?: SharedAddressbook;
   parts: ParticipantInfo[];
   pendingCmd: PendingRoomCmd;
   inviteOpen: boolean;
   onCloseInvite: () => void;
   onInvite: (nums: string[]) => Promise<boolean | void>;
-  onDial: (addr: string, proto: string) => Promise<boolean | void>;
+  onDial: (addr: string, proto: string, name?: string) => Promise<boolean | void>;
   lockModalOpen: boolean;
   lockOpenConf: boolean;
   lockPin: string;
@@ -47,6 +50,7 @@ const RoomModalsComponent: FC<RoomModalsProps> = ({
   activeConfId,
   effectiveConf,
   directory,
+  sharedAddressbook,
   parts,
   pendingCmd,
   inviteOpen,
@@ -80,9 +84,11 @@ const RoomModalsComponent: FC<RoomModalsProps> = ({
           <InviteDialog
             roomLabel={effectiveConf?.name || activeConfId}
             directory={directory}
+            sharedAddressbook={sharedAddressbook}
             onInvite={onInvite}
             onDial={onDial}
             onClose={onCloseInvite}
+            say={say}
           />
         </Suspense>
       )}
@@ -97,7 +103,6 @@ const RoomModalsComponent: FC<RoomModalsProps> = ({
           }
           ariaLabel={t('room.securityModalAria')}
           width={420}
-          closeOnBackdrop
           onClose={onCloseLockModal}
           bodyStyle={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}
           footer={

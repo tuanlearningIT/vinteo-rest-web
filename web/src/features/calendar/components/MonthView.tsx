@@ -400,7 +400,6 @@ export const MonthView: FC<MonthViewProps> = ({
             {overflowDay && (
                 <div
                     className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
-                    onClick={() => setOverflowDay(null)}
                 >
                     <div
                         className="w-full max-w-sm bg-[var(--cal-modal)] border border-[var(--cal-modal-border)] shadow-2xl p-3 flex flex-col gap-2"

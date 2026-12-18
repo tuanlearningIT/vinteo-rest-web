@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, type FC } from 'react';
+import { memo, useDeferredValue, useMemo, useState, type FC } from 'react';
 import {
   Plus,
   Search,
@@ -7,9 +7,10 @@ import {
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { StatusDot, type DotState } from '@/components/StatusDot';
+import { VirtualSpacerRow } from '@/components/VirtualSpacerRow';
 import { ContextMenu, useContextMenu } from '@/components/context-menu';
 import { buildConferenceMenuItems } from '@/components/context-menu/contextMenuActions';
-import { usePaneHeight } from '@/hooks';
+import { useListVirtualizer, usePaneHeight } from '@/hooks';
 import { translateMosaic } from '@/i18n';
 import { MCU_RESIZE_BOUNDS, STORAGE_KEYS, type ConferenceSummary, type McuInfo, type VinteoLicenseSummary, type VinteoSystemStatus } from '@/types/vinteo';
 
@@ -65,19 +66,33 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
   );
   const [mcuQuery, setMcuQuery] = useState('');
   const [confQuery, setConfQuery] = useState('');
+  const deferredConfQuery = useDeferredValue(confQuery);
   const [filterMode, setFilterMode] = useState<'active' | 'all'>('all');
 
   const activeConfs = useMemo(() => conferences.filter((c) => c.active), [conferences]);
   const visibleConfs = useMemo(() => {
     const base = filterMode === 'active' ? activeConfs : conferences;
-    const q = confQuery.trim().toLowerCase();
+    const q = deferredConfQuery.trim().toLowerCase();
     if (!q) return base;
     return base.filter(
       (c) =>
         String(c.name || '').toLowerCase().includes(q) ||
         String(c.number || c.id || '').toLowerCase().includes(q)
     );
-  }, [conferences, activeConfs, filterMode, confQuery]);
+  }, [conferences, activeConfs, filterMode, deferredConfQuery]);
+
+  const {
+    containerRef: confListRef,
+    isVirtualized: confVirtualized,
+    handleScroll: handleConfScroll,
+    visibleItems: renderedConfs,
+    topSpacerHeight: confTopPad,
+    bottomSpacerHeight: confBottomPad,
+  } = useListVirtualizer(visibleConfs, {
+    rowHeight: 26,
+    threshold: 40,
+    resetKey: `${selectedMcu}:${filterMode}:${deferredConfQuery}`,
+  });
 
   const visibleMcus = useMemo(() => {
     const q = mcuQuery.trim().toLowerCase();
@@ -245,6 +260,8 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
           </div>
 
           <div
+            ref={confListRef}
+            onScroll={confVirtualized ? handleConfScroll : undefined}
             style={{ flex: 1, minHeight: 0, overflow: 'auto' }}
             onContextMenu={(e) => {
               if ((e.target as HTMLElement).closest('tbody tr') || !onCreateConf) return;
@@ -258,7 +275,7 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
                 {filterMode === 'active' ? t('cluster.emptyActiveConfs') : t('cluster.emptyFilteredConfs')}
               </div>
             ) : (
-              <table className="rmx-table rmx-grid">
+              <table className="rmx-table rmx-grid rmx-table--vrow-26">
                 <thead>
                   <tr>
                     <th>{t('cluster.colRoomName')}</th>
@@ -271,7 +288,8 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
                   </tr>
                 </thead>
                 <tbody>
-                  {visibleConfs.map((c) => {
+                  <VirtualSpacerRow height={confTopPad} colSpan={7} rowHeight={26} />
+                  {renderedConfs.map((c) => {
                     const id = String(c.id);
                     const isOpen = String(selectedConf) === id;
                     return (
@@ -333,6 +351,7 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
                       </tr>
                     );
                   })}
+                  <VirtualSpacerRow height={confBottomPad} colSpan={7} rowHeight={26} />
                 </tbody>
               </table>
             )}

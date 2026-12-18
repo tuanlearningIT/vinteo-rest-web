@@ -20,8 +20,10 @@ import { buildParticipantMenuItems } from '@/components/context-menu/contextMenu
 import { getCurrentUiZoom } from '@/constants/layout';
 import type { ConferenceSummary, DragPayload, ParticipantInfo } from '@/types/vinteo';
 import {
+  canonicalCallTargetId,
   computeParticipantStats,
   filterAndSortParticipants,
+  isEphemeralBrowserParticipant,
   type ParticipantFilterMode,
 } from '@/utils/participantList';
 import {
@@ -99,7 +101,7 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [touchSheetPartId, setTouchSheetPartId] = useState<string | null>(null);
   const [batchBusy, setBatchBusy] = useState(false);
-  const [pendingPartIds, setPendingPartIds] = useState<Record<string, boolean>>({});
+  const [pendingPartActions, setPendingPartActions] = useState<Record<string, string>>({});
   const lastClickedIdRef = useRef<string | null>(null);
 
   const touchSheetPart = useMemo(
@@ -201,6 +203,7 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
       const id = String(t.id);
       s.add(id);
       s.add(stripProtoPrefix(id));
+      s.add(canonicalCallTargetId(id));
     }
     return s;
   }, [callingTargets]);
@@ -209,13 +212,19 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
     if (callingTargets.length === 0) return callingTargets;
     const existingIds = new Set<string>();
     for (const p of parts) {
+      if (isEphemeralBrowserParticipant(p)) continue;
       const id = String(p.id);
       existingIds.add(id);
       existingIds.add(stripProtoPrefix(id));
+      existingIds.add(canonicalCallTargetId(id));
     }
     return callingTargets.filter((t) => {
       const id = String(t.id);
-      return !existingIds.has(id) && !existingIds.has(stripProtoPrefix(id));
+      return (
+        !existingIds.has(id) &&
+        !existingIds.has(stripProtoPrefix(id)) &&
+        !existingIds.has(canonicalCallTargetId(id))
+      );
     });
   }, [callingTargets, parts]);
 
@@ -371,18 +380,20 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
     async (action: string, ids: string[], on?: boolean, isBatch = false) => {
       if (!onAction || ids.length === 0) return;
       if (isBatch) setBatchBusy(true);
-      setPendingPartIds((cur) => {
+      setPendingPartActions((cur) => {
         const next = { ...cur };
-        for (const id of ids) next[id] = true;
+        for (const id of ids) next[id] = action;
         return next;
       });
       try {
         await onAction(action, ids, on);
       } finally {
         if (isBatch) setBatchBusy(false);
-        setPendingPartIds((cur) => {
+        setPendingPartActions((cur) => {
           const next = { ...cur };
-          for (const id of ids) delete next[id];
+          for (const id of ids) {
+            if (next[id] === action) delete next[id];
+          }
           return next;
         });
       }
@@ -410,9 +421,9 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
         e,
         buildParticipantMenuItems(targetRows, pinnedIds, {
           canStagePin: totalSlotsRef.current > 0 && !!onQuickPlace,
-          onCall: () => onAction?.('call', targetIds, true),
-          onDisconnect: () => onAction?.('disconnect', targetIds, false),
-          onRemove: () => onAction?.('remove', targetIds, false),
+          onCall: () => void runAction('call', targetIds, true, targetIds.length > 1),
+          onDisconnect: () => void runAction('disconnect', targetIds, false, targetIds.length > 1),
+          onRemove: () => void runAction('remove', targetIds, false, targetIds.length > 1),
           onMic: (on) => onAction?.('mic', targetIds, on),
           onBlockMic: (blocked) => onAction?.('blockMic', targetIds, blocked),
           onCamera: (on) => onAction?.('camera', targetIds, on),
@@ -443,7 +454,7 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
         })
       );
     },
-    [onAction, onClearCell, onOpenAdvanced, onQuickPlace, onShowTiter, openMenu, setSelParts]
+    [onAction, onClearCell, onOpenAdvanced, onQuickPlace, onShowTiter, openMenu, runAction, setSelParts]
   );
 
   const handleRowPointerDown = useCallback(
@@ -699,7 +710,10 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
                   const isPinnedCell = pinnedCellIdxMap.has(p.id);
                   const isTouchPicked = touchMode && touchPick?.kind === 'participant' && touchPick.id === p.id;
                   const isCallingRow =
-                    !p.online && (callingSet.has(String(p.id)) || callingSet.has(stripProtoPrefix(String(p.id))));
+                    !p.online &&
+                    (callingSet.has(String(p.id)) ||
+                      callingSet.has(stripProtoPrefix(String(p.id))) ||
+                      callingSet.has(canonicalCallTargetId(String(p.id))));
                   return (
                     <ParticipantRow
                       key={p.id}
@@ -713,7 +727,8 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
                       hasQuickPlace={hasQuickPlace}
                       isTouchPicked={isTouchPicked}
                       isCallingRow={isCallingRow}
-                      isPending={!!pendingPartIds[p.id]}
+                      pendingAction={pendingPartActions[p.id]}
+                      isPending={!!pendingPartActions[p.id]}
                       touchMode={touchMode}
                       onToggleOne={toggleOne}
                       onRowContextMenu={handleRowContextMenu}
@@ -761,7 +776,7 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
         onCancelDisconnect={() => setConfirmDisconnect(false)}
         onConfirmDisconnect={() => {
           setConfirmDisconnect(false);
-          onAction?.('disconnect', selectedOnlineIds, false);
+          void runAction('disconnect', selectedOnlineIds, false, true);
         }}
         propsPart={propsPart}
         onClosePropsPart={() => setPropsPart(null)}

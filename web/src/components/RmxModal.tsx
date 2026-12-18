@@ -18,7 +18,6 @@ export interface RmxModalProps {
   footerStyle?: CSSProperties;
   windowStyle?: CSSProperties;
   blocking?: boolean;
-  closeOnBackdrop?: boolean;
   rawContent?: boolean;
   dataTestId?: string;
 }
@@ -37,7 +36,6 @@ export const RmxModal: FC<RmxModalProps> = ({
   footerStyle,
   windowStyle,
   blocking = false,
-  closeOnBackdrop = false,
   rawContent = false,
   dataTestId,
 }) => {
@@ -52,7 +50,6 @@ export const RmxModal: FC<RmxModalProps> = ({
       data-testid={dataTestId}
       data-no-window-drag={blocking ? 'true' : undefined}
       data-blocking-modal={blocking ? 'true' : undefined}
-      onClick={closeOnBackdrop ? onClose : undefined}
     >
       <div
         className="ops-panel rmx-modal-window"

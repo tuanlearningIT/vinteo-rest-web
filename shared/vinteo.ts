@@ -73,7 +73,6 @@ export interface ConferenceSummary {
   allowAnonymousCalls?: boolean;
   muteGuests?: boolean;
   recording?: boolean;
-  webcast?: boolean;
   presentation?: boolean;
   lecturerMode?: boolean;
   layout?: string | null;
@@ -153,6 +152,7 @@ export interface ParticipantInfo {
   clientType?: string | null;
   presenting?: boolean;
   requestingFloor?: boolean;
+  requestWordTs?: number | null;
   screenshots?: string[];
   media?: ParticipantMedia;
   stats?: ParticipantStats | null;
@@ -202,6 +202,10 @@ export interface ParticipantAudioChannels {
 
 export interface RecordingConfig {
   resolution?: string;
+  bandwidth?: number;
+  onlyAudio?: boolean;
+  recordProtocols?: boolean;
+  // Legacy optional fields kept for backward compatibility
   fps?: number;
   bitrate?: number;
   layout?: string;
@@ -211,48 +215,46 @@ export interface RecordingConfig {
   prefix?: string;
 }
 
+export interface RecordingConversionFormat {
+  id?: string;
+  format?: string;
+  name?: string;
+  description?: string;
+  extension?: string;
+  requiresVideoStream?: boolean;
+}
+
 export interface RecordingConversionItem {
   id: string;
   recordingId?: string;
   format?: string;
+  extension?: string;
   resolution?: string;
-  status?: string;
+  status?: string | number;
   progress?: number;
+  conversionPercentage?: number;
   createdAt?: string | number;
   fileSize?: number;
+  downloadLink?: string | null;
+}
+
+export interface RecordingConversionsPayload {
+  conversions: RecordingConversionItem[];
+  availableFormats: RecordingConversionFormat[];
 }
 
 export interface RecordingProtocolItem {
   id: string;
   recordingId?: string;
   name?: string;
+  channel?: string;
+  description?: string;
   type?: string;
+  startedAt?: string | number;
   createdAt?: string | number;
+  fileSize?: number;
   size?: number;
-}
-
-export interface WebcastConfig {
-  enabled?: boolean;
-  mode?: 'hls' | 'rtmp' | 'youtube' | 'rtsp';
-  hlsEnabled?: boolean;
-  hlsUrl?: string;
-  rtmpUrl?: string;
-  rtmpKey?: string;
-  rtspUrl?: string;
-  youtubeUrl?: string;
-  youtubeKey?: string;
-  resolution?: string;
-  bitrate?: number;
-  fps?: number;
-  allowParticipationRequests?: boolean;
-}
-
-export interface WebcastParticipationRequest {
-  account: string;
-  name?: string;
-  displayName?: string;
-  requestedAt?: string | number;
-  status?: string;
+  downloadLink?: string;
 }
 
 export interface ConferenceModeratorConfig {
@@ -476,6 +478,10 @@ export interface RecordingItem {
   date?: string;
   createdAt?: string | number;
   url?: string;
+  link?: string | null;
+  downloadLink?: string | null;
+  videoFile?: boolean;
+  isProtocol?: boolean;
   hasThumbnail?: boolean;
   [key: string]: unknown;
 }

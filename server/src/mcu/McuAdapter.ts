@@ -5,7 +5,6 @@ export interface McuCapabilities {
   personalLayout: boolean;
   moveParticipant: boolean;
   recording: boolean;
-  webcast: boolean;
   screenMessage: boolean;
   lecturerMode: boolean;
   webhooks: boolean;
@@ -16,7 +15,6 @@ export const DEFAULT_CAPABILITIES: Readonly<McuCapabilities> = Object.freeze({
   personalLayout: false,
   moveParticipant: false,
   recording: false,
-  webcast: false,
   screenMessage: false,
   lecturerMode: false,
   webhooks: false,
@@ -56,7 +54,6 @@ export class McuAdapter {
   async setLecturerMode(_confId: string, _on: boolean): Promise<void> { throw notImpl('setLecturerMode'); }
 
   async setRecording(_confId: string, _on: boolean): Promise<void> { throw notImpl('setRecording'); }
-  async setWebcast(_confId: string, _on: boolean): Promise<void> { throw notImpl('setWebcast'); }
   async sendScreenMessage(_confId: string, _text: string, _opts: any = {}): Promise<void> { throw notImpl('sendScreenMessage'); }
 }
 

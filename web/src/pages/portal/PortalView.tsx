@@ -1,5 +1,5 @@
 import { Suspense, useState, type FC } from 'react';
-import { FileClock, History, KeyRound, Loader2, LogOut, Moon, Radio, Sun } from 'lucide-react';
+import { FileClock, Film, History, KeyRound, Loader2, LogOut, Moon, Radio, Sun } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { useOpsAuth, useOpsInfra } from '@/context';
@@ -9,8 +9,9 @@ import { lazyWithRetry } from '@/utils/lazyWithRetry';
 
 const AuditView = lazyWithRetry(() => import('@/features/admin/AuditView'));
 const CdrHistoryView = lazyWithRetry(() => import('@/features/admin/CdrHistoryView'));
+const RecordingsView = lazyWithRetry(() => import('@/features/admin/RecordingsView'));
 
-type PortalTab = 'audit' | 'cdr';
+type PortalTab = 'recordings' | 'audit' | 'cdr';
 
 export interface PortalViewProps {
   theme: ThemeMode;
@@ -22,9 +23,16 @@ export const PortalView: FC<PortalViewProps> = ({ theme, onToggleTheme, onOpenCh
   const { t } = useTranslation();
   const { user, branding, hasPerm, logout } = useOpsAuth();
   const { mcus, selectedMcu, setSelectedMcu } = useOpsInfra();
+  const canRecordings = hasPerm('recordings.view');
+  const canDeleteRecordings = hasPerm('recordings.delete');
   const canAudit = hasPerm('audit.view');
-  const [tab, setTab] = useState<PortalTab>('audit');
-  const activeTab: PortalTab = tab;
+  const [tab, setTab] = useState<PortalTab>(() => (canRecordings ? 'recordings' : 'audit'));
+  const activeTab: PortalTab =
+    tab === 'recordings' && !canRecordings
+      ? 'audit'
+      : (tab === 'audit' || tab === 'cdr') && !canAudit && canRecordings
+        ? 'recordings'
+        : tab;
 
   const appName = branding?.appName || t('app.defaultName');
 
@@ -87,6 +95,17 @@ export const PortalView: FC<PortalViewProps> = ({ theme, onToggleTheme, onOpenCh
       <main style={{ flex: 1, maxWidth: 1200, width: '100%', margin: '0 auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div className="ops-panel" style={{ overflow: 'hidden' }}>
           <div className="ops-workbench-tabs" role="tablist" aria-label={t('portal.tabsAria')}>
+            {canRecordings && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'recordings'}
+                className={`ops-workbench-tab${activeTab === 'recordings' ? ' ops-workbench-tab--active' : ''}`}
+                onClick={() => setTab('recordings')}
+              >
+                <Film size={13} /> {t('portal.recordingsTab')}
+              </button>
+            )}
             {canAudit && (
               <button
                 type="button"
@@ -119,6 +138,9 @@ export const PortalView: FC<PortalViewProps> = ({ theme, onToggleTheme, onOpenCh
                 </div>
               }
             >
+              {activeTab === 'recordings' && canRecordings && (
+                <RecordingsView mcuId={selectedMcu} canDelete={canDeleteRecordings} />
+              )}
               {activeTab === 'audit' && canAudit && <AuditView />}
               {activeTab === 'cdr' && canAudit && <CdrHistoryView mcuId={selectedMcu} />}
             </Suspense>

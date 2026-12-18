@@ -9,6 +9,7 @@ import {
   Code2,
   FileClock,
   FileText,
+  Film,
   HelpCircle,
   History,
   Key,
@@ -237,6 +238,11 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
               {hasPerm('console') && (
                 <button type="button" className={dropItemCls} onClick={() => openAdmin('conferences')}>
                   <Server size={13} color="var(--text-accent)" /> {t('header.adminItems.conferences')}
+                </button>
+              )}
+              {hasPerm('recordings.view') && (
+                <button type="button" className={dropItemCls} onClick={() => openAdmin('recordings')}>
+                  <Film size={13} color="var(--text-accent)" /> {t('header.adminItems.recordings')}
                 </button>
               )}
               <div className="h-px bg-[var(--border-subtle)] my-1 mx-[5px]" />

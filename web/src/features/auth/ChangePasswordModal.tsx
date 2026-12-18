@@ -53,7 +53,6 @@ export const ChangePasswordModal: FC<ChangePasswordModalProps> = ({ onClose, onS
       }
       ariaLabel={t('auth.changePasswordTitle')}
       width={380}
-      closeOnBackdrop
       onClose={onClose}
       rawContent
     >
