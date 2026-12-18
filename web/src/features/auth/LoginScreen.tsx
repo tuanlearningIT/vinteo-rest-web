@@ -1,16 +1,18 @@
 import { useState, type FC, type FormEvent } from 'react';
-import { Eye, EyeOff, Lock, LogIn, Radio, ShieldCheck, User } from 'lucide-react';
+import { Eye, EyeOff, Lock, LogIn, Moon, Radio, ShieldCheck, Sun, User } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
-import type { BrandingConfig } from '@/types/vinteo';
+import type { BrandingConfig, ThemeMode } from '@/types/vinteo';
 import { getErrorMessage } from '@/utils/formatters';
 
 export interface LoginScreenProps {
   branding?: BrandingConfig;
+  theme?: ThemeMode;
+  onToggleTheme?: () => void;
   onLogin: (username: string, password: string) => Promise<void>;
 }
 
-export const LoginScreen: FC<LoginScreenProps> = ({ branding, onLogin }) => {
+export const LoginScreen: FC<LoginScreenProps> = ({ branding, theme = 'light', onToggleTheme, onLogin }) => {
   const { t } = useTranslation();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -41,29 +43,25 @@ export const LoginScreen: FC<LoginScreenProps> = ({ branding, onLogin }) => {
 
   return (
     <div
-      className="relative w-full h-full flex items-center justify-center p-4 bg-[#0b1220] overflow-auto"
+      className={`relative w-full h-full flex items-center justify-center p-4 overflow-auto ${customBg ? 'bg-[#0b1220]' : 'ops-login-screen'}`}
       style={
         customBg
           ? {
+              backgroundColor: '#0b1220',
               backgroundImage: `url("${customBg}")`,
               backgroundSize: 'cover',
               backgroundPosition: 'center',
               backgroundRepeat: 'no-repeat',
             }
-          : {
-              backgroundImage:
-                'radial-gradient(circle at 20% 20%, rgba(14, 165, 233, 0.14), transparent 45%), radial-gradient(circle at 80% 80%, rgba(37, 99, 235, 0.14), transparent 45%)',
-            }
+          : undefined
       }
     >
-      <div
-        className={
-          customBg
-            ? 'absolute inset-0 pointer-events-none bg-[linear-gradient(135deg,rgba(11,18,32,0.14)_0%,rgba(15,23,42,0.24)_100%)]'
-            : 'absolute inset-0 pointer-events-none [background-image:linear-gradient(to_right,rgba(148,163,184,0.04)_1px,transparent_1px),linear-gradient(to_bottom,rgba(148,163,184,0.04)_1px,transparent_1px)] [background-size:32px_32px]'
-        }
-        aria-hidden="true"
-      />
+      {customBg && (
+        <div
+          className="absolute inset-0 pointer-events-none bg-[linear-gradient(135deg,rgba(11,18,32,0.14)_0%,rgba(15,23,42,0.24)_100%)]"
+          aria-hidden="true"
+        />
+      )}
 
       <div className="ops-login-card">
         <header className="ops-login-brand">
@@ -87,7 +85,24 @@ export const LoginScreen: FC<LoginScreenProps> = ({ branding, onLogin }) => {
               <p className="m-0 text-[11.5px] text-[var(--text-muted)] leading-[1.35] truncate">{subtitle}</p>
             </div>
           </div>
-          <LanguageSwitcher variant="surface" compact />
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onToggleTheme && (
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                aria-label={theme === 'dark' ? t('calendar.header.themeToLight') : t('calendar.header.themeToDark')}
+                title={theme === 'dark' ? t('calendar.header.themeToLight') : t('calendar.header.themeToDark')}
+                className="w-7 h-7 inline-flex items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--surface-panel)] hover:bg-[var(--surface-hover)] text-[var(--text-primary)] cursor-pointer shrink-0"
+              >
+                {theme === 'dark' ? (
+                  <Sun size={14} color="var(--icon-amber)" aria-hidden="true" />
+                ) : (
+                  <Moon size={14} color="var(--icon-indigo)" aria-hidden="true" />
+                )}
+              </button>
+            )}
+            <LanguageSwitcher variant="surface" compact />
+          </div>
         </header>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="ops-login-form" noValidate>

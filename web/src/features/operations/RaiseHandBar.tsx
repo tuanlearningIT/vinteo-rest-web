@@ -2,11 +2,11 @@ import { memo, useDeferredValue, useEffect, useMemo, useRef, useState, type FC }
 import { createPortal } from 'react-dom';
 import { ChevronDown, Hand, Search, Trash2, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useListVirtualizer } from '@/hooks';
 import { Z_INDEX } from '@/styles/zIndex';
 import type { ParticipantInfo } from '@/types/vinteo';
 
 const MAX_INLINE_CHIPS = 4;
-const POPOVER_PAGE_SIZE = 60;
 
 export interface RaiseHandBarProps {
   raisedHands: ParticipantInfo[];
@@ -23,7 +23,6 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
-  const [displayLimit, setDisplayLimit] = useState(POPOVER_PAGE_SIZE);
   const [popoverPos, setPopoverPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
 
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -75,6 +74,19 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
     return out;
   }, [effectiveOpen, deferredSearch, raisedHands]);
 
+  const {
+    containerRef: popoverListRef,
+    isVirtualized: popoverVirtualized,
+    handleScroll: handlePopoverScroll,
+    visibleItems: visiblePopoverRows,
+    topSpacerHeight: popoverTopPad,
+    bottomSpacerHeight: popoverBottomPad,
+  } = useListVirtualizer(filteredHands, {
+    rowHeight: 34,
+    threshold: 25,
+    resetKey: `${effectiveOpen ? '1' : '0'}:${deferredSearch}`,
+  });
+
   if (count === 0) return null;
 
   const togglePopover = () => {
@@ -92,7 +104,6 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
       });
     }
     setSearch('');
-    setDisplayLimit(POPOVER_PAGE_SIZE);
     setPopoverOpen(true);
   };
 
@@ -101,25 +112,23 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
     setPopoverOpen(false);
   };
 
-  const visiblePopoverRows = filteredHands.slice(0, displayLimit);
-
   return (
     <div
       className="ops-panel"
       data-testid="raise-hand-bar"
       style={{
         padding: '4px 8px',
-        minHeight: 34,
+        minHeight: 32,
         display: 'flex',
         alignItems: 'center',
         flexWrap: 'wrap',
         rowGap: 4,
         columnGap: 6,
-        backgroundColor: 'var(--badge-amber-bg)',
+        backgroundColor: 'var(--raised-banner-bg)',
         borderTop: 'none',
         borderLeft: 'none',
         borderRight: 'none',
-        borderBottom: '1px solid var(--badge-amber-border)',
+        borderBottom: '1px solid var(--border-default)',
         boxShadow: 'none',
         flexShrink: 0,
         overflow: 'hidden',
@@ -131,8 +140,8 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
           alignItems: 'center',
           gap: 5,
           fontSize: 11.5,
-          fontWeight: 700,
-          color: 'var(--badge-amber-text)',
+          fontWeight: 600,
+          color: 'var(--text-primary)',
           whiteSpace: 'nowrap',
           flexShrink: 0,
         }}
@@ -166,11 +175,14 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
             >
               <button
                 type="button"
-                className="ops-btn ops-btn--xs ops-btn--amber"
+                className="ops-btn ops-btn--xs"
                 style={{
                   borderTopRightRadius: 0,
                   borderBottomRightRadius: 0,
                   borderRight: 'none',
+                  borderColor: 'var(--border-default)',
+                  backgroundColor: 'var(--surface-panel)',
+                  color: 'var(--text-primary)',
                   justifyContent: 'flex-start',
                   minWidth: 0,
                   maxWidth: 138,
@@ -179,18 +191,21 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
                 title={t('operations.raiseHandChipTitle', { name: label })}
                 onClick={() => onGiveFloor(p.id)}
               >
-                <Hand size={10} style={{ flexShrink: 0 }} />
+                <Hand size={10} color="var(--icon-amber)" style={{ flexShrink: 0 }} />
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
                   {label}
                 </span>
               </button>
               <button
                 type="button"
-                className="ops-btn ops-btn--xs ops-btn--amber"
+                className="ops-btn ops-btn--xs"
                 style={{
                   borderTopLeftRadius: 0,
                   borderBottomLeftRadius: 0,
-                  borderLeft: '1px solid rgba(255, 255, 255, 0.28)',
+                  borderColor: 'var(--border-default)',
+                  borderLeft: '1px solid var(--border-subtle)',
+                  backgroundColor: 'var(--surface-panel)',
+                  color: 'var(--text-muted)',
                   padding: '0 5px',
                   minWidth: 20,
                   flexShrink: 0,
@@ -229,9 +244,9 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
               aria-expanded={effectiveOpen}
               style={{
                 flexShrink: 0,
-                fontWeight: 700,
-                color: 'var(--badge-amber-text)',
-                borderColor: 'var(--badge-amber-border)',
+                fontWeight: 600,
+                color: 'var(--text-secondary)',
+                borderColor: 'var(--border-default)',
                 backgroundColor: 'var(--surface-panel)',
                 gap: 3,
               }}
@@ -249,7 +264,7 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
               className="ops-btn ops-btn--xs ops-btn--ghost"
               style={{
                 flexShrink: 0,
-                color: 'var(--badge-amber-text)',
+                color: 'var(--text-secondary)',
                 padding: '0 6px',
                 gap: 4,
                 fontWeight: 600,
@@ -317,10 +332,7 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
                 style={{ fontSize: 11.5 }}
                 placeholder={t('operations.raiseHandSearchPlaceholder', { count })}
                 value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setDisplayLimit(POPOVER_PAGE_SIZE);
-                }}
+                onChange={(e) => setSearch(e.target.value)}
                 autoFocus
               />
               {search && (
@@ -331,6 +343,8 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
             </div>
 
             <div
+              ref={popoverListRef}
+              onScroll={popoverVirtualized ? handlePopoverScroll : undefined}
               style={{
                 flex: 1,
                 minHeight: 0,
@@ -338,84 +352,77 @@ const RaiseHandBarComponent: FC<RaiseHandBarProps> = ({
                 overflowY: 'auto',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 3,
                 paddingRight: 2,
               }}
             >
-              {visiblePopoverRows.length === 0 ? (
+              {filteredHands.length === 0 ? (
                 <div style={{ padding: 14, textAlign: 'center', fontSize: 11.5, color: 'var(--text-muted)' }}>
                   {t('operations.raiseHandNoMatch')}
                 </div>
               ) : (
                 <>
+                  {popoverTopPad > 0 && <div style={{ height: popoverTopPad, flexShrink: 0 }} aria-hidden="true" />}
                   {visiblePopoverRows.map((p) => {
                     const label = p.name || p.id;
                     return (
-                      <div
-                        key={p.id}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 6,
-                          padding: '4px 6px',
-                          borderRadius: 'var(--radius-sm)',
-                          border: '1px solid var(--border-subtle)',
-                          backgroundColor: 'var(--surface-panel-alt)',
-                        }}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => onGiveFloor(p.id)}
-                          title={t('operations.raiseHandChipTitle', { name: label })}
+                      <div key={p.id} style={{ height: 34, paddingBottom: 4, flexShrink: 0, boxSizing: 'border-box' }}>
+                        <div
                           style={{
-                            flex: 1,
-                            minWidth: 0,
-                            border: 'none',
-                            background: 'transparent',
-                            padding: 0,
+                            height: '100%',
                             display: 'flex',
                             alignItems: 'center',
+                            justifyContent: 'space-between',
                             gap: 6,
-                            cursor: 'pointer',
-                            textAlign: 'left',
-                            color: 'var(--text-primary)',
+                            padding: '0 6px',
+                            borderRadius: 'var(--radius-sm)',
+                            border: '1px solid var(--border-subtle)',
+                            backgroundColor: 'var(--surface-panel-alt)',
                           }}
                         >
-                          <Hand size={11} color="var(--icon-amber)" style={{ flexShrink: 0 }} />
-                          <span
-                            style={{ fontSize: 11.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                            title={label}
+                          <button
+                            type="button"
+                            onClick={() => onGiveFloor(p.id)}
+                            title={t('operations.raiseHandChipTitle', { name: label })}
+                            style={{
+                              flex: 1,
+                              minWidth: 0,
+                              border: 'none',
+                              background: 'transparent',
+                              padding: 0,
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 6,
+                              cursor: 'pointer',
+                              textAlign: 'left',
+                              color: 'var(--text-primary)',
+                            }}
                           >
-                            {label}
-                          </span>
-                          <span className="ops-mono" style={{ fontSize: 10, color: 'var(--text-dim)', flexShrink: 0 }}>
-                            {p.id}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          className="ops-icon-btn"
-                          style={{ width: 20, height: 20, flexShrink: 0 }}
-                          aria-label={t('operations.raiseHandDismissAria', { name: label })}
-                          title={t('operations.raiseHandDismissAria', { name: label })}
-                          onClick={() => onDismissFloor([p.id])}
-                        >
-                          <X size={11} color="var(--icon-red)" />
-                        </button>
+                            <Hand size={11} color="var(--icon-amber)" style={{ flexShrink: 0 }} />
+                            <span
+                              style={{ fontSize: 11.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                              title={label}
+                            >
+                              {label}
+                            </span>
+                            <span className="ops-mono" style={{ fontSize: 10, color: 'var(--text-dim)', flexShrink: 0 }}>
+                              {p.id}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            className="ops-icon-btn"
+                            style={{ width: 20, height: 20, flexShrink: 0 }}
+                            aria-label={t('operations.raiseHandDismissAria', { name: label })}
+                            title={t('operations.raiseHandDismissAria', { name: label })}
+                            onClick={() => onDismissFloor([p.id])}
+                          >
+                            <X size={11} color="var(--icon-red)" />
+                          </button>
+                        </div>
                       </div>
                     );
                   })}
-                  {filteredHands.length > displayLimit && (
-                    <button
-                      type="button"
-                      className="ops-btn ops-btn--xs"
-                      style={{ justifyContent: 'center', marginTop: 2 }}
-                      onClick={() => setDisplayLimit((n) => n + POPOVER_PAGE_SIZE)}
-                    >
-                      {t('operations.raiseHandShowMore', { count: filteredHands.length - displayLimit })}
-                    </button>
-                  )}
+                  {popoverBottomPad > 0 && <div style={{ height: popoverBottomPad, flexShrink: 0 }} aria-hidden="true" />}
                 </>
               )}
             </div>

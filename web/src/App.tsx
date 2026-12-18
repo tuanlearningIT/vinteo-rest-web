@@ -364,10 +364,12 @@ export default function App() {
   const autoOpenedMcuRef = useRef('');
   const directoryRef = useRef(directory);
   const sharedAbRef = useRef(sharedAb);
+  const confsRef = useRef(confs);
   useEffect(() => {
     directoryRef.current = directory;
     sharedAbRef.current = sharedAb;
-  });
+    confsRef.current = confs;
+  }, [directory, sharedAb, confs]);
 
   useEffect(() => {
     writeStorage(LEFT_COLLAPSED_KEY, leftCollapsed ? '1' : '0');
@@ -436,12 +438,12 @@ export default function App() {
       handleCloseCalendar();
       const normalized = vmrAlias.trim();
       if (!normalized) return;
-      const matched = confs.find(
+      const matched = confsRef.current.find(
         (c) => String(c.number || c.id) === normalized || String(c.id) === normalized
       );
       if (matched) selectTab(String(matched.id));
     },
-    [confs, handleCloseCalendar, selectTab]
+    [handleCloseCalendar, selectTab]
   );
 
   const resetLayout = useCallback(() => {
@@ -489,7 +491,7 @@ export default function App() {
         });
       },
       lock: (cid: string) => {
-        const target = confs.find((c) => String(c.id) === String(cid));
+        const target = confsRef.current.find((c) => String(c.id) === String(cid));
         const currentlyLocked = !!(target?.locked || target?.openConference === false);
         setLockTargetConf({
           id: cid,
@@ -511,7 +513,7 @@ export default function App() {
         });
       },
     }),
-    [selectedMcu, activeConfId, confs, run, refreshMcuData, roomStore, openRoomConfigPanel, closeTab, t]
+    [selectedMcu, activeConfId, run, refreshMcuData, roomStore, openRoomConfigPanel, closeTab, t]
   );
 
   const infoConf = useMemo(
@@ -818,7 +820,7 @@ export default function App() {
   }
 
   if (!user) {
-    return <LoginScreen branding={branding} onLogin={login} />;
+    return <LoginScreen branding={branding} theme={theme} onToggleTheme={toggleTheme} onLogin={login} />;
   }
 
   if (!hasPerm('console')) {

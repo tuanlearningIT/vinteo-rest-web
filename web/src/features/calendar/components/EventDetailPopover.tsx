@@ -312,7 +312,7 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
                             <button
                                 type="button"
                                 onClick={() => onOpenRoomNow(event)}
-                                className="h-8 px-2.5 inline-flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white border-0 text-xs font-semibold cursor-pointer"
+                                className="h-8 px-2.5 inline-flex items-center gap-1 bg-[var(--status-success-end)] hover:opacity-90 text-white border-0 text-xs font-semibold cursor-pointer"
                             >
                                 <Play size={12} /> {t('calendar.eventPopover.openRoomNow')}
                             </button>
@@ -357,7 +357,7 @@ export const EventDetailPopover: FC<EventDetailPopoverProps> = ({
                         <button
                             type="button"
                             onClick={() => onDelete(event)}
-                            className="h-8 px-2 inline-flex items-center gap-1 border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 text-xs text-rose-500 cursor-pointer"
+                            className="h-8 px-2 inline-flex items-center gap-1 border border-[var(--badge-red-border)] bg-[var(--badge-red-bg)] hover:opacity-90 text-xs text-[var(--badge-red-text)] cursor-pointer"
                             title={t('calendar.eventPopover.deleteTitle')}
                         >
                             <Trash2 size={12} />

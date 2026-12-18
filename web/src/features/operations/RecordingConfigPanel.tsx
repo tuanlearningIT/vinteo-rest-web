@@ -162,7 +162,7 @@ export const RecordingConfigPanel: FC<RecordingConfigPanelProps> = ({
           {onToggleRecording && (
             <button
               type="button"
-              className={`ops-btn ops-btn--xs ${isRecording ? 'ops-btn--danger' : 'ops-btn--red-soft'}`}
+              className={`ops-btn ops-btn--xs ${isRecording ? 'ops-btn--red-tint' : 'ops-btn--red-soft'}`}
               disabled={!conf.active || pendingToggle}
               title={!conf.active ? t('operations.recording.inactiveHint') : undefined}
               onClick={() => void onToggleRecording(!isRecording)}

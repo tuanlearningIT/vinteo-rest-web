@@ -326,7 +326,21 @@ const ParticipantGroupPanelComponent: FC<ParticipantGroupPanelProps> = ({
     viewportHRef.current = viewportH;
     visibleLenRef.current = visible.length;
     scrollKeyRef.current = scrollKey;
-  });
+  }, [
+    parts,
+    visibleIds,
+    selSet,
+    selParts,
+    cellIdxMap,
+    pinnedCellIdxMap,
+    cells,
+    pinnedCells,
+    totalSlots,
+    currentConfId,
+    viewportH,
+    visible.length,
+    scrollKey,
+  ]);
 
   const toggleAll = () => {
     if (allChecked) setSelParts((cur) => cur.filter((id) => !visibleIdSet.has(id)));

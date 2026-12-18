@@ -261,7 +261,7 @@ export const ParticipantRow: FC<ParticipantRowProps> = memo(
               <span style={{ display: 'inline-flex', alignItems: 'stretch', flexShrink: 0 }}>
                 <button
                   type="button"
-                  className="ops-btn ops-btn--xs ops-btn--amber"
+                  className="ops-btn ops-btn--xs ops-btn--amber-tint"
                   style={{
                     height: 18,
                     padding: '0 4px',
@@ -276,18 +276,18 @@ export const ParticipantRow: FC<ParticipantRowProps> = memo(
                     onRowAction('giveFloor', [p.id], true);
                   }}
                 >
-                  <Hand size={10} />
+                  <Hand size={10} color="var(--icon-amber)" />
                 </button>
                 <button
                   type="button"
-                  className="ops-btn ops-btn--xs ops-btn--amber"
+                  className="ops-btn ops-btn--xs ops-btn--amber-tint"
                   style={{
                     height: 18,
                     padding: '0 3px',
                     fontSize: 10,
                     borderTopLeftRadius: 0,
                     borderBottomLeftRadius: 0,
-                    borderLeft: '1px solid rgba(255, 255, 255, 0.28)',
+                    borderLeft: '1px solid var(--badge-amber-border)',
                   }}
                   aria-label={t('participants.dismissFloorAria', { name: p.name || p.id })}
                   title={t('participants.dismissFloorTitle')}
@@ -296,7 +296,7 @@ export const ParticipantRow: FC<ParticipantRowProps> = memo(
                     onRowAction('dismissFloor', [p.id], false);
                   }}
                 >
-                  <X size={9} />
+                  <X size={9} color="var(--text-muted)" />
                 </button>
               </span>
             )}
@@ -433,8 +433,7 @@ export const ParticipantRow: FC<ParticipantRowProps> = memo(
                     ...styles.rowActBtn,
                     ...(p.isLecturer
                       ? {
-                          color: 'var(--badge-amber-text)',
-                          borderColor: 'var(--badge-amber-border)',
+                          borderColor: 'var(--icon-amber)',
                         }
                       : undefined),
                   }}
@@ -444,7 +443,11 @@ export const ParticipantRow: FC<ParticipantRowProps> = memo(
                     onRowAction('lecturer', [p.id], !p.isLecturer);
                   }}
                 >
-                  <Star size={12} color="var(--icon-amber)" fill={p.isLecturer ? 'var(--icon-amber)' : 'none'} />
+                  <Star
+                    size={12}
+                    color={p.isLecturer ? 'var(--icon-amber)' : 'var(--text-dim)'}
+                    fill="none"
+                  />
                 </button>
                 <button type="button" className="ops-icon-btn" disabled={isPending} style={{ ...styles.rowActBtn, ...(!m.mic ? styles.rowActOff : {}) }} title={m.mic ? t('participants.micOnTitle') : t('participants.micOffTitle')} onClick={() => onRowAction('mic', [p.id], !m.mic)}>
                   {m.mic ? <Mic size={12} color="var(--icon-emerald)" /> : <MicOff size={12} />}

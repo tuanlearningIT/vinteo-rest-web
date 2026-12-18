@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
+import { useListVirtualizer } from '@/hooks';
 import { useViewportTier } from '@/hooks/useViewportTier';
 import { translateRole } from '@/i18n';
 import { STORAGE_KEYS, type AdminModuleKey, type AlertItem, type AuthUser, type BrandingConfig, type Permission, type ThemeMode } from '@/types/vinteo';
@@ -98,6 +99,19 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
   const [openMenu, setOpenMenu] = useState<MenuKey>(null);
   const [zoom, setZoom] = useState<string>(loadSavedZoom);
   const barRef = useRef<HTMLElement | null>(null);
+
+  const {
+    containerRef: alertsListRef,
+    isVirtualized: alertsVirtualized,
+    handleScroll: handleAlertsScroll,
+    visibleItems: visibleAlerts,
+    topSpacerHeight: alertsTopPad,
+    bottomSpacerHeight: alertsBottomPad,
+  } = useListVirtualizer(alerts, {
+    rowHeight: 54,
+    threshold: 25,
+    resetKey: openMenu === 'alerts' ? 'open' : 'closed',
+  });
 
   useEffect(() => {
     applyZoom(zoom);
@@ -382,38 +396,54 @@ const AppHeaderComponent: FC<AppHeaderProps> = ({
                   </button>
                 </div>
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 5, maxHeight: 300, overflowY: 'auto' }}>
+              <div
+                ref={alertsListRef}
+                onScroll={alertsVirtualized ? handleAlertsScroll : undefined}
+                style={{ display: 'flex', flexDirection: 'column', maxHeight: 300, overflowY: 'auto' }}
+              >
                 {alerts.length === 0 ? (
                   <div style={{ padding: '18px 8px', textAlign: 'center', fontSize: 12, color: 'var(--text-muted)' }}>
                     {t('header.noAlerts')}
                   </div>
                 ) : (
-                  alerts.slice(0, 40).map((al) => (
-                    <div
-                      key={al.id}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 8,
-                        padding: '6px 9px',
-                        backgroundColor: 'var(--surface-sub)',
-                        borderLeft: `3px solid ${
-                          al.level === 'error'
-                            ? 'var(--status-danger)'
-                            : al.level === 'warn'
-                              ? 'var(--status-warning)'
-                              : 'var(--status-info)'
-                        }`,
-                      }}
-                    >
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-primary)' }}>{al.text}</div>
-                        <div className="ops-mono" style={{ fontSize: 10, color: 'var(--text-dim)', marginTop: 2 }}>
-                          {formatTimeVi(al.ts)}
+                  <>
+                    {alertsTopPad > 0 && <div style={{ height: alertsTopPad, flexShrink: 0 }} aria-hidden="true" />}
+                    {visibleAlerts.map((al) => (
+                      <div key={al.id} style={{ height: 54, paddingBottom: 4, boxSizing: 'border-box', flexShrink: 0 }}>
+                        <div
+                          style={{
+                            height: '100%',
+                            boxSizing: 'border-box',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            padding: '5px 9px',
+                            backgroundColor: 'var(--surface-sub)',
+                            borderLeft: `3px solid ${
+                              al.level === 'error'
+                                ? 'var(--status-danger)'
+                                : al.level === 'warn'
+                                  ? 'var(--status-warning)'
+                                  : 'var(--status-info)'
+                            }`,
+                          }}
+                        >
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div
+                              style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                              title={al.text}
+                            >
+                              {al.text}
+                            </div>
+                            <div className="ops-mono" style={{ fontSize: 10, color: 'var(--text-dim)', marginTop: 2 }}>
+                              {formatTimeVi(al.ts)}
+                            </div>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))
+                    ))}
+                    {alertsBottomPad > 0 && <div style={{ height: alertsBottomPad, flexShrink: 0 }} aria-hidden="true" />}
+                  </>
                 )}
               </div>
             </div>

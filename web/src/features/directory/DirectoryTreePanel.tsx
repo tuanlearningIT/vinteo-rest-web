@@ -97,16 +97,27 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
       const startX = e.clientX;
       const startW = hierarchyWidth;
       let latest = startW;
+      let rafId = 0;
 
       document.body.style.cursor = 'col-resize';
       document.body.style.userSelect = 'none';
 
       const onMove = (ev: PointerEvent) => {
         latest = Math.max(90, Math.min(360, Math.round(startW + (ev.clientX - startX) / zoom)));
-        setHierarchyWidth(latest);
+        if (rafId === 0) {
+          rafId = window.requestAnimationFrame(() => {
+            rafId = 0;
+            setHierarchyWidth(latest);
+          });
+        }
       };
 
       const finish = () => {
+        if (rafId !== 0) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        setHierarchyWidth(latest);
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', finish);
         window.removeEventListener('pointercancel', finish);
@@ -326,8 +337,69 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
     bottomSpacerHeight: dirBottomPad,
   } = useListVirtualizer(selectedItems, {
     rowHeight: 26,
-    threshold: 80,
+    threshold: 30,
     resetKey: `${effectiveNodeId}:${deferredQuery}`,
+  });
+
+  const isItemDialable = useCallback(
+    (it: FolderItem) => {
+      const canon = canonicalCallTargetId(it.address);
+      return (
+        !effectiveOnlineSet.has(it.address) &&
+        !effectiveOnlineSet.has(canon) &&
+        !(callingIds && (callingIds.has(it.address) || callingIds.has(canon)))
+      );
+    },
+    [callingIds, effectiveOnlineSet]
+  );
+
+  type HierarchyRow =
+    | { kind: 'ab'; key: string; node: AddressTreeNode }
+    | { kind: 'conf'; key: string; gNode: ConferenceGroupNode; depth: number; count: number }
+    | { kind: 'folder'; key: string; folder: (typeof folders)[number] };
+
+  const hierarchyRows = useMemo<HierarchyRow[]>(() => {
+    const rows: HierarchyRow[] = [];
+    const walkAb = (nodes: AddressTreeNode[]) => {
+      for (const node of nodes) {
+        const fid = `abg_${node.group.id}`;
+        rows.push({ kind: 'ab', key: fid, node });
+        if (!collapsedFolders[fid] && node.children.length > 0) {
+          walkAb(node.children);
+        }
+      }
+    };
+    walkAb(abTree.roots);
+
+    const walkConf = (nodes: ConferenceGroupNode[], depth: number) => {
+      for (const gNode of nodes) {
+        const gid = `cgrp_${gNode.id}`;
+        const count = groupMemberItems.get(gid)?.items.length ?? 0;
+        rows.push({ kind: 'conf', key: gid, gNode, depth, count });
+        if (!collapsedFolders[gid] && gNode.children?.length) {
+          walkConf(gNode.children, depth + 1);
+        }
+      }
+    };
+    walkConf(groups, 0);
+
+    for (const folder of folders) {
+      rows.push({ kind: 'folder', key: folder.id, folder });
+    }
+    return rows;
+  }, [abTree.roots, collapsedFolders, folders, groupMemberItems, groups]);
+
+  const {
+    containerRef: hierListRef,
+    isVirtualized: hierVirtualized,
+    handleScroll: handleHierScroll,
+    visibleItems: visibleHierRows,
+    topSpacerHeight: hierTopPad,
+    bottomSpacerHeight: hierBottomPad,
+  } = useListVirtualizer(hierarchyRows, {
+    rowHeight: 24,
+    threshold: 35,
+    resetKey: deferredQuery,
   });
 
   return (
@@ -358,6 +430,8 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
             <span>{t('directory.hierarchyTitle')}</span>
           </div>
           <div
+            ref={hierListRef}
+            onScroll={hierVirtualized ? handleHierScroll : undefined}
             style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '2px 0' }}
             onContextMenu={(e) => {
               if ((e.target as HTMLElement).closest('.rmx-tree-header')) return;
@@ -371,205 +445,184 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
               ]);
             }}
           >
-            {abTree.roots.map((rootNode) => {
-              const renderTreeNode = (node: AddressTreeNode) => {
-                const fid = `abg_${node.group.id}`;
+            {hierTopPad > 0 && <div style={{ height: hierTopPad, flexShrink: 0 }} aria-hidden="true" />}
+            {visibleHierRows.map((row) => {
+              if (row.kind === 'ab') {
+                const { node, key: fid } = row;
                 const isCollapsed = !!collapsedFolders[fid];
                 const isSel = effectiveNodeId === fid;
                 const branchItems = abBranchItemsMap.get(fid) ?? [];
-                const dialableBranch = branchItems.filter((it) => {
-                  const canon = canonicalCallTargetId(it.address);
-                  return (
-                    !effectiveOnlineSet.has(it.address) &&
-                    !effectiveOnlineSet.has(canon) &&
-                    !(callingIds && (callingIds.has(it.address) || callingIds.has(canon)))
-                  );
-                });
-                const canDragBranch = !!conf?.active && !touchMode && dialableBranch.length > 0;
+                const canCheckDialable = !!conf?.active && branchItems.length > 0;
+                const hasDialableBranch = canCheckDialable && branchItems.some(isItemDialable);
+                const canDragBranch = hasDialableBranch && !touchMode;
                 return (
-                  <div key={fid}>
-                    <div
-                      className={`rmx-tree-header${isSel ? ' rmx-row--selected' : ''}`}
-                      draggable={canDragBranch}
-                      style={{
-                        paddingLeft: 4 + node.depth * 10,
-                        paddingRight: 4,
-                        height: 24,
-                        cursor: canDragBranch ? 'grab' : 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 3,
-                      }}
-                      onClick={() => setSelectedNodeId(fid)}
-                      onDoubleClick={() => setCollapsedFolders((m) => ({ ...m, [fid]: !m[fid] }))}
-                      onContextMenu={(e) => {
+                  <div
+                    key={fid}
+                    className={`rmx-tree-header${isSel ? ' rmx-row--selected' : ''}`}
+                    draggable={canDragBranch}
+                    style={{
+                      paddingLeft: 4 + node.depth * 10,
+                      paddingRight: 4,
+                      height: 24,
+                      cursor: canDragBranch ? 'grab' : 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 3,
+                    }}
+                    onClick={() => setSelectedNodeId(fid)}
+                    onDoubleClick={() => setCollapsedFolders((m) => ({ ...m, [fid]: !m[fid] }))}
+                    onContextMenu={(e) => {
+                      e.stopPropagation();
+                      const dialableBranch = canCheckDialable ? branchItems.filter(isItemDialable) : [];
+                      openMenu(
+                        e,
+                        buildAddressBookGroupMenuItems(node.group, !!conf?.active, dialableBranch.length, {
+                          onDialGroup: () => {
+                            dialableBranch.forEach((it) => onDialAddress?.(it.address, it.protocol));
+                          },
+                          onNewSubgroup: () =>
+                            setGroupPrompt({
+                              scope: 'ab',
+                              mode: 'create',
+                              parentId: node.group.id,
+                              title: t('directory.addSubgroupTitle', { name: node.group.name }),
+                            }),
+                          onRename: () =>
+                            setGroupPrompt({
+                              scope: 'ab',
+                              mode: 'rename',
+                              id: node.group.id,
+                              parentId: node.group.parentId ?? null,
+                              initial: node.group.name,
+                              title: t('directory.renameGroupTitle'),
+                            }),
+                          onDelete: () => setConfirmDel({ kind: 'ab-group', id: node.group.id, name: node.group.name }),
+                        })
+                      );
+                    }}
+                    onDragStart={(e) => {
+                      const dialableBranch = canDragBranch ? branchItems.filter(isItemDialable) : [];
+                      if (dialableBranch.length === 0) {
+                        e.preventDefault();
+                        return;
+                      }
+                      setDrag(e, {
+                        kind: 'folder',
+                        label: node.group.name,
+                        items: dialableBranch.map((it) => ({
+                          kind: it.kind,
+                          address: it.address,
+                          protocol: it.protocol,
+                          label: it.name,
+                        })),
+                      });
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="ops-btn ops-btn--xs ops-btn--ghost"
+                      style={{ width: 14, height: 14, padding: 0, flexShrink: 0 }}
+                      onClick={(e) => {
                         e.stopPropagation();
-                        openMenu(
-                          e,
-                          buildAddressBookGroupMenuItems(node.group, !!conf?.active, dialableBranch.length, {
-                            onDialGroup: () => {
-                              dialableBranch.forEach((it) => onDialAddress?.(it.address, it.protocol));
-                            },
-                            onNewSubgroup: () =>
-                              setGroupPrompt({
-                                scope: 'ab',
-                                mode: 'create',
-                                parentId: node.group.id,
-                                title: t('directory.addSubgroupTitle', { name: node.group.name }),
-                              }),
-                            onRename: () =>
-                              setGroupPrompt({
-                                scope: 'ab',
-                                mode: 'rename',
-                                id: node.group.id,
-                                parentId: node.group.parentId ?? null,
-                                initial: node.group.name,
-                                title: t('directory.renameGroupTitle'),
-                              }),
-                            onDelete: () => setConfirmDel({ kind: 'ab-group', id: node.group.id, name: node.group.name }),
-                          })
-                        );
-                      }}
-                      onDragStart={(e) => {
-                        if (!canDragBranch) {
-                          e.preventDefault();
-                          return;
-                        }
-                        setDrag(e, {
-                          kind: 'folder',
-                          label: node.group.name,
-                          items: dialableBranch.map((it) => ({
-                            kind: it.kind,
-                            address: it.address,
-                            protocol: it.protocol,
-                            label: it.name,
-                          })),
-                        });
+                        setCollapsedFolders((m) => ({ ...m, [fid]: !m[fid] }));
                       }}
                     >
-                      <button
-                        type="button"
-                        className="ops-btn ops-btn--xs ops-btn--ghost"
-                        style={{ width: 14, height: 14, padding: 0, flexShrink: 0 }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setCollapsedFolders((m) => ({ ...m, [fid]: !m[fid] }));
-                        }}
-                      >
-                        {node.children.length > 0 ? (isCollapsed ? <ChevronRight size={10} /> : <ChevronDown size={10} />) : null}
-                      </button>
-                      {isCollapsed ? (
-                        <Folder size={11} color="var(--icon-amber)" />
-                      ) : (
-                        <FolderOpen size={11} color="var(--icon-amber)" />
-                      )}
-                      <span
-                        style={{ flex: 1, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                        title={node.group.name}
-                      >
-                        {node.group.name}
-                      </span>
-                      <span className="ops-mono" style={{ fontSize: 9.5, color: 'var(--text-dim)' }}>{node.allEntries.length}</span>
-                    </div>
-                    {!isCollapsed && node.children.map(renderTreeNode)}
+                      {node.children.length > 0 ? (isCollapsed ? <ChevronRight size={10} /> : <ChevronDown size={10} />) : null}
+                    </button>
+                    {isCollapsed ? (
+                      <Folder size={11} color="var(--icon-amber)" />
+                    ) : (
+                      <FolderOpen size={11} color="var(--icon-amber)" />
+                    )}
+                    <span
+                      style={{ flex: 1, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                      title={node.group.name}
+                    >
+                      {node.group.name}
+                    </span>
+                    <span className="ops-mono" style={{ fontSize: 9.5, color: 'var(--text-dim)' }}>{node.allEntries.length}</span>
                   </div>
                 );
-              };
-              return renderTreeNode(rootNode);
-            })}
+              }
 
-            {groups.map((grp) => {
-              const renderGroupNode = (gNode: ConferenceGroupNode, depth: number) => {
-                const gid = `cgrp_${gNode.id}`;
+              if (row.kind === 'conf') {
+                const { gNode, depth, count, key: gid } = row;
                 const isCollapsed = !!collapsedFolders[gid];
                 const isSel = effectiveNodeId === gid;
-                const info = groupMemberItems.get(gid);
-                const count = info?.items.length ?? 0;
                 const canDragGrp = !!conf?.active && !touchMode && count > 0;
                 return (
-                  <div key={gid}>
-                    <div
-                      className={`rmx-tree-header${isSel ? ' rmx-row--selected' : ''}`}
-                      draggable={canDragGrp}
-                      style={{ paddingLeft: 4 + depth * 10, paddingRight: 4, height: 24, cursor: canDragGrp ? 'grab' : 'pointer', display: 'flex', alignItems: 'center', gap: 3 }}
-                      onClick={() => setSelectedNodeId(gid)}
-                      onContextMenu={(e) => {
+                  <div
+                    key={gid}
+                    className={`rmx-tree-header${isSel ? ' rmx-row--selected' : ''}`}
+                    draggable={canDragGrp}
+                    style={{ paddingLeft: 4 + depth * 10, paddingRight: 4, height: 24, cursor: canDragGrp ? 'grab' : 'pointer', display: 'flex', alignItems: 'center', gap: 3 }}
+                    onClick={() => setSelectedNodeId(gid)}
+                    onContextMenu={(e) => {
+                      e.stopPropagation();
+                      openMenu(
+                        e,
+                        buildAddressBookGroupMenuItems({ id: gNode.id, name: gNode.name }, !!conf?.active, count, {
+                          onDialGroup: () => onInviteGroup?.(gNode.id, gNode.name),
+                          onNewSubgroup: () =>
+                            setGroupPrompt({
+                              scope: 'conf',
+                              mode: 'create',
+                              parentId: gNode.id,
+                              title: t('directory.addSubgroupTitle', { name: gNode.name }),
+                            }),
+                          onRename: () =>
+                            setGroupPrompt({
+                              scope: 'conf',
+                              mode: 'rename',
+                              id: gNode.id,
+                              initial: gNode.name,
+                              title: t('directory.renameGenericTitle'),
+                            }),
+                          ...(!gNode.auto
+                            ? { onDelete: () => setConfirmDel({ kind: 'conf-group', id: gNode.id, name: gNode.name }) }
+                            : {}),
+                        })
+                      );
+                    }}
+                    onDragStart={(e) => {
+                      if (!canDragGrp) {
+                        e.preventDefault();
+                        return;
+                      }
+                      setDrag(e, { kind: 'group', id: gNode.id, label: gNode.name });
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="ops-btn ops-btn--xs ops-btn--ghost"
+                      style={{ width: 14, height: 14, padding: 0, flexShrink: 0 }}
+                      onClick={(e) => {
                         e.stopPropagation();
-                        openMenu(
-                          e,
-                          buildAddressBookGroupMenuItems({ id: gNode.id, name: gNode.name }, !!conf?.active, count, {
-                            onDialGroup: () => onInviteGroup?.(gNode.id, gNode.name),
-                            onNewSubgroup: () =>
-                              setGroupPrompt({
-                                scope: 'conf',
-                                mode: 'create',
-                                parentId: gNode.id,
-                                title: t('directory.addSubgroupTitle', { name: gNode.name }),
-                              }),
-                            onRename: () =>
-                              setGroupPrompt({
-                                scope: 'conf',
-                                mode: 'rename',
-                                id: gNode.id,
-                                initial: gNode.name,
-                                title: t('directory.renameGenericTitle'),
-                              }),
-                            ...(!gNode.auto
-                              ? { onDelete: () => setConfirmDel({ kind: 'conf-group', id: gNode.id, name: gNode.name }) }
-                              : {}),
-                          })
-                        );
-                      }}
-                      onDragStart={(e) => {
-                        if (!canDragGrp) {
-                          e.preventDefault();
-                          return;
-                        }
-                        setDrag(e, { kind: 'group', id: gNode.id, label: gNode.name });
+                        setCollapsedFolders((m) => ({ ...m, [gid]: !m[gid] }));
                       }}
                     >
-                      <button
-                        type="button"
-                        className="ops-btn ops-btn--xs ops-btn--ghost"
-                        style={{ width: 14, height: 14, padding: 0, flexShrink: 0 }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setCollapsedFolders((m) => ({ ...m, [gid]: !m[gid] }));
-                        }}
-                      >
-                        {gNode.children?.length ? (isCollapsed ? <ChevronRight size={10} /> : <ChevronDown size={10} />) : null}
-                      </button>
-                      {isCollapsed ? (
-                        <Folder size={11} color="var(--icon-amber)" />
-                      ) : (
-                        <FolderOpen size={11} color="var(--icon-amber)" />
-                      )}
-                      <span
-                        style={{ flex: 1, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                        title={gNode.name}
-                      >
-                        {gNode.name}
-                      </span>
-                      <span className="ops-mono" style={{ fontSize: 9.5, color: 'var(--text-dim)' }}>{count}</span>
-                    </div>
-                    {!isCollapsed && gNode.children?.map((ch) => renderGroupNode(ch, depth + 1))}
+                      {gNode.children?.length ? (isCollapsed ? <ChevronRight size={10} /> : <ChevronDown size={10} />) : null}
+                    </button>
+                    {isCollapsed ? (
+                      <Folder size={11} color="var(--icon-amber)" />
+                    ) : (
+                      <FolderOpen size={11} color="var(--icon-amber)" />
+                    )}
+                    <span
+                      style={{ flex: 1, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                      title={gNode.name}
+                    >
+                      {gNode.name}
+                    </span>
+                    <span className="ops-mono" style={{ fontSize: 9.5, color: 'var(--text-dim)' }}>{count}</span>
                   </div>
                 );
-              };
-              return renderGroupNode(grp, 0);
-            })}
+              }
 
-            {folders.map((folder) => {
+              const { folder } = row;
               const isSel = effectiveNodeId === folder.id;
-              const dialableFolder = folder.items.filter((it) => {
-                const canon = canonicalCallTargetId(it.address);
-                return (
-                  !effectiveOnlineSet.has(it.address) &&
-                  !effectiveOnlineSet.has(canon) &&
-                  !(callingIds && (callingIds.has(it.address) || callingIds.has(canon)))
-                );
-              });
-              const canDragFolder = folder.id !== 'ab_other' && !!conf?.active && !touchMode && dialableFolder.length > 0;
+              const canCheckFolder = folder.id !== 'ab_other' && !!conf?.active && folder.items.length > 0;
+              const canDragFolder = canCheckFolder && !touchMode && folder.items.some(isItemDialable);
               return (
                 <div
                   key={folder.id}
@@ -578,7 +631,8 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                   style={{ paddingLeft: 4, paddingRight: 4, height: 24, cursor: canDragFolder ? 'grab' : 'pointer', display: 'flex', alignItems: 'center', gap: 3 }}
                   onClick={() => setSelectedNodeId(folder.id)}
                   onDragStart={(e) => {
-                    if (!canDragFolder) {
+                    const dialableFolder = canDragFolder ? folder.items.filter(isItemDialable) : [];
+                    if (dialableFolder.length === 0) {
                       e.preventDefault();
                       return;
                     }
@@ -608,6 +662,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                       ]);
                       return;
                     }
+                    const dialableFolder = canCheckFolder ? folder.items.filter(isItemDialable) : [];
                     const baseItems = buildAddressBookGroupMenuItems(
                       { id: folder.id, name: folder.name },
                       !!conf?.active,
@@ -640,6 +695,7 @@ const DirectoryTreePanelComponent: FC<DirectoryTreePanelProps> = ({
                 </div>
               );
             })}
+            {hierBottomPad > 0 && <div style={{ height: hierBottomPad, flexShrink: 0 }} aria-hidden="true" />}
           </div>
         </div>
 

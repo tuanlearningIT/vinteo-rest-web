@@ -296,9 +296,9 @@ export const CalendarSidebar: FC<CalendarSidebarProps> = ({
                                                         <span
                                                             className={`w-2 h-2 shrink-0 cal-round ${
                                                                 vmr.liveStatus === 'live'
-                                                                    ? 'bg-emerald-500'
+                                                                    ? 'bg-[var(--status-success)]'
                                                                     : vmr.liveStatus === 'ready'
-                                                                        ? 'bg-amber-400'
+                                                                        ? 'bg-[var(--status-warning)]'
                                                                         : 'bg-zinc-500/50'
                                                             }`}
                                                             title={
@@ -313,12 +313,12 @@ export const CalendarSidebar: FC<CalendarSidebarProps> = ({
                                                     <div className="flex items-center gap-1.5 text-[10px] font-mono tabular-nums text-[var(--cal-text-dim)]">
                                                         <span>{vmr.alias}</span>
                                                         {vmr.liveStatus === 'live' && (
-                                                            <span className="text-emerald-500 font-semibold">
+                                                            <span className="text-[var(--badge-emerald-text)] font-semibold">
                                                                 {t('calendar.sidebar.vmrStatusLiveInline', { count: vmr.activeParticipants })}
                                                             </span>
                                                         )}
                                                         {vmr.liveStatus === 'ready' && (
-                                                            <span className="text-amber-500 font-semibold">
+                                                            <span className="text-[var(--badge-amber-text)] font-semibold">
                                                                 {t('calendar.sidebar.vmrStatusReady')}
                                                             </span>
                                                         )}
@@ -545,7 +545,7 @@ export const CalendarSidebar: FC<CalendarSidebarProps> = ({
 
                 {/* Bottom Status Bar */}
                 <div className="px-2.5 py-2 border-t border-[var(--cal-border)] bg-[var(--cal-cell-muted)] flex items-center gap-2 text-[11px] text-[var(--cal-text-muted)]">
-                    <span className="w-2 h-2 bg-emerald-500 cal-round shrink-0" />
+                    <span className="w-2 h-2 bg-[var(--status-success)] cal-round shrink-0" />
                     <span className="truncate">{t('calendar.sidebar.engineLabel')}</span>
                 </div>
             </div>

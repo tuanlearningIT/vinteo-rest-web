@@ -1,11 +1,11 @@
-import { memo, useState, type FC } from 'react';
+import { memo, useMemo, useState, type FC } from 'react';
 import { Check, FileText, Play } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ContextMenu, useContextMenu } from '@/components/context-menu';
 import { buildTemplateMenuItems } from '@/components/context-menu/contextMenuActions';
 import { DirectoryTreePanel } from '@/features/directory';
 import { LiveMonitorPanel } from '@/features/monitor';
-import { usePaneHeight } from '@/hooks';
+import { useListVirtualizer, usePaneHeight } from '@/hooks';
 import { translateMosaic } from '@/i18n';
 import {
   MONITOR_RESIZE_BOUNDS,
@@ -85,6 +85,27 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
 
   const totalContacts = (sharedAddressbook?.entries?.length || 0) + directory.length + groups.length;
 
+  const confById = useMemo(() => {
+    const map = new Map<string, ConferenceSummary>();
+    for (let i = 0; i < confs.length; i++) {
+      map.set(String(confs[i].id), confs[i]);
+    }
+    return map;
+  }, [confs]);
+
+  const {
+    containerRef: tplListRef,
+    isVirtualized: tplVirtualized,
+    handleScroll: handleTplScroll,
+    visibleItems: visibleTemplates,
+    topSpacerHeight: tplTopPad,
+    bottomSpacerHeight: tplBottomPad,
+  } = useListVirtualizer(templates, {
+    rowHeight: 46,
+    threshold: 30,
+    resetKey: `${mcuId}:${tab}`,
+  });
+
   return (
     <aside className="cockpit-right">
       <LiveMonitorPanel mcuId={mcuId} confId={confId} conf={conf} videoHeight={monitorHeight ?? undefined} backgroundUrl={backgroundUrl} run={run} />
@@ -157,94 +178,103 @@ const RightStudioRailComponent: FC<RightStudioRailProps> = ({
         )}
 
         {tab === 'templates' && (
-          <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 6, display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <div
+            ref={tplListRef}
+            onScroll={tplVirtualized ? handleTplScroll : undefined}
+            style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 6, display: 'flex', flexDirection: 'column' }}
+          >
             {templates.length === 0 ? (
               <div style={{ padding: '18px 10px', textAlign: 'center', fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
                 {t('room.emptyTemplatesHint')}
               </div>
             ) : (
-              templates.map((tpl) => {
-                const layoutLabel = translateMosaic(tpl.mosaic);
-                const targetConfId = tpl.conf || confId;
-                const sameMcu = !tpl.mcu || tpl.mcu === mcuId;
-                const targetConf = sameMcu
-                  ? confs.find((c) => String(c.id) === String(targetConfId)) ||
-                    (String(targetConfId) === String(confId) ? conf : null)
-                  : null;
-                const isRoomRunning = !!targetConf?.active;
-                const isStarting = runningTplId === tpl.id;
-                const disabled = isRoomRunning || isStarting;
-                return (
-                  <div
-                    key={tpl.id}
-                    className="rmx-entry-row"
-                    onContextMenu={(e) => {
-                      openMenu(
-                        e,
-                        buildTemplateMenuItems(tpl, !disabled && !!onRunTemplate, {
-                          onApply: () => {
-                            if (disabled || !onRunTemplate) return;
-                            setRunningTplId(tpl.id);
-                            void Promise.resolve(onRunTemplate(tpl)).finally(() =>
-                              setRunningTplId((cur) => (cur === tpl.id ? null : cur))
-                            );
-                          },
-                        })
-                      );
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}>
-                      <FileText size={12} color="var(--icon-indigo)" />
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                          <span
-                            style={{ fontSize: 11.5, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                            title={tpl.name}
-                          >
-                            {tpl.name}
-                          </span>
-                        </div>
-                        <div
-                          className="ops-mono"
-                          style={{ fontSize: 10, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                          title={t('room.templateRoomLine', { room: tpl.conf || t('room.templateRoomCurrent'), layout: layoutLabel })}
-                        >
-                          {t('room.templateRoomLine', { room: tpl.conf || t('room.templateRoomCurrent'), layout: layoutLabel })}
-                        </div>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className={`ops-btn ops-btn--xs ${isRoomRunning ? 'ops-btn--emerald-soft' : 'ops-btn--primary'}`}
-                      disabled={disabled}
-                      title={
-                        isRoomRunning
-                          ? t('room.templateRunningTitle', { room: targetConf?.number || targetConfId })
-                          : t('room.templateRunTitle', { name: tpl.name })
-                      }
-                      onClick={async () => {
-                        if (disabled || !onRunTemplate) return;
-                        setRunningTplId(tpl.id);
-                        try {
-                          await onRunTemplate(tpl);
-                        } finally {
-                          setRunningTplId((cur) => (cur === tpl.id ? null : cur));
-                        }
+              <>
+                {tplTopPad > 0 && <div style={{ height: tplTopPad, flexShrink: 0 }} aria-hidden="true" />}
+                {visibleTemplates.map((tpl) => {
+                  const layoutLabel = translateMosaic(tpl.mosaic);
+                  const targetConfId = tpl.conf || confId;
+                  const sameMcu = !tpl.mcu || tpl.mcu === mcuId;
+                  const targetConf = sameMcu
+                    ? confById.get(String(targetConfId)) ||
+                      (String(targetConfId) === String(confId) ? conf : null)
+                    : null;
+                  const isRoomRunning = !!targetConf?.active;
+                  const isStarting = runningTplId === tpl.id;
+                  const disabled = isRoomRunning || isStarting;
+                  return (
+                    <div
+                      key={tpl.id}
+                      className="rmx-entry-row"
+                      style={{ height: 46, boxSizing: 'border-box', padding: '0 8px' }}
+                      onContextMenu={(e) => {
+                        openMenu(
+                          e,
+                          buildTemplateMenuItems(tpl, !disabled && !!onRunTemplate, {
+                            onApply: () => {
+                              if (disabled || !onRunTemplate) return;
+                              setRunningTplId(tpl.id);
+                              void Promise.resolve(onRunTemplate(tpl)).finally(() =>
+                                setRunningTplId((cur) => (cur === tpl.id ? null : cur))
+                              );
+                            },
+                          })
+                        );
                       }}
                     >
-                      {isRoomRunning ? (
-                        <>
-                          <Check size={10} /> {t('room.templateRunningBtn')}
-                        </>
-                      ) : (
-                        <>
-                          <Play size={10} /> {isStarting ? t('room.templateStartingBtn') : t('room.templateRunBtn')}
-                        </>
-                      )}
-                    </button>
-                  </div>
-                );
-              })
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}>
+                        <FileText size={12} color="var(--icon-indigo)" style={{ flexShrink: 0 }} />
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                            <span
+                              style={{ fontSize: 11.5, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                              title={tpl.name}
+                            >
+                              {tpl.name}
+                            </span>
+                          </div>
+                          <div
+                            className="ops-mono"
+                            style={{ fontSize: 10, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                            title={t('room.templateRoomLine', { room: tpl.conf || t('room.templateRoomCurrent'), layout: layoutLabel })}
+                          >
+                            {t('room.templateRoomLine', { room: tpl.conf || t('room.templateRoomCurrent'), layout: layoutLabel })}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className={`ops-btn ops-btn--xs ${isRoomRunning ? 'ops-btn--emerald-soft' : 'ops-btn--primary'}`}
+                        disabled={disabled}
+                        title={
+                          isRoomRunning
+                            ? t('room.templateRunningTitle', { room: targetConf?.number || targetConfId })
+                            : t('room.templateRunTitle', { name: tpl.name })
+                        }
+                        onClick={async () => {
+                          if (disabled || !onRunTemplate) return;
+                          setRunningTplId(tpl.id);
+                          try {
+                            await onRunTemplate(tpl);
+                          } finally {
+                            setRunningTplId((cur) => (cur === tpl.id ? null : cur));
+                          }
+                        }}
+                      >
+                        {isRoomRunning ? (
+                          <>
+                            <Check size={10} /> {t('room.templateRunningBtn')}
+                          </>
+                        ) : (
+                          <>
+                            <Play size={10} /> {isStarting ? t('room.templateStartingBtn') : t('room.templateRunBtn')}
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+                {tplBottomPad > 0 && <div style={{ height: tplBottomPad, flexShrink: 0 }} aria-hidden="true" />}
+              </>
             )}
           </div>
         )}

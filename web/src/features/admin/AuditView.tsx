@@ -35,7 +35,7 @@ export const AuditView: FC = () => {
     topSpacerHeight,
     bottomSpacerHeight,
     rowHeight,
-  } = useListVirtualizer(auditList, { rowHeight: 44, threshold: 80, resetKey: appliedSearch });
+  } = useListVirtualizer(auditList, { rowHeight: 44, threshold: 30, resetKey: appliedSearch });
 
   const triggerImmediateSearch = () => {
     const trimmed = search.trim();

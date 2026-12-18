@@ -508,8 +508,8 @@ export const TimeGridView: FC<TimeGridViewProps> = ({
                                             className="absolute left-0 right-0 z-20 pointer-events-none flex items-center"
                                             style={{ top: nowTopPx }}
                                         >
-                                            <span className="w-2.5 h-2.5 -ml-1.5 bg-rose-500 cal-round shrink-0" />
-                                            <div className="flex-1 h-[2px] bg-rose-500" />
+                                            <span className="w-2.5 h-2.5 -ml-1.5 bg-[var(--status-danger)] cal-round shrink-0" />
+                                            <div className="flex-1 h-[2px] bg-[var(--status-danger)]" />
                                         </div>
                                     )}
 
@@ -691,12 +691,12 @@ export const TimeGridView: FC<TimeGridViewProps> = ({
                                                 <div className="min-w-0">
                                                     <div className="flex items-center gap-1 min-w-0">
                                                         {ev.status === 'live' && (
-                                                            <span className="inline-flex items-center gap-0.5 px-1 bg-rose-600 text-[9px] font-bold uppercase shrink-0">
+                                                            <span className="inline-flex items-center gap-0.5 px-1 bg-[var(--badge-red-bg)] text-[var(--badge-red-text)] border border-[var(--badge-red-border)] text-[9px] font-bold uppercase shrink-0">
                                                                 <Radio size={8} /> {t('calendar.grid.timeGrid.badgeLive')}
                                                             </span>
                                                         )}
                                                         {ev.status === 'ready' && (
-                                                            <span className="px-1 bg-amber-500 text-slate-950 text-[9px] font-bold uppercase shrink-0">
+                                                            <span className="px-1 bg-[var(--badge-amber-bg)] text-[var(--badge-amber-text)] border border-[var(--badge-amber-border)] text-[9px] font-bold uppercase shrink-0">
                                                                 {t('calendar.grid.timeGrid.badgeReady')}
                                                             </span>
                                                         )}

@@ -279,7 +279,7 @@ export const GatewaysView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
                         <div style={{ display: 'inline-flex', gap: 4 }}>
                           <button
                             type="button"
-                            className={`ops-btn ops-btn--xs ${isOn ? 'ops-btn--amber' : 'ops-btn--emerald-soft'}`}
+                            className={`ops-btn ops-btn--xs ${isOn ? 'ops-btn--amber-soft' : 'ops-btn--emerald-soft'}`}
                             disabled={busyId === g.id}
                             title={isOn ? t('admin.gateways.turnOffTitle') : t('admin.gateways.turnOnTitle')}
                             onClick={() => void toggleEnabled(g)}

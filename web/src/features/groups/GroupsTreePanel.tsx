@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type FC, type MouseEvent as ReactMouseEvent } from 'react';
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState, type FC, type MouseEvent as ReactMouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ChevronDown,
@@ -20,9 +20,10 @@ import type { TFunction } from 'i18next';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { PromptDialog } from '@/components/PromptDialog';
 import { RmxModal } from '@/components/RmxModal';
+import { useListVirtualizer } from '@/hooks';
 import { opsApi } from '@/services';
 import { Z_INDEX } from '@/styles/zIndex';
-import type { ConferenceGroupNode, ConferenceSummary, DirectoryEntry } from '@/types/vinteo';
+import type { ConferenceGroupMember, ConferenceGroupNode, ConferenceSummary, DirectoryEntry } from '@/types/vinteo';
 import { allowDrop, clearDrag, getDrag, hasDragPayload, hasGroupDragPayload, setDrag } from '@/utils/dnd';
 
 export interface GroupsTreePanelProps {
@@ -44,6 +45,27 @@ const collectUniqueMemberKeys = (node: ConferenceGroupNode, out = new Set<string
 };
 
 const countRecursiveMembers = (node: ConferenceGroupNode): number => collectUniqueMemberKeys(node).size;
+
+const buildMemberCountMap = (nodes: ConferenceGroupNode[]): Map<string, number> => {
+  const counts = new Map<string, number>();
+  const visit = (node: ConferenceGroupNode): Set<string> => {
+    const keys = new Set<string>();
+    for (const m of node.members || []) keys.add(`${m.mcu}:${m.number}`);
+    for (const ch of node.children || []) {
+      const childKeys = visit(ch);
+      for (const k of childKeys) keys.add(k);
+    }
+    counts.set(node.id, keys.size);
+    return keys;
+  };
+  for (const n of nodes) visit(n);
+  return counts;
+};
+
+type FlatGroupTreeRow =
+  | { kind: 'group'; key: string; node: ConferenceGroupNode; depth: number }
+  | { kind: 'empty'; key: string; depth: number }
+  | { kind: 'member'; key: string; groupId: string; member: ConferenceGroupMember; depth: number };
 
 const findGroupNode = (nodes: ConferenceGroupNode[], id: string): ConferenceGroupNode | null => {
   for (const n of nodes) {
@@ -143,6 +165,8 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
   // Add members modal state
   const [addTargetGroup, setAddTargetGroup] = useState<ConferenceGroupNode | null>(null);
   const [memberSearch, setMemberSearch] = useState('');
+  const deferredMemberSearch = useDeferredValue(memberSearch);
+  const [memberTab, setMemberTab] = useState<'all' | 'selected'>('all');
   const [pickedNumbers, setPickedNumbers] = useState<string[]>([]);
   const [manualNumber, setManualNumber] = useState('');
   const [savingMembers, setSavingMembers] = useState(false);
@@ -177,15 +201,18 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
     return map;
   }, [directory]);
 
+  const memberCountById = useMemo(() => buildMemberCountMap(groups), [groups]);
+
   const selectedNode = useMemo(
     () => (selectedGroupId ? findGroupNode(groups, selectedGroupId) : null),
     [groups, selectedGroupId]
   );
-  const selectedTotalMembers = selectedNode ? countRecursiveMembers(selectedNode) : 0;
+  const selectedTotalMembers = selectedNode ? memberCountById.get(selectedNode.id) ?? 0 : 0;
 
   const openAddMembersModal = (node: ConferenceGroupNode) => {
     setAddTargetGroup(node);
     setMemberSearch('');
+    setMemberTab('all');
     setPickedNumbers([]);
     setManualNumber('');
   };
@@ -206,16 +233,98 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
     return collectBranchMemberReasons(groups, addTargetGroup, t);
   }, [groups, addTargetGroup, t]);
 
+  const pickedSet = useMemo(() => new Set(pickedNumbers), [pickedNumbers]);
+
+  const validPickedCount = useMemo(
+    () =>
+      pickedNumbers.reduce(
+        (cnt, num) => cnt + (branchMemberReasons.has(num) ? 0 : 1),
+        0
+      ),
+    [branchMemberReasons, pickedNumbers]
+  );
+
   const filteredDir = useMemo(() => {
-    const q = memberSearch.trim().toLowerCase();
-    if (!q) return directory;
-    return directory.filter(
-      (d) =>
+    if (!addTargetGroup) return [];
+    const q = deferredMemberSearch.trim().toLowerCase();
+    return directory.filter((d) => {
+      if (memberTab === 'selected' && (!pickedSet.has(d.number) || branchMemberReasons.has(d.number))) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         String(d.name || '').toLowerCase().includes(q) ||
         String(d.number || '').toLowerCase().includes(q) ||
         String(d.org || '').toLowerCase().includes(q)
-    );
-  }, [directory, memberSearch]);
+      );
+    });
+  }, [addTargetGroup, branchMemberReasons, directory, deferredMemberSearch, memberTab, pickedSet]);
+
+  const filteredSelectableNums = useMemo(
+    () =>
+      filteredDir
+        .filter((d) => !branchMemberReasons.has(d.number) && !pickedSet.has(d.number))
+        .map((d) => d.number),
+    [branchMemberReasons, filteredDir, pickedSet]
+  );
+
+  const {
+    containerRef: modalDirListRef,
+    isVirtualized: modalDirVirtualized,
+    handleScroll: handleModalDirScroll,
+    visibleItems: visibleModalDir,
+    topSpacerHeight: modalDirTopPad,
+    bottomSpacerHeight: modalDirBottomPad,
+  } = useListVirtualizer(filteredDir, {
+    rowHeight: 46,
+    threshold: 30,
+    resetKey: `${addTargetGroup?.id ?? ''}:${memberTab}:${deferredMemberSearch}`,
+  });
+
+  const flatTreeRows = useMemo<FlatGroupTreeRow[]>(() => {
+    const rows: FlatGroupTreeRow[] = [];
+    const walk = (nodes: ConferenceGroupNode[], depth: number) => {
+      for (let i = 0; i < nodes.length; i++) {
+        const node = nodes[i];
+        rows.push({ kind: 'group', key: `grp:${node.id}`, node, depth });
+        if (expandedIds[node.id]) {
+          const members = node.members || [];
+          if (members.length === 0 && !(node.children && node.children.length > 0)) {
+            rows.push({ kind: 'empty', key: `empty:${node.id}`, depth });
+          } else {
+            for (let j = 0; j < members.length; j++) {
+              const m = members[j];
+              rows.push({
+                kind: 'member',
+                key: `mem:${node.id}:${m.mcu}:${m.number}`,
+                groupId: node.id,
+                member: m,
+                depth,
+              });
+            }
+          }
+        }
+        if (node.children?.length) {
+          walk(node.children, depth + 1);
+        }
+      }
+    };
+    walk(groups, 0);
+    return rows;
+  }, [expandedIds, groups]);
+
+  const {
+    containerRef: treeListRef,
+    isVirtualized: treeVirtualized,
+    handleScroll: handleTreeScroll,
+    visibleItems: visibleTreeRows,
+    topSpacerHeight: treeTopPad,
+    bottomSpacerHeight: treeBottomPad,
+  } = useListVirtualizer(flatTreeRows, {
+    rowHeight: 34,
+    threshold: 30,
+    resetKey: `${mcuId}`,
+  });
 
   const handleSaveMembers = async () => {
     if (savingMembers || !addTargetGroup || !mcuId) return;
@@ -243,204 +352,231 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
     }
   };
 
-  const renderNode = (node: ConferenceGroupNode, depth = 0) => {
-    const isSel = selectedGroupId === node.id;
-    const isOver = dropGroupId === node.id;
-    const members = node.members || [];
-    const totalCount = countRecursiveMembers(node);
-    const isOpen = !!expandedIds[node.id];
-
-    return (
-      <div key={node.id}>
+  const renderTreeRow = (row: FlatGroupTreeRow) => {
+    if (row.kind === 'empty') {
+      return (
         <div
-          className="rmx-entry-row"
-          draggable={!(callingIds && (node.members || []).some((m) => callingIds.has(m.number)))}
+          key={row.key}
           style={{
-            paddingLeft: 6 + depth * 14,
-            cursor: 'pointer',
-            backgroundColor: isOver
-              ? 'var(--surface-hover-drop)'
-              : isSel
-                ? 'var(--surface-tab-active)'
-                : undefined,
-            border: isOver ? '1px dashed var(--accent-primary)' : undefined,
-          }}
-          title={t('groups.rowTitle')}
-          onClick={() => {
-            setSelectedGroupId(node.id);
-            setExpandedIds((cur) => ({ ...cur, [node.id]: !cur[node.id] }));
-          }}
-          onContextMenu={(e) => openContextMenu(e, node)}
-          onDragStart={(e) => {
-            e.stopPropagation();
-            setDraggingGroupId(node.id);
-            setDrag(e, { kind: 'group', id: node.id, label: node.name });
-          }}
-          onDragEnd={() => {
-            setDraggingGroupId(null);
-            setDropGroupId(null);
-            setDropRootOver(false);
-          }}
-          onDragOver={(e) => {
-            if (!hasDragPayload(e)) return;
-            if (draggingGroupId && isSelfOrDescendant(groups, draggingGroupId, node.id)) {
-              e.stopPropagation();
-              return;
-            }
-            e.stopPropagation();
-            allowDrop(e);
-            setDropGroupId(node.id);
-          }}
-          onDragLeave={(e) => {
-            if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) {
-              return;
-            }
-            setDropGroupId((cur) => (cur === node.id ? null : cur));
-          }}
-          onDrop={async (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            setDropGroupId(null);
-            setDropRootOver(false);
-            setDraggingGroupId(null);
-            const d = getDrag(e);
-            clearDrag();
-            if (!d) return;
-            if (d.kind === 'group') {
-              if (isSelfOrDescendant(groups, d.id, node.id)) return;
-              await run(t('groups.moveIntoGroupOp', { src: d.label || '', dst: node.name }), () =>
-                opsApi.updateGroup(d.id, { parentId: node.id })
-              );
-              setExpandedIds((cur) => ({ ...cur, [node.id]: true }));
-              await onGroupsChanged?.();
-              return;
-            }
-            if (d.kind === 'account' && mcuId) {
-              const reasons = collectBranchMemberReasons(groups, node, t);
-              if (reasons.has(String(d.number))) return;
-              await run(t('groups.addSingleOp'), () => opsApi.addGroupMembers(node.id, [{ mcu: mcuId, number: d.number }]));
-              setExpandedIds((cur) => ({ ...cur, [node.id]: true }));
-              await onGroupsChanged?.();
-            } else if (d.kind === 'participant' && mcuId) {
-              const reasons = collectBranchMemberReasons(groups, node, t);
-              if (reasons.has(String(d.id))) return;
-              await run(t('groups.addSingleOp'), () => opsApi.addGroupMembers(node.id, [{ mcu: mcuId, number: d.id }]));
-              setExpandedIds((cur) => ({ ...cur, [node.id]: true }));
-              await onGroupsChanged?.();
-            }
+            height: 34,
+            boxSizing: 'border-box',
+            paddingLeft: 16 + row.depth * 14,
+            paddingRight: 8,
+            display: 'flex',
+            alignItems: 'center',
+            fontSize: 10.5,
+            color: 'var(--text-dim)',
+            fontStyle: 'italic',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, flex: 1 }}>
-            {isOpen ? (
-              <ChevronDown size={11} color="var(--text-muted)" style={{ flexShrink: 0 }} />
-            ) : (
-              <ChevronRight size={11} color="var(--text-muted)" style={{ flexShrink: 0 }} />
-            )}
-            <Folder size={12} color="var(--icon-amber)" style={{ flexShrink: 0 }} />
-            <span
-              style={{ fontSize: 11.5, fontWeight: isSel ? 700 : 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-              title={node.name}
-            >
-              {node.name}
-            </span>
-            <span className="ops-badge">{totalCount}</span>
-          </div>
+          {t('groups.emptyMembersHint')}
+        </div>
+      );
+    }
 
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
+    if (row.kind === 'member') {
+      const m = row.member;
+      const displayName = dirNameByNum.get(m.number) || m.number;
+      const hasAlias = dirNameByNum.has(m.number) && displayName !== m.number;
+      return (
+        <div
+          key={row.key}
+          style={{
+            height: 34,
+            boxSizing: 'border-box',
+            paddingLeft: 16 + row.depth * 14,
+            paddingRight: 4,
+            paddingBottom: 2,
+            display: 'flex',
+          }}
+        >
+          <div
+            style={{
+              flex: 1,
+              minWidth: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 6,
+              padding: '0 6px',
+              borderRadius: 'var(--radius-sm)',
+              backgroundColor: 'var(--surface-sub)',
+              fontSize: 11,
+            }}
+          >
+            <div
+              style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+              title={hasAlias ? `${displayName} (${m.number})` : displayName}
+            >
+              <span style={{ fontWeight: 600 }}>{displayName}</span>
+              {hasAlias && (
+                <span className="ops-mono" style={{ fontSize: 10, color: 'var(--text-dim)', marginLeft: 5 }}>
+                  {m.number}
+                </span>
+              )}
+            </div>
             <button
               type="button"
-              className="ops-icon-btn"
-              style={{ width: 22, height: 22 }}
-              disabled={!mcuId}
-              title={t('groups.addMembersTitle', { name: node.name })}
-              onClick={(e) => {
-                e.stopPropagation();
-                openAddMembersModal(node);
+              className="ops-btn ops-btn--xs ops-btn--ghost"
+              style={{ width: 18, height: 18, padding: 0, color: 'var(--text-dim)' }}
+              title={t('groups.removeMemberTitle', { num: m.number })}
+              onClick={async () => {
+                await run(t('groups.removeMemberOp'), () => opsApi.removeGroupMember(row.groupId, m.mcu, m.number));
+                await onGroupsChanged?.();
               }}
             >
-              <UserPlus size={11} color="var(--icon-emerald)" />
-            </button>
-            <button
-              type="button"
-              className="ops-btn ops-btn--xs"
-              disabled={!conf?.active || totalCount === 0}
-              title={
-                totalCount === 0
-                  ? t('groups.inviteDisabledNoMembers')
-                  : !conf?.active
-                    ? t('groups.inviteDisabledInactive')
-                    : t('groups.inviteMembersTitle', { count: totalCount, name: node.name })
-              }
-              onClick={async (e) => {
-                e.stopPropagation();
-                if (!mcuId || !confId || totalCount === 0) return;
-                if (onInviteGroup) {
-                  onInviteGroup(node.id, node.name);
-                  return;
-                }
-                await run(t('groups.inviteGroupOp', { name: node.name }), () => opsApi.inviteGroup(node.id, mcuId, confId));
-              }}
-            >
-              <Phone size={10} color="var(--icon-emerald)" /> {callingIds && (node.members || []).some((m) => callingIds.has(m.number)) ? t('groups.callingBtn') : t('groups.inviteBtn')}
+              <X size={10} color="var(--icon-red)" />
             </button>
           </div>
         </div>
+      );
+    }
 
-        {isOpen && (
-          <div style={{ paddingLeft: 16 + depth * 14, display: 'flex', flexDirection: 'column', gap: 2, paddingTop: 2, paddingBottom: 4 }}>
-            {members.length === 0 && !(node.children && node.children.length > 0) ? (
-              <div style={{ fontSize: 10.5, color: 'var(--text-dim)', padding: '3px 6px', fontStyle: 'italic' }}>
-                {t('groups.emptyMembersHint')}
-              </div>
-            ) : (
-              members.map((m) => (
-                <div
-                  key={`${m.mcu}:${m.number}`}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 6,
-                    padding: '3px 6px',
-                    borderRadius: 'var(--radius-sm)',
-                    backgroundColor: 'var(--surface-sub)',
-                    fontSize: 11,
-                  }}
-                >
-                  <div
-                    style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                    title={
-                      dirNameByNum.has(m.number) && dirNameByNum.get(m.number) !== m.number
-                        ? `${dirNameByNum.get(m.number)} (${m.number})`
-                        : dirNameByNum.get(m.number) || m.number
-                    }
-                  >
-                    <span style={{ fontWeight: 600 }}>{dirNameByNum.get(m.number) || m.number}</span>
-                    {dirNameByNum.has(m.number) && dirNameByNum.get(m.number) !== m.number && (
-                      <span className="ops-mono" style={{ fontSize: 10, color: 'var(--text-dim)', marginLeft: 5 }}>
-                        {m.number}
-                      </span>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    className="ops-btn ops-btn--xs ops-btn--ghost"
-                    style={{ width: 18, height: 18, padding: 0, color: 'var(--text-dim)' }}
-                    title={t('groups.removeMemberTitle', { num: m.number })}
-                    onClick={async () => {
-                      await run(t('groups.removeMemberOp'), () => opsApi.removeGroupMember(node.id, m.mcu, m.number));
-                      await onGroupsChanged?.();
-                    }}
-                  >
-                    <X size={10} color="var(--icon-red)" />
-                  </button>
-                </div>
-              ))
-            )}
-          </div>
-        )}
+    const { node, depth } = row;
+    const isSel = selectedGroupId === node.id;
+    const isOver = dropGroupId === node.id;
+    const totalCount = memberCountById.get(node.id) ?? 0;
+    const isOpen = !!expandedIds[node.id];
 
-        {(node.children || []).map((ch) => renderNode(ch, depth + 1))}
+    return (
+      <div
+        key={row.key}
+        className="rmx-entry-row"
+        draggable={!(callingIds && (node.members || []).some((m) => callingIds.has(m.number)))}
+        style={{
+          height: 34,
+          boxSizing: 'border-box',
+          paddingTop: 0,
+          paddingBottom: 0,
+          paddingRight: 8,
+          paddingLeft: 6 + depth * 14,
+          cursor: 'pointer',
+          backgroundColor: isOver
+            ? 'var(--surface-hover-drop)'
+            : isSel
+              ? 'var(--surface-tab-active)'
+              : undefined,
+          border: isOver ? '1px dashed var(--accent-primary)' : undefined,
+        }}
+        title={t('groups.rowTitle')}
+        onClick={() => {
+          setSelectedGroupId(node.id);
+          setExpandedIds((cur) => ({ ...cur, [node.id]: !cur[node.id] }));
+        }}
+        onContextMenu={(e) => openContextMenu(e, node)}
+        onDragStart={(e) => {
+          e.stopPropagation();
+          setDraggingGroupId(node.id);
+          setDrag(e, { kind: 'group', id: node.id, label: node.name });
+        }}
+        onDragEnd={() => {
+          setDraggingGroupId(null);
+          setDropGroupId(null);
+          setDropRootOver(false);
+        }}
+        onDragOver={(e) => {
+          if (!hasDragPayload(e)) return;
+          if (draggingGroupId && isSelfOrDescendant(groups, draggingGroupId, node.id)) {
+            e.stopPropagation();
+            return;
+          }
+          e.stopPropagation();
+          allowDrop(e);
+          setDropGroupId(node.id);
+        }}
+        onDragLeave={(e) => {
+          if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) {
+            return;
+          }
+          setDropGroupId((cur) => (cur === node.id ? null : cur));
+        }}
+        onDrop={async (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setDropGroupId(null);
+          setDropRootOver(false);
+          setDraggingGroupId(null);
+          const d = getDrag(e);
+          clearDrag();
+          if (!d) return;
+          if (d.kind === 'group') {
+            if (isSelfOrDescendant(groups, d.id, node.id)) return;
+            await run(t('groups.moveIntoGroupOp', { src: d.label || '', dst: node.name }), () =>
+              opsApi.updateGroup(d.id, { parentId: node.id })
+            );
+            setExpandedIds((cur) => ({ ...cur, [node.id]: true }));
+            await onGroupsChanged?.();
+            return;
+          }
+          if (d.kind === 'account' && mcuId) {
+            const reasons = collectBranchMemberReasons(groups, node, t);
+            if (reasons.has(String(d.number))) return;
+            await run(t('groups.addSingleOp'), () => opsApi.addGroupMembers(node.id, [{ mcu: mcuId, number: d.number }]));
+            setExpandedIds((cur) => ({ ...cur, [node.id]: true }));
+            await onGroupsChanged?.();
+          } else if (d.kind === 'participant' && mcuId) {
+            const reasons = collectBranchMemberReasons(groups, node, t);
+            if (reasons.has(String(d.id))) return;
+            await run(t('groups.addSingleOp'), () => opsApi.addGroupMembers(node.id, [{ mcu: mcuId, number: d.id }]));
+            setExpandedIds((cur) => ({ ...cur, [node.id]: true }));
+            await onGroupsChanged?.();
+          }
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, flex: 1 }}>
+          {isOpen ? (
+            <ChevronDown size={11} color="var(--text-muted)" style={{ flexShrink: 0 }} />
+          ) : (
+            <ChevronRight size={11} color="var(--text-muted)" style={{ flexShrink: 0 }} />
+          )}
+          <Folder size={12} color="var(--icon-amber)" style={{ flexShrink: 0 }} />
+          <span
+            style={{ fontSize: 11.5, fontWeight: isSel ? 700 : 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+            title={node.name}
+          >
+            {node.name}
+          </span>
+          <span className="ops-badge">{totalCount}</span>
+        </div>
+
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
+          <button
+            type="button"
+            className="ops-icon-btn"
+            style={{ width: 22, height: 22 }}
+            disabled={!mcuId}
+            title={t('groups.addMembersTitle', { name: node.name })}
+            onClick={(e) => {
+              e.stopPropagation();
+              openAddMembersModal(node);
+            }}
+          >
+            <UserPlus size={11} color="var(--icon-emerald)" />
+          </button>
+          <button
+            type="button"
+            className="ops-btn ops-btn--xs"
+            disabled={!conf?.active || totalCount === 0}
+            title={
+              totalCount === 0
+                ? t('groups.inviteDisabledNoMembers')
+                : !conf?.active
+                  ? t('groups.inviteDisabledInactive')
+                  : t('groups.inviteMembersTitle', { count: totalCount, name: node.name })
+            }
+            onClick={async (e) => {
+              e.stopPropagation();
+              if (!mcuId || !confId || totalCount === 0) return;
+              if (onInviteGroup) {
+                onInviteGroup(node.id, node.name);
+                return;
+              }
+              await run(t('groups.inviteGroupOp', { name: node.name }), () => opsApi.inviteGroup(node.id, mcuId, confId));
+            }}
+          >
+            <Phone size={10} color="var(--icon-emerald)" /> {callingIds && (node.members || []).some((m) => callingIds.has(m.number)) ? t('groups.callingBtn') : t('groups.inviteBtn')}
+          </button>
+        </div>
       </div>
     );
   };
@@ -531,6 +667,8 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
       </div>
 
       <div
+        ref={treeListRef}
+        onScroll={treeVirtualized ? handleTreeScroll : undefined}
         style={{
           flex: 1,
           minHeight: 0,
@@ -538,7 +676,6 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
           padding: 6,
           display: 'flex',
           flexDirection: 'column',
-          gap: 4,
           outline: dropRootOver ? '1px dashed var(--accent-primary)' : undefined,
           outlineOffset: -3,
         }}
@@ -564,12 +701,16 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
           }
         }}
       >
-        {groups.length === 0 ? (
+        {flatTreeRows.length === 0 ? (
           <div style={{ padding: '16px 10px', textAlign: 'center', fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
             {t('groups.emptyTreeHint')}
           </div>
         ) : (
-          groups.map((g) => renderNode(g, 0))
+          <>
+            {treeTopPad > 0 && <div style={{ height: treeTopPad, flexShrink: 0 }} aria-hidden="true" />}
+            {visibleTreeRows.map((row) => renderTreeRow(row))}
+            {treeBottomPad > 0 && <div style={{ height: treeBottomPad, flexShrink: 0 }} aria-hidden="true" />}
+          </>
         )}
       </div>
 
@@ -708,6 +849,48 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
             </>
           }
         >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
+            <div className="ops-segmented">
+              <button
+                type="button"
+                className={`ops-segmented__btn${memberTab === 'all' ? ' ops-segmented__btn--active' : ''}`}
+                onClick={() => setMemberTab('all')}
+              >
+                {t('groups.tabAll', { count: directory.length })}
+              </button>
+              <button
+                type="button"
+                className={`ops-segmented__btn${memberTab === 'selected' ? ' ops-segmented__btn--active' : ''}`}
+                onClick={() => setMemberTab('selected')}
+              >
+                {t('groups.tabSelected', { count: validPickedCount })}
+              </button>
+            </div>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              {memberTab === 'all' && filteredDir.length > 0 && (
+                <button
+                  type="button"
+                  className="ops-btn ops-btn--xs"
+                  disabled={filteredSelectableNums.length === 0}
+                  onClick={() => setPickedNumbers((cur) => Array.from(new Set([...cur, ...filteredSelectableNums])))}
+                >
+                  {t('groups.selectAllBtn')}
+                </button>
+              )}
+              <button
+                type="button"
+                className="ops-btn ops-btn--xs"
+                disabled={validPickedCount === 0}
+                onClick={() => {
+                  setPickedNumbers([]);
+                  if (memberTab === 'selected') setMemberTab('all');
+                }}
+              >
+                {t('groups.clearAllBtn')}
+              </button>
+            </div>
+          </div>
+
           <div className="ops-search-box" style={{ height: 30 }}>
             <Search size={12} color="var(--icon-sky)" />
             <input
@@ -724,55 +907,66 @@ const GroupsTreePanelComponent: FC<GroupsTreePanelProps> = ({
             )}
           </div>
 
-          <div style={{ flex: 1, minHeight: 140, maxHeight: 260, overflowY: 'auto', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)', padding: 4, display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <div
+            ref={modalDirListRef}
+            onScroll={modalDirVirtualized ? handleModalDirScroll : undefined}
+            style={{ flex: 1, minHeight: 140, maxHeight: 260, overflowY: 'auto', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)', padding: 4, display: 'flex', flexDirection: 'column' }}
+          >
             {filteredDir.length === 0 ? (
               <div style={{ padding: 16, textAlign: 'center', fontSize: 11.5, color: 'var(--text-muted)' }}>
-                {t('groups.noMatchingDir')}
+                {memberTab === 'selected' ? t('groups.emptySelected') : t('groups.noMatchingDir')}
               </div>
             ) : (
-              filteredDir.map((d) => {
-                const reason = branchMemberReasons.get(d.number);
-                const already = Boolean(reason);
-                const checked = already || pickedNumbers.includes(d.number);
-                return (
-                  <label
-                    key={d.number}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 8,
-                      padding: '6px 8px',
-                      borderRadius: 'var(--radius-sm)',
-                      cursor: already ? 'default' : 'pointer',
-                      opacity: already ? 0.6 : 1,
-                      backgroundColor: checked && !already ? 'var(--surface-tab-active)' : 'transparent',
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      disabled={already}
-                      onChange={() =>
-                        setPickedNumbers((cur) =>
-                          cur.includes(d.number) ? cur.filter((x) => x !== d.number) : [...cur, d.number]
-                        )
-                      }
-                    />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div
-                        style={{ fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                        title={d.name || d.number}
+              <>
+                {modalDirTopPad > 0 && <div style={{ height: modalDirTopPad, flexShrink: 0 }} aria-hidden="true" />}
+                {visibleModalDir.map((d) => {
+                  const reason = branchMemberReasons.get(d.number);
+                  const already = Boolean(reason);
+                  const checked = already || pickedSet.has(d.number);
+                  return (
+                    <div key={d.number} style={{ height: 46, paddingBottom: 2, boxSizing: 'border-box', flexShrink: 0 }}>
+                      <label
+                        style={{
+                          height: '100%',
+                          boxSizing: 'border-box',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          padding: '0 8px',
+                          borderRadius: 'var(--radius-sm)',
+                          cursor: already ? 'default' : 'pointer',
+                          opacity: already ? 0.6 : 1,
+                          backgroundColor: checked && !already ? 'var(--surface-tab-active)' : 'transparent',
+                        }}
                       >
-                        {d.name || d.number}
-                      </div>
-                      <div className="ops-mono" style={{ fontSize: 10.5, color: 'var(--text-dim)' }}>
-                        {d.number}{d.org ? ` · ${d.org}` : ''}
-                      </div>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={already}
+                          onChange={() =>
+                            setPickedNumbers((cur) =>
+                              cur.includes(d.number) ? cur.filter((x) => x !== d.number) : [...cur, d.number]
+                            )
+                          }
+                        />
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div
+                            style={{ fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                            title={d.name || d.number}
+                          >
+                            {d.name || d.number}
+                          </div>
+                          <div className="ops-mono" style={{ fontSize: 10.5, color: 'var(--text-dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {d.number}{d.org ? ` · ${d.org}` : ''}
+                          </div>
+                        </div>
+                        {reason && <span className="ops-badge">{reason}</span>}
+                      </label>
                     </div>
-                    {reason && <span className="ops-badge">{reason}</span>}
-                  </label>
-                );
-              })
+                  );
+                })}
+                {modalDirBottomPad > 0 && <div style={{ height: modalDirBottomPad, flexShrink: 0 }} aria-hidden="true" />}
+              </>
             )}
           </div>
 

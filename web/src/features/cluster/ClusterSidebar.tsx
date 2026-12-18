@@ -91,7 +91,7 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
     bottomSpacerHeight: confBottomPad,
   } = useListVirtualizer(visibleConfs, {
     rowHeight: 26,
-    threshold: 40,
+    threshold: 30,
     resetKey: `${selectedMcu}:${filterMode}:${deferredConfQuery}`,
   });
 
@@ -104,6 +104,19 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
         String(m.host || '').toLowerCase().includes(q)
     );
   }, [mcus, mcuQuery]);
+
+  const {
+    containerRef: mcuListRef,
+    isVirtualized: mcuVirtualized,
+    handleScroll: handleMcuScroll,
+    visibleItems: renderedMcus,
+    topSpacerHeight: mcuTopPad,
+    bottomSpacerHeight: mcuBottomPad,
+  } = useListVirtualizer(visibleMcus, {
+    rowHeight: 26,
+    threshold: 30,
+    resetKey: mcuQuery,
+  });
 
   return (
     <aside className="cockpit-left">
@@ -136,8 +149,12 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
           </div>
         </div>
 
-        <div style={{ height: mcuHeight ?? MCU_RESIZE_BOUNDS.defaultHeight, overflowY: 'auto', overflowX: 'auto' }}>
-              <table className="rmx-table rmx-grid">
+        <div
+          ref={mcuListRef}
+          onScroll={mcuVirtualized ? handleMcuScroll : undefined}
+          style={{ height: mcuHeight ?? MCU_RESIZE_BOUNDS.defaultHeight, overflowY: 'auto', overflowX: 'auto' }}
+        >
+              <table className="rmx-table rmx-grid rmx-table--vrow-26">
                 <thead>
                   <tr>
                     <th>{t('cluster.colServerName')}</th>
@@ -148,7 +165,8 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
                   </tr>
                 </thead>
                 <tbody>
-                  {visibleMcus.map((m) => {
+                  <VirtualSpacerRow height={mcuTopPad} colSpan={5} rowHeight={26} />
+                  {renderedMcus.map((m) => {
                     const isSel = m.id === selectedMcu;
                     const { state, label } = mcuDotState(m, t);
                     return (
@@ -180,6 +198,7 @@ const ClusterSidebarComponent: FC<ClusterSidebarProps> = ({
                       </tr>
                     );
                   })}
+                  <VirtualSpacerRow height={mcuBottomPad} colSpan={5} rowHeight={26} />
                 </tbody>
               </table>
             </div>

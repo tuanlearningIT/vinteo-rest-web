@@ -54,7 +54,7 @@ export function useListVirtualizer<T>(
     totalRef.current = items.length;
     viewportRef.current = viewportHeight;
     resetKeyRef.current = resetKey;
-  });
+  }, [items.length, viewportHeight, resetKey]);
 
   const isVirtualized = items.length > threshold;
 
@@ -67,6 +67,7 @@ export function useListVirtualizer<T>(
 
   useEffect(() => {
     if (!containerEl) return;
+    let cancelled = false;
     const measure = () => {
       const h = Math.round(containerEl.clientHeight || 0);
       if (h > 0) {
@@ -80,6 +81,7 @@ export function useListVirtualizer<T>(
     const synced = computeWindow(currentTop, measuredH || viewportRef.current, totalRef.current, rowHeight, overscan);
     const curKey = resetKeyRef.current;
     queueMicrotask(() => {
+      if (cancelled) return;
       setWindowState((prev) =>
         prev.key === curKey && prev.start === synced.start && prev.end === synced.end
           ? prev
@@ -88,6 +90,7 @@ export function useListVirtualizer<T>(
     });
     if (!isVirtualized || typeof ResizeObserver === 'undefined') {
       return () => {
+        cancelled = true;
         if (scrollRafRef.current !== null) {
           window.cancelAnimationFrame(scrollRafRef.current);
           scrollRafRef.current = null;
@@ -104,6 +107,7 @@ export function useListVirtualizer<T>(
     });
     observer.observe(containerEl);
     return () => {
+      cancelled = true;
       observer.disconnect();
       if (scrollRafRef.current !== null) {
         window.cancelAnimationFrame(scrollRafRef.current);
@@ -113,17 +117,22 @@ export function useListVirtualizer<T>(
   }, [containerEl, isVirtualized, rowHeight, overscan]);
 
   useEffect(() => {
+    let cancelled = false;
     if (containerElRef.current) {
       containerElRef.current.scrollTop = 0;
     }
     const initial = computeWindow(0, viewportRef.current, totalRef.current, rowHeight, overscan);
     queueMicrotask(() => {
+      if (cancelled) return;
       setWindowState((prev) =>
         prev.key === resetKey && prev.start === initial.start && prev.end === initial.end
           ? prev
           : { key: resetKey, start: initial.start, end: initial.end }
       );
     });
+    return () => {
+      cancelled = true;
+    };
   }, [resetKey, rowHeight, overscan]);
 
   const handleScroll = useCallback(() => {

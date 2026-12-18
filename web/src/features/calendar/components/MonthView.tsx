@@ -107,7 +107,12 @@ export const MonthView: FC<MonthViewProps> = ({
     );
 
     const visibleCells = useMemo(
-        () => (settings.showWeekends ? rawCells : rawCells.filter((c) => !c.isWeekend)),
+        () =>
+            (settings.showWeekends ? rawCells : rawCells.filter((c) => !c.isWeekend)).map((c) => ({
+                ...c,
+                dayStartMs: startOfDay(c.date).getTime(),
+                dayEndMs: endOfDay(c.date).getTime(),
+            })),
         [rawCells, settings.showWeekends]
     );
 
@@ -122,13 +127,21 @@ export const MonthView: FC<MonthViewProps> = ({
 
     const eventsByDayKey = useMemo(() => {
         const map = new Map<string, PexipMeetingEvent[]>();
+        if (visibleCells.length === 0) return map;
+        const gridStartMs = visibleCells[0].dayStartMs;
+        const gridEndMs = visibleCells[visibleCells.length - 1].dayEndMs;
+        const sortedEvents = events
+            .filter((ev) => ev.startAt <= gridEndMs && ev.endAt >= gridStartMs)
+            .sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.startAt - b.startAt);
         for (const cell of visibleCells) {
-            const dStart = startOfDay(cell.date).getTime();
-            const dEnd = endOfDay(cell.date).getTime();
-            const matched = events
-                .filter((ev) => ev.startAt <= dEnd && ev.endAt >= dStart)
-                .sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.startAt - b.startAt);
-            map.set(cell.dateKey, matched);
+            map.set(cell.dateKey, []);
+        }
+        for (const ev of sortedEvents) {
+            for (const cell of visibleCells) {
+                if (ev.startAt <= cell.dayEndMs && ev.endAt >= cell.dayStartMs) {
+                    map.get(cell.dateKey)!.push(ev);
+                }
+            }
         }
         return map;
     }, [events, visibleCells]);
@@ -224,7 +237,7 @@ export const MonthView: FC<MonthViewProps> = ({
                     const dayEvs = eventsByDayKey.get(cell.dateKey) ?? [];
                     const shown = dayEvs.slice(0, MAX_VISIBLE_PILLS);
                     const hiddenCount = Math.max(0, dayEvs.length - MAX_VISIBLE_PILLS);
-                    const cellDayMs = startOfDay(cell.date).getTime();
+                    const cellDayMs = cell.dayStartMs;
                     const inDragRange = idx >= rangeMin && idx <= rangeMax;
                     const inDraftRange =
                         !inDragRange &&
@@ -242,8 +255,7 @@ export const MonthView: FC<MonthViewProps> = ({
                         if (!c) return false;
                         if (inDragRange) return cIdx >= rangeMin && cIdx <= rangeMax;
                         if (inDraftRange && draftStartMs !== null && draftEndMs !== null) {
-                            const ms = startOfDay(c.date).getTime();
-                            return ms >= draftStartMs && ms <= draftEndMs;
+                            return c.dayStartMs >= draftStartMs && c.dayStartMs <= draftEndMs;
                         }
                         return false;
                     };

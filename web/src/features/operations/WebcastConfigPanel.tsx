@@ -379,7 +379,7 @@ export const WebcastConfigPanel: FC<WebcastConfigPanelProps> = ({
           {onToggleWebcast && (
             <button
               type="button"
-              className={`ops-btn ops-btn--xs ${isWebcast ? 'ops-btn--amber' : 'ops-btn--sky-soft'}`}
+              className={`ops-btn ops-btn--xs ${isWebcast ? 'ops-btn--amber-tint' : 'ops-btn--sky-soft'}`}
               disabled={!conf.active || pendingToggle}
               title={!conf.active ? t('operations.webcast.inactiveHint') : undefined}
               onClick={() => void onToggleWebcast(!isWebcast)}

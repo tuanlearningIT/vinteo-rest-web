@@ -1,5 +1,5 @@
-import { useMemo, useState, type FC } from 'react';
-import { Check, CircleDot, Clock, Dice5, MessageSquare, PhoneOutgoing, Plus, Search, Shield, Trash2, Video, X } from 'lucide-react';
+import { type FC } from 'react';
+import { CircleDot, Clock, Cpu, Dice5, MessageSquare, PhoneOutgoing, Plus, Shield, Trash2, Video } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { SmartLayoutPicker } from '@/components/SmartLayoutPicker';
 import { generateDynamicVmrAlias, generateRandomPin } from '@/services/pexipSchedulerApi';
@@ -11,8 +11,7 @@ import type {
     PexipSystemLocation,
     VmrResource,
 } from '@/types/pexipCalendar';
-
-const ENDPOINT_PAGE_STEP = 60;
+import { EndpointPicker } from './EndpointPicker';
 
 interface MeetingVmrConfigSectionProps {
     vmrMode: 'static' | 'dynamic';
@@ -25,6 +24,7 @@ interface MeetingVmrConfigSectionProps {
     endpoints: EndpointResource[];
     endpointIds: string[];
     onToggleEndpoint: (id: string) => void;
+    onSelectEndpoints?: (ids: string[]) => void;
     onClearEndpoints?: () => void;
     autoOpenBefore: LifecycleConfig['autoOpenBeforeMinutes'];
     onAutoOpenBeforeChange: (val: LifecycleConfig['autoOpenBeforeMinutes']) => void;
@@ -69,6 +69,7 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
     endpoints,
     endpointIds,
     onToggleEndpoint,
+    onSelectEndpoints,
     onClearEndpoints,
     autoOpenBefore,
     onAutoOpenBeforeChange,
@@ -102,41 +103,22 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
     onRemoveAutoDialout,
 }) => {
     const { t } = useTranslation();
-    const [epQuery, setEpQuery] = useState('');
-    const [epTab, setEpTab] = useState<'all' | 'selected'>('all');
-    const [epLimit, setEpLimit] = useState(ENDPOINT_PAGE_STEP);
 
-    const selectedSet = useMemo(() => new Set(endpointIds), [endpointIds]);
-
-    const filteredEndpoints = useMemo(() => {
-        const q = epQuery.trim().toLowerCase();
-        const out: EndpointResource[] = [];
-        for (let i = 0; i < endpoints.length; i++) {
-            const ep = endpoints[i];
-            if (epTab === 'selected' && !selectedSet.has(ep.id)) continue;
-            if (
-                q &&
-                !ep.name.toLowerCase().includes(q) &&
-                !ep.address.toLowerCase().includes(q) &&
-                !ep.protocol.toLowerCase().includes(q)
-            ) {
-                continue;
-            }
-            out.push(ep);
+    const handleSelectManyEndpoints = (ids: string[]) => {
+        if (onSelectEndpoints) {
+            onSelectEndpoints(ids);
+            return;
         }
-        return out;
-    }, [endpoints, epQuery, epTab, selectedSet]);
+        for (const id of ids) onToggleEndpoint(id);
+    };
 
-    const displayedEndpoints = useMemo(
-        () => filteredEndpoints.slice(0, epLimit),
-        [filteredEndpoints, epLimit]
-    );
-    const hasMoreEndpoints = filteredEndpoints.length > displayedEndpoints.length;
-
-    const selectedList = useMemo(
-        () => endpoints.filter((ep) => selectedSet.has(ep.id)),
-        [endpoints, selectedSet]
-    );
+    const handleClearAllEndpoints = () => {
+        if (onClearEndpoints) {
+            onClearEndpoints();
+            return;
+        }
+        for (const id of endpointIds) onToggleEndpoint(id);
+    };
 
     return (
         <>
@@ -208,157 +190,21 @@ export const MeetingVmrConfigSection: FC<MeetingVmrConfigSectionProps> = ({
                     </div>
                 )}
 
-                <div className="flex flex-col gap-1.5 min-w-0">
-                    <div className="flex items-center justify-between flex-wrap gap-2">
-                        <span className="text-[11px] font-semibold text-[var(--cal-text-muted)]">
-                            {t('calendar.modal.vmr.endpointsHeading')}
-                        </span>
-                        <div className="inline-flex items-center gap-1.5">
-                            <div className="inline-flex border border-[var(--cal-border)] bg-[var(--cal-cell)]">
-                                <button
-                                    type="button"
-                                    onClick={() => setEpTab('all')}
-                                    className={`h-6 px-2 text-[10.5px] font-semibold border-0 cursor-pointer ${
-                                        epTab === 'all'
-                                            ? 'bg-[var(--cal-accent-bg)] text-[var(--cal-accent-fg)]'
-                                            : 'bg-transparent text-[var(--cal-text-muted)]'
-                                    }`}
-                                >
-                                    {t('calendar.modal.vmr.tabAll', { count: endpoints.length })}
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => setEpTab('selected')}
-                                    className={`h-6 px-2 text-[10.5px] font-semibold border-0 cursor-pointer ${
-                                        epTab === 'selected'
-                                            ? 'bg-[var(--cal-accent-bg)] text-[var(--cal-accent-fg)]'
-                                            : 'bg-transparent text-[var(--cal-text-muted)]'
-                                    }`}
-                                >
-                                    {t('calendar.modal.vmr.tabSelected', { count: endpointIds.length })}
-                                </button>
-                            </div>
-                            {endpointIds.length > 0 && onClearEndpoints && (
-                                <button
-                                    type="button"
-                                    onClick={onClearEndpoints}
-                                    className="h-6 px-2 text-[10.5px] border border-[var(--cal-border)] bg-[var(--cal-cell)] text-[var(--status-danger)] hover:bg-[var(--cal-hover)] cursor-pointer"
-                                    title={t('calendar.modal.vmr.clearAllTitle')}
-                                >
-                                    {t('calendar.modal.vmr.clearAllBtn')}
-                                </button>
-                            )}
-                        </div>
-                    </div>
-
-                    {selectedList.length > 0 && epTab === 'all' && (
-                        <div className="flex flex-wrap gap-1 max-h-[54px] overflow-y-auto p-1.5 bg-[var(--cal-cell)] border border-[var(--cal-border)]">
-                            {selectedList.map((ep) => (
-                                <span
-                                    key={ep.id}
-                                    className="inline-flex items-center gap-1 h-5 px-1.5 text-[10.5px] font-semibold bg-[var(--cal-selection-bg)] border border-[var(--cal-selection-border)] text-[var(--cal-text)]"
-                                >
-                                    <span className="truncate max-w-[160px]">{ep.name}</span>
-                                    <button
-                                        type="button"
-                                        onClick={() => onToggleEndpoint(ep.id)}
-                                        aria-label={t('calendar.modal.vmr.deselectItemAria', { name: ep.name })}
-                                        className="border-0 bg-transparent p-0 text-[var(--cal-text-muted)] hover:text-[var(--status-danger)] cursor-pointer inline-flex"
-                                    >
-                                        <X size={10} aria-hidden="true" />
-                                    </button>
-                                </span>
-                            ))}
-                        </div>
-                    )}
-
-                    <div className="flex items-center gap-1.5 h-7 px-2 bg-[var(--cal-cell)] border border-[var(--cal-border)] focus-within:border-[var(--cal-accent-bg)]">
-                        <Search size={12} color="var(--icon-sky)" className="shrink-0" aria-hidden="true" />
-                        <input
-                            type="text"
-                            value={epQuery}
-                            onChange={(e) => {
-                                setEpQuery(e.target.value);
-                                setEpLimit(ENDPOINT_PAGE_STEP);
-                            }}
-                            placeholder={t('calendar.modal.vmr.searchPlaceholder', { count: endpoints.length })}
-                            aria-label={t('calendar.modal.vmr.searchAria')}
-                            className="ops-bare-input flex-1 min-w-0 text-[11.5px] bg-transparent text-[var(--cal-text)]"
-                        />
-                        {epQuery && (
-                            <button
-                                type="button"
-                                onClick={() => setEpQuery('')}
-                                aria-label={t('calendar.modal.vmr.clearSearchAria')}
-                                className="border-0 bg-transparent p-0 text-[var(--cal-text-muted)] hover:text-[var(--cal-text)] cursor-pointer inline-flex"
-                            >
-                                <X size={11} color="var(--icon-red)" aria-hidden="true" />
-                            </button>
-                        )}
-                    </div>
-
-                    <div
-                        data-testid="schedule-endpoint-list"
-                        className="max-h-[184px] overflow-y-auto border border-[var(--cal-border)] bg-[var(--cal-cell)] p-1.5"
-                    >
-                        {displayedEndpoints.length === 0 ? (
-                            <div className="py-5 text-center text-[11px] text-[var(--cal-text-muted)]">
-                                {epTab === 'selected'
-                                    ? t('calendar.modal.vmr.emptySelected')
-                                    : t('calendar.modal.vmr.emptySearch')}
-                            </div>
-                        ) : (
-                            <>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1">
-                                    {displayedEndpoints.map((ep) => {
-                                        const picked = selectedSet.has(ep.id);
-                                        return (
-                                            <button
-                                                key={ep.id}
-                                                type="button"
-                                                onClick={() => onToggleEndpoint(ep.id)}
-                                                title={`${ep.name} (${ep.address} · ${ep.protocol})`}
-                                                className={`h-7 px-2 text-[11px] border cursor-pointer flex items-center justify-between gap-1.5 min-w-0 text-left ${
-                                                    picked
-                                                        ? 'bg-[var(--cal-selection-bg)] border-[var(--cal-selection-border)] text-[var(--cal-text)] font-semibold'
-                                                        : 'bg-[var(--cal-surface)] border-[var(--cal-border)] text-[var(--cal-text-muted)] hover:bg-[var(--cal-hover)]'
-                                                }`}
-                                            >
-                                                <span className="inline-flex items-center gap-1 min-w-0 flex-1">
-                                                    {picked && <Check size={11} color="var(--icon-emerald)" className="shrink-0" aria-hidden="true" />}
-                                                    <span className="truncate">{ep.name}</span>
-                                                </span>
-                                                <span className="font-mono text-[9.5px] opacity-70 shrink-0">
-                                                    {ep.address}
-                                                </span>
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                                {hasMoreEndpoints && (
-                                    <div
-                                        data-testid="schedule-endpoint-more"
-                                        className="mt-1.5 pt-1.5 border-t border-[var(--cal-border)] flex items-center justify-between text-[10.5px] text-[var(--cal-text-muted)]"
-                                    >
-                                        <span>
-                                            {t('calendar.modal.vmr.showingCount', {
-                                                shown: displayedEndpoints.length,
-                                                total: filteredEndpoints.length,
-                                            })}
-                                        </span>
-                                        <button
-                                            type="button"
-                                            onClick={() => setEpLimit((n) => n + ENDPOINT_PAGE_STEP)}
-                                            className="h-6 px-2 border border-[var(--cal-border)] bg-[var(--cal-surface)] text-[var(--cal-text)] font-semibold hover:bg-[var(--cal-hover)] cursor-pointer"
-                                        >
-                                            {t('calendar.modal.vmr.showMoreBtn')}
-                                        </button>
-                                    </div>
-                                )}
-                            </>
-                        )}
-                    </div>
-                </div>
+                <EndpointPicker
+                    endpoints={endpoints}
+                    selectedIds={endpointIds}
+                    onToggle={onToggleEndpoint}
+                    onSelectMany={handleSelectManyEndpoints}
+                    onClear={handleClearAllEndpoints}
+                    heading={
+                        <>
+                            <Cpu size={13} color="var(--icon-sky)" className="shrink-0" aria-hidden="true" />
+                            <span>{t('calendar.modal.vmr.endpointsHeading')}</span>
+                        </>
+                    }
+                    maxHeightClass="max-h-[184px]"
+                    testId="schedule-endpoint-list"
+                />
             </div>
 
             <div className="p-3 bg-[var(--cal-cell-muted)] border border-[var(--cal-border)] flex flex-col gap-2.5 min-w-0">

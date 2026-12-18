@@ -1,6 +1,7 @@
 import {
   memo,
   useCallback,
+  useDeferredValue,
   useEffect,
   useMemo,
   useState,
@@ -17,8 +18,10 @@ import {
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { StatusDot } from '@/components/StatusDot';
+import { VirtualSpacerRow } from '@/components/VirtualSpacerRow';
 import { ContextMenu, useContextMenu } from '@/components/context-menu';
 import type { ContextMenuItem } from '@/components/context-menu/contextMenuTypes';
+import { useListVirtualizer } from '@/hooks';
 import { opsApi } from '@/services';
 import type {
   CdrRecord,
@@ -124,14 +127,29 @@ const UngroupedPhonePanelComponent: FC<UngroupedPhonePanelProps> = ({
     return map;
   }, [directory]);
 
+  const deferredQuery = useDeferredValue(query);
   const mergedRecentCalls = useMemo(() => {
     const merged = mergeCdrIntoHistory(localHistory, cdrRecords);
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     if (!q) return merged;
     return merged.filter((item) =>
       `${item.name} ${item.target} ${item.protocol}`.toLowerCase().includes(q)
     );
-  }, [localHistory, cdrRecords, query]);
+  }, [localHistory, cdrRecords, deferredQuery]);
+
+  const {
+    containerRef: tableRef,
+    isVirtualized,
+    handleScroll,
+    visibleItems: visibleRecentCalls,
+    topSpacerHeight,
+    bottomSpacerHeight,
+    rowHeight,
+  } = useListVirtualizer(mergedRecentCalls, {
+    rowHeight: 26,
+    threshold: 30,
+    resetKey: `${mcuId}:${deferredQuery}`,
+  });
 
   const isTargetOnline = useCallback(
     (target: string) => {
@@ -176,8 +194,10 @@ const UngroupedPhonePanelComponent: FC<UngroupedPhonePanelProps> = ({
 
       {/* Table matching DirectoryTreePanel right table */}
       <div
+        ref={tableRef}
         className="rmx-table-wrap"
         style={{ flex: 1, minHeight: 0, overflow: 'auto' }}
+        onScroll={isVirtualized ? handleScroll : undefined}
         onContextMenu={(e) => {
           if ((e.target as HTMLElement).closest('tbody tr[data-recent-row="true"]')) return;
           e.stopPropagation();
@@ -222,7 +242,9 @@ const UngroupedPhonePanelComponent: FC<UngroupedPhonePanelProps> = ({
                 </td>
               </tr>
             ) : (
-              mergedRecentCalls.map((item) => {
+              <>
+              <VirtualSpacerRow height={topSpacerHeight} colSpan={5} rowHeight={rowHeight} />
+              {visibleRecentCalls.map((item) => {
                 const onlineInRoom = isTargetOnline(item.target);
                 const calling = isTargetCalling(item.target);
                 const isMissed = Boolean(item.failed || item.direction === 'missed');
@@ -357,7 +379,9 @@ const UngroupedPhonePanelComponent: FC<UngroupedPhonePanelProps> = ({
                     </td>
                   </tr>
                 );
-              })
+              })}
+              <VirtualSpacerRow height={bottomSpacerHeight} colSpan={5} rowHeight={rowHeight} />
+              </>
             )}
           </tbody>
         </table>

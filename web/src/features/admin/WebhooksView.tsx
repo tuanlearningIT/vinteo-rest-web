@@ -332,7 +332,7 @@ export const WebhooksView: FC<{ mcuId: string; say: (m: string, lvl?: 'info' | '
                             </button>
                             <button
                               type="button"
-                              className={`ops-btn ops-btn--xs ${w.enabled ? 'ops-btn--amber' : 'ops-btn--emerald-soft'}`}
+                              className={`ops-btn ops-btn--xs ${w.enabled ? 'ops-btn--amber-soft' : 'ops-btn--emerald-soft'}`}
                               disabled={busyId === w.id}
                               title={w.enabled ? t('admin.webhooks.toggleOffTitle') : t('admin.webhooks.toggleOnTitle')}
                               onClick={() => void handleToggle(w)}

@@ -30,6 +30,7 @@ import {
     formatTimeInputValue,
     toDateKey,
 } from '@/utils/dateGrid';
+import { EndpointPicker } from './EndpointPicker';
 
 interface QuickSchedulePopoverProps {
     initialStartAt: number;
@@ -67,8 +68,8 @@ interface QuickSchedulePopoverProps {
     onClose: () => void;
 }
 
-const POPOVER_W = 400;
-const POPOVER_H_EST = 380;
+const POPOVER_W = 472;
+const POPOVER_H_EST = 420;
 
 function computePopoverCoords(
     rect?: DOMRect | null,
@@ -187,15 +188,22 @@ export const QuickSchedulePopover: FC<QuickSchedulePopoverProps> = ({
     useLayoutEffect(() => {
         const el = formRef.current;
         if (!el) return;
-        const nextW = el.offsetWidth;
-        const nextH = el.offsetHeight;
-        if (nextW > 0 && nextH > 0) {
-            setPopoverSize((prev) =>
-                prev && prev.width === nextW && prev.height === nextH
-                    ? prev
-                    : { width: nextW, height: nextH }
-            );
-        }
+        const measure = () => {
+            const nextW = el.offsetWidth;
+            const nextH = el.offsetHeight;
+            if (nextW > 0 && nextH > 0) {
+                setPopoverSize((prev) =>
+                    prev && prev.width === nextW && prev.height === nextH
+                        ? prev
+                        : { width: nextW, height: nextH }
+                );
+            }
+        };
+        measure();
+        if (typeof ResizeObserver === 'undefined') return;
+        const ro = new ResizeObserver(measure);
+        ro.observe(el);
+        return () => ro.disconnect();
     }, [allDay, endpoints.length, error, conflicts.length]);
 
     const coords = useMemo(
@@ -470,28 +478,21 @@ export const QuickSchedulePopover: FC<QuickSchedulePopoverProps> = ({
 
                     {/* Endpoints */}
                     {endpoints.length > 0 && (
-                        <div className="flex items-start gap-2.5">
-                            <Cpu size={14} color="var(--icon-sky)" className="mt-1 shrink-0" />
-                            <div className="flex-1 flex flex-wrap gap-1 max-h-20 overflow-y-auto">
-                                {endpoints.map((ep) => {
-                                    const picked = endpointIds.includes(ep.id);
-                                    return (
-                                        <button
-                                            key={ep.id}
-                                            type="button"
-                                            onClick={() => toggleEndpoint(ep.id)}
-                                            className={`px-2 py-0.5 text-[11px] border cursor-pointer ${picked
-                                                ? 'bg-[var(--cal-selection-bg)] border-[var(--cal-selection-border)] text-[var(--cal-text)] font-semibold'
-                                                : 'bg-transparent border-[var(--cal-border)] text-[var(--cal-text-muted)] hover:bg-[var(--cal-hover)]'
-                                                }`}
-                                        >
-                                            {picked ? '✓ ' : ''}
-                                            {ep.name}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </div>
+                        <EndpointPicker
+                            endpoints={endpoints}
+                            selectedIds={endpointIds}
+                            onToggle={toggleEndpoint}
+                            onSelectMany={(ids) => setEndpointIds((prev) => Array.from(new Set([...prev, ...ids])))}
+                            onClear={() => setEndpointIds([])}
+                            heading={
+                                <>
+                                    <Cpu size={13} color="var(--icon-sky)" className="shrink-0" aria-hidden="true" />
+                                    <span>{t('calendar.quickSchedule.endpointsHeading')}</span>
+                                </>
+                            }
+                            maxHeightClass="max-h-[156px]"
+                            testId="quick-schedule-endpoint-list"
+                        />
                     )}
 
                     {/* Description */}
@@ -507,7 +508,7 @@ export const QuickSchedulePopover: FC<QuickSchedulePopoverProps> = ({
                     </div>
 
                     {(error || conflicts.length > 0) && (
-                        <div className="px-2.5 py-1.5 bg-rose-500/15 border border-rose-500/40 text-rose-400 text-[11px] flex items-center gap-1.5">
+                        <div className="px-2.5 py-1.5 bg-[var(--badge-red-bg)] border border-[var(--badge-red-border)] text-[var(--badge-red-text)] text-[11px] flex items-center gap-1.5">
                             <AlertTriangle size={12} className="shrink-0" />
                             <span>
                                 {error ??

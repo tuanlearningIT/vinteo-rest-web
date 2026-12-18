@@ -262,7 +262,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
           <div
             className={
               backgroundUrl
-                ? 'py-7 px-4 text-center max-w-[460px] rounded-[10px] border border-[var(--border-default)] backdrop-blur-[6px] bg-[color-mix(in_srgb,var(--surface-panel)_78%,transparent)]'
+                ? 'py-7 px-4 text-center max-w-[460px] rounded-[10px] border border-[var(--border-default)] bg-[color-mix(in_srgb,var(--surface-panel)_92%,transparent)]'
                 : 'py-7 px-4 text-center max-w-[460px]'
             }
           >
@@ -350,7 +350,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                   onPointerLeave={cancelHold}
                   onPointerCancel={cancelHold}
                   onClick={() => handleCellClick(idx, isPinned ? pid : null, p?.name || undefined)}
-                  className={`absolute border flex justify-between overflow-hidden select-none box-border transition-[border-color,background-color] duration-[120ms] ${isSpeaking ? 'slot-speaking' : ''}`}
+                  className={`absolute border flex justify-between overflow-hidden select-none box-border ${isSpeaking ? 'slot-speaking' : ''}`}
                   style={{
                     zIndex: slotZ,
                     padding: isMicro ? '2px 5px' : isCompact ? '2px 5px' : '4px 6px',
@@ -366,24 +366,23 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                         ? 'var(--surface-hover-drop)'
                         : backgroundUrl
                           ? isSpeaking
-                            ? 'color-mix(in srgb, var(--status-success) 16%, color-mix(in srgb, var(--surface-panel) 62%, transparent))'
+                            ? 'color-mix(in srgb, var(--status-success) 16%, color-mix(in srgb, var(--surface-panel) 80%, transparent))'
                             : pid
-                              ? 'color-mix(in srgb, var(--surface-panel) 62%, transparent)'
-                              : 'color-mix(in srgb, var(--surface-panel) 34%, transparent)'
+                              ? 'color-mix(in srgb, var(--surface-panel) 80%, transparent)'
+                              : 'color-mix(in srgb, var(--surface-panel) 50%, transparent)'
                           : isSpeaking
                             ? 'color-mix(in srgb, var(--status-success) 10%, var(--surface-stage-tile))'
                             : pid
                               ? 'var(--surface-stage-tile)'
                               : 'var(--surface-stage-tile-empty)',
-                    ...(backgroundUrl ? { backdropFilter: 'blur(2px)' } : undefined),
                     borderColor: isPickedCell
-                      ? 'var(--status-warning)'
+                      ? 'var(--badge-amber-border)'
                       : isHover || isTouchTarget
                         ? 'var(--accent-primary)'
                         : isSpeaking
                           ? 'var(--status-success)'
                           : isLecturer
-                            ? 'var(--status-warning)'
+                            ? 'var(--badge-amber-border)'
                             : isPinned
                               ? 'var(--accent-primary)'
                               : pid
@@ -476,7 +475,7 @@ const SlotStageViewComponent: FC<SlotStageViewProps> = ({
                           <AudioLines size={isCompact ? 10 : 12} />
                         </span>
                       )}
-                      {isLecturer && <Star size={11} color="var(--icon-amber)" fill="var(--icon-amber)" />}
+                      {isLecturer && <Star size={11} color="var(--icon-amber)" fill="none" />}
                       {isMuted && <MicOff size={11} color="var(--icon-red)" />}
                       {isPinned && (
                         <span title={t('stage.pinnedFixedTitle')} className="inline-flex text-[var(--icon-indigo)]">

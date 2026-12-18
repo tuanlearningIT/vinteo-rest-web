@@ -405,6 +405,11 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
     return mcuId ? loadPhoneHistory(mcuId) : [];
   }, [mcuId, historyVersion]);
 
+  const localRecentIdSet = useMemo(
+    () => new Set(localRecentHistory.map((h) => h.id)),
+    [localRecentHistory]
+  );
+
   const mergedRecentCalls = useMemo(
     () => mergeCdrIntoHistory(localRecentHistory, cdrRecords),
     [localRecentHistory, cdrRecords]
@@ -487,6 +492,20 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
     rowHeight: 44,
     threshold: 30,
     resetKey: `shared:${selectedGroupId || 'all'}:${deferredSharedQuery}`,
+  });
+
+  const {
+    containerRef: recentTableRef,
+    isVirtualized: recentIsVirtualized,
+    handleScroll: recentHandleScroll,
+    visibleItems: recentVisibleItems,
+    topSpacerHeight: recentTopSpacerHeight,
+    bottomSpacerHeight: recentBottomSpacerHeight,
+    rowHeight: recentRowHeight,
+  } = useListVirtualizer(filteredRecentCalls, {
+    rowHeight: 44,
+    threshold: 30,
+    resetKey: `recent:${mcuId}:${deferredSharedQuery}`,
   });
 
   const handleSaveGroup = async (e: FormEvent) => {
@@ -750,13 +769,22 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
             </div>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
               {accSelected.size > 0 && (
-                <button
-                  type="button"
-                  className="ops-btn ops-btn--sm ops-btn--danger"
-                  onClick={() => setDeleteAccTargets(Array.from(accSelected))}
-                >
-                  <Trash2 size={12} /> {t('admin.addressbook.accBulkDelete', { count: accSelected.size })}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="ops-btn ops-btn--sm"
+                    onClick={() => setAccSelected(new Set())}
+                  >
+                    {t('common.clearSelection')}
+                  </button>
+                  <button
+                    type="button"
+                    className="ops-btn ops-btn--sm ops-btn--danger"
+                    onClick={() => setDeleteAccTargets(Array.from(accSelected))}
+                  >
+                    <Trash2 size={12} /> {t('admin.addressbook.accBulkDelete', { count: accSelected.size })}
+                  </button>
+                </>
               )}
             </div>
           </div>
@@ -1327,7 +1355,12 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
               </div>
 
               {selectedGroupId === RECENT_CALLS_NODE_ID ? (
-                <div className="rmx-table-wrap" style={{ flex: 1, minHeight: 160, overflow: 'auto' }}>
+                <div
+                  ref={recentTableRef}
+                  className="rmx-table-wrap"
+                  style={{ flex: 1, minHeight: 160, overflow: 'auto' }}
+                  onScroll={recentIsVirtualized ? recentHandleScroll : undefined}
+                >
                   <table className="rmx-table rmx-grid rmx-table--vrow-44">
                     <thead>
                       <tr>
@@ -1347,69 +1380,73 @@ export const AddressBookAdminView: FC<AddressBookAdminViewProps> = ({
                           </td>
                         </tr>
                       ) : (
-                        filteredRecentCalls.map((item) => {
-                          const isMissed = Boolean(item.failed || item.direction === 'missed');
-                          const isLocal = localRecentHistory.some((h) => h.id === item.id);
-                          return (
-                            <tr key={item.id}>
-                              <td style={{ textAlign: 'center' }}>
-                                {isMissed ? (
-                                  <PhoneMissed size={13} color="var(--icon-red)" />
-                                ) : item.direction === 'incoming' ? (
-                                  <PhoneIncoming size={13} color="var(--icon-emerald)" />
-                                ) : (
-                                  <PhoneOutgoing size={13} color="var(--icon-sky)" />
-                                )}
-                              </td>
-                              <td style={{ fontWeight: 600 }}>{item.name}</td>
-                              <td className="ops-mono">
-                                {item.target}{' '}
-                                <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-                                  ({formatProtocolLabel(item.protocol)})
-                                </span>
-                              </td>
-                              <td className="ops-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                                {formatPhoneCallTime(item.ts, i18n.language)}
-                              </td>
-                              <td className="ops-mono ops-tabular" style={{ textAlign: 'center' }}>
-                                {item.count || 1}
-                              </td>
-                              <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                                <div style={{ display: 'inline-flex', gap: 4 }}>
-                                  <button
-                                    type="button"
-                                    className="ops-btn ops-btn--xs ops-btn--sky-soft"
-                                    title={t('admin.addressbook.recentAddToSharedTitle')}
-                                    aria-label={t('admin.addressbook.recentAddToSharedTitle')}
-                                    onClick={() => {
-                                      setEditingEntryId(null);
-                                      setEntry({
-                                        name: item.name,
-                                        address: item.target,
-                                        protocol: item.protocol === 'H323' ? 'H323' : 'SIP',
-                                        groupId: '',
-                                      });
-                                      say?.(t('admin.addressbook.recentPrefilledToast', { name: item.name }));
-                                    }}
-                                  >
-                                    <UserPlus size={11} />
-                                  </button>
-                                  {isLocal && mcuId && (
+                        <>
+                          <VirtualSpacerRow height={recentTopSpacerHeight} colSpan={6} rowHeight={recentRowHeight} />
+                          {recentVisibleItems.map((item) => {
+                            const isMissed = Boolean(item.failed || item.direction === 'missed');
+                            const isLocal = localRecentIdSet.has(item.id);
+                            return (
+                              <tr key={item.id}>
+                                <td style={{ textAlign: 'center' }}>
+                                  {isMissed ? (
+                                    <PhoneMissed size={13} color="var(--icon-red)" />
+                                  ) : item.direction === 'incoming' ? (
+                                    <PhoneIncoming size={13} color="var(--icon-emerald)" />
+                                  ) : (
+                                    <PhoneOutgoing size={13} color="var(--icon-sky)" />
+                                  )}
+                                </td>
+                                <td style={{ fontWeight: 600 }}>{item.name}</td>
+                                <td className="ops-mono">
+                                  {item.target}{' '}
+                                  <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                                    ({formatProtocolLabel(item.protocol)})
+                                  </span>
+                                </td>
+                                <td className="ops-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                                  {formatPhoneCallTime(item.ts, i18n.language)}
+                                </td>
+                                <td className="ops-mono ops-tabular" style={{ textAlign: 'center' }}>
+                                  {item.count || 1}
+                                </td>
+                                <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                  <div style={{ display: 'inline-flex', gap: 4 }}>
                                     <button
                                       type="button"
-                                      className="ops-btn ops-btn--xs ops-btn--red-soft"
-                                      title={t('admin.addressbook.recentRemoveTitle')}
-                                      aria-label={t('admin.addressbook.recentRemoveTitle')}
-                                      onClick={() => removePhoneCall(mcuId, item.id)}
+                                      className="ops-btn ops-btn--xs ops-btn--sky-soft"
+                                      title={t('admin.addressbook.recentAddToSharedTitle')}
+                                      aria-label={t('admin.addressbook.recentAddToSharedTitle')}
+                                      onClick={() => {
+                                        setEditingEntryId(null);
+                                        setEntry({
+                                          name: item.name,
+                                          address: item.target,
+                                          protocol: item.protocol === 'H323' ? 'H323' : 'SIP',
+                                          groupId: '',
+                                        });
+                                        say?.(t('admin.addressbook.recentPrefilledToast', { name: item.name }));
+                                      }}
                                     >
-                                      <Trash2 size={11} />
+                                      <UserPlus size={11} />
                                     </button>
-                                  )}
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })
+                                    {isLocal && mcuId && (
+                                      <button
+                                        type="button"
+                                        className="ops-btn ops-btn--xs ops-btn--red-soft"
+                                        title={t('admin.addressbook.recentRemoveTitle')}
+                                        aria-label={t('admin.addressbook.recentRemoveTitle')}
+                                        onClick={() => removePhoneCall(mcuId, item.id)}
+                                      >
+                                        <Trash2 size={11} />
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                          <VirtualSpacerRow height={recentBottomSpacerHeight} colSpan={6} rowHeight={recentRowHeight} />
+                        </>
                       )}
                     </tbody>
                   </table>

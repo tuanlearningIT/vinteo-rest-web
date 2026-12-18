@@ -28,12 +28,6 @@ input,
 select,
 textarea {
   font-family: inherit;
-  transition:
-    background-color 0.14s ease,
-    border-color 0.14s ease,
-    color 0.14s ease,
-    box-shadow 0.14s ease,
-    opacity 0.14s ease;
 }
 
 button:focus-visible,
@@ -57,14 +51,6 @@ textarea:focus-visible {
   box-shadow: none;
 }
 
-button:not(:disabled):hover {
-  filter: brightness(1.06);
-}
-
-:root[data-theme='light'] button:not(:disabled):hover {
-  filter: brightness(0.97);
-}
-
 button:not(:disabled):active {
   transform: translateY(0.5px);
 }
@@ -72,7 +58,6 @@ button:not(:disabled):active {
 button:disabled {
   opacity: 0.44;
   cursor: not-allowed;
-  filter: none;
   transform: none;
 }
 
@@ -327,6 +312,26 @@ textarea::placeholder {
 /* ============================================================================
    Compact Login Surface
    ============================================================================ */
+.ops-login-screen {
+  background-color: #f4f1ed;
+  background-image:
+    linear-gradient(to right, rgba(234, 88, 12, 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(234, 88, 12, 0.14) 1px, transparent 1px),
+    linear-gradient(180deg, #faf9f7 0%, #efebe6 100%);
+  background-size: 32px 32px, 32px 32px, 100% 100%;
+  background-position: center center;
+}
+
+:root[data-theme='dark'] .ops-login-screen {
+  background-color: #090d16;
+  background-image:
+    linear-gradient(to right, rgba(249, 115, 22, 0.13) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(249, 115, 22, 0.13) 1px, transparent 1px),
+    linear-gradient(180deg, #0e1422 0%, #080c14 100%);
+  background-size: 32px 32px, 32px 32px, 100% 100%;
+  background-position: center center;
+}
+
 .ops-login-card {
   position: relative;
   width: 100%;
@@ -335,9 +340,14 @@ textarea::placeholder {
   flex-direction: column;
   border-radius: 12px;
   overflow: hidden;
-  border: 1px solid var(--border-default);
-  box-shadow: 0 20px 50px rgba(2, 6, 23, 0.42);
+  border: 1px solid rgba(15, 23, 42, 0.10);
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.05);
   background-color: var(--surface-panel);
+}
+
+:root[data-theme='dark'] .ops-login-card {
+  border-color: var(--border-default);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.55);
 }
 
 .ops-login-brand {

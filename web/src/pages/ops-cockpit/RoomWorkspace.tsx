@@ -614,7 +614,7 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
           />
         )}
         {dropKind && effectiveConf?.active && (
-          <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-[var(--z-popover)] pointer-events-none flex items-center justify-center gap-2 px-3.5 py-[7px] rounded-none bg-[color-mix(in_srgb,var(--surface-panel)_84%,transparent)] backdrop-blur-[4px] border-[1.5px] border-dashed border-[var(--accent-primary)] text-[var(--text-accent)] text-xs font-semibold shadow-[var(--shadow-popover)] whitespace-nowrap max-w-[calc(100%-24px)] overflow-hidden text-ellipsis">
+          <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-[var(--z-popover)] pointer-events-none flex items-center justify-center gap-2 px-3.5 py-[7px] rounded-none bg-[var(--surface-panel)] border-[1.5px] border-dashed border-[var(--accent-primary)] text-[var(--text-accent)] text-xs font-semibold shadow-[var(--shadow-popover)] whitespace-nowrap max-w-[calc(100%-24px)] overflow-hidden text-ellipsis">
             <PhoneOutgoing size={14} />
             <span>
               {dropKind === 'group'
@@ -701,9 +701,8 @@ const RoomWorkspaceComponent: FC<RoomWorkspaceProps> = ({
                   margin: 'auto',
                   maxWidth: 460,
                   backgroundColor: hasBg
-                    ? 'color-mix(in srgb, var(--surface-panel) 88%, transparent)'
+                    ? 'color-mix(in srgb, var(--surface-panel) 94%, transparent)'
                     : undefined,
-                  backdropFilter: hasBg ? 'blur(6px)' : undefined,
                 }}
               >
                 <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>

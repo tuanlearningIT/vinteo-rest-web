@@ -117,14 +117,14 @@ const ParticipantOverlaysComponent: FC<ParticipantOverlaysProps> = ({
             <>
               <button
                 type="button"
-                className={`ops-btn ${touchSheetPart.isLecturer ? 'ops-btn--amber' : ''}`}
+                className={`ops-btn ${touchSheetPart.isLecturer ? 'ops-btn--amber-tint' : ''}`}
                 style={{ gridColumn: '1 / -1', minHeight: 40, justifyContent: 'center' }}
                 onClick={() => {
                   onAction?.('lecturer', [touchSheetPart.id], !touchSheetPart.isLecturer);
                   onCloseTouchSheet();
                 }}
               >
-                <Star size={14} color={touchSheetPart.isLecturer ? 'currentColor' : 'var(--icon-amber)'} /> {touchSheetPart.isLecturer ? t('participants.lecturerOnTitle') : t('participants.lecturerOffTitle')}
+                <Star size={14} color={touchSheetPart.isLecturer ? 'var(--icon-amber)' : 'var(--text-dim)'} fill="none" /> {touchSheetPart.isLecturer ? t('participants.lecturerOnTitle') : t('participants.lecturerOffTitle')}
               </button>
               <button
                 type="button"

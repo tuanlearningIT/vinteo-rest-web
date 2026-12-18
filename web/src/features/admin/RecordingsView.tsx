@@ -274,13 +274,22 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say 
         </div>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
           {canDelete && selectedIds.size > 0 && (
-            <button
-              type="button"
-              className="ops-btn ops-btn--sm ops-btn--danger"
-              onClick={() => setConfirmBulkDelete(true)}
-            >
-              <Trash2 size={12} /> {t('admin.recordings.bulkDeleteBtn', { count: selectedIds.size })}
-            </button>
+            <>
+              <button
+                type="button"
+                className="ops-btn ops-btn--sm"
+                onClick={() => setSelectedIds(new Set())}
+              >
+                {t('common.clearSelection')}
+              </button>
+              <button
+                type="button"
+                className="ops-btn ops-btn--sm ops-btn--danger"
+                onClick={() => setConfirmBulkDelete(true)}
+              >
+                <Trash2 size={12} /> {t('admin.recordings.bulkDeleteBtn', { count: selectedIds.size })}
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -301,8 +310,19 @@ export const RecordingsView: FC<RecordingsViewProps> = ({ mcuId, canDelete, say 
                   <input
                     type="checkbox"
                     checked={allChecked}
+                    disabled={allIds.length === 0}
                     aria-label={t('admin.recordings.selectAllAria')}
-                    onChange={() => setSelectedIds(allChecked ? new Set() : new Set(allIds))}
+                    onChange={() =>
+                      setSelectedIds((prev) => {
+                        const next = new Set(prev);
+                        if (allChecked) {
+                          for (const id of allIds) next.delete(id);
+                        } else {
+                          for (const id of allIds) next.add(id);
+                        }
+                        return next;
+                      })
+                    }
                   />
                 </th>
               )}

@@ -26,16 +26,27 @@ export function usePaneHeight(storageKey: string, bounds: PaneHeightBounds) {
       const startY = e.clientY;
       const startH = height ?? bounds.defaultHeight;
       let latest = startH;
+      let rafId = 0;
 
       document.body.style.cursor = 'row-resize';
       document.body.style.userSelect = 'none';
 
       const onMove = (ev: PointerEvent) => {
         latest = Math.max(bounds.minHeight, Math.min(bounds.maxHeight, Math.round(startH + (ev.clientY - startY) / zoom)));
-        setHeight(latest);
+        if (rafId === 0) {
+          rafId = window.requestAnimationFrame(() => {
+            rafId = 0;
+            setHeight(latest);
+          });
+        }
       };
 
       const finish = () => {
+        if (rafId !== 0) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+          setHeight(latest);
+        }
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', finish);
         window.removeEventListener('pointercancel', finish);

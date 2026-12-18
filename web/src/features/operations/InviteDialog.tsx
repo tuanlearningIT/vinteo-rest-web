@@ -71,6 +71,7 @@ export const InviteDialog: FC<InviteDialogProps> = ({
   const { t } = useTranslation();
   const { refreshAll } = useOpsInfra();
   const [invTab, setInvTab] = useState<'mcu' | 'direct'>('mcu');
+  const [invListTab, setInvListTab] = useState<'all' | 'selected'>('all');
   const [invSearch, setInvSearch] = useState('');
   const [hideInRoom, setHideInRoom] = useState(true);
   const [invPicked, setInvPicked] = useState<string[]>([]);
@@ -180,6 +181,8 @@ export const InviteDialog: FC<InviteDialogProps> = ({
 
   const deferredInvSearch = useDeferredValue(invSearch);
 
+  const invPickedSet = useMemo(() => new Set(effectivePicked), [effectivePicked]);
+
   const { filteredDir, hiddenMatchCount, filteredInvitableNums } = useMemo(() => {
     const q = deferredInvSearch.trim().toLowerCase();
     const visible: AnnotatedDevice[] = [];
@@ -188,8 +191,9 @@ export const InviteDialog: FC<InviteDialogProps> = ({
 
     for (let i = 0; i < annotatedDir.length; i++) {
       const item = annotatedDir[i];
+      if (invListTab === 'selected' && !(item.canInvite && invPickedSet.has(item.num))) continue;
       if (q && !`${item.entry.name || ''} ${item.num}`.toLowerCase().includes(q)) continue;
-      if (hideInRoom && !item.canInvite) {
+      if (invListTab === 'all' && hideInRoom && !item.canInvite) {
         hiddenMatches++;
         continue;
       }
@@ -198,9 +202,7 @@ export const InviteDialog: FC<InviteDialogProps> = ({
     }
 
     return { filteredDir: visible, hiddenMatchCount: hiddenMatches, filteredInvitableNums: invitableNums };
-  }, [annotatedDir, deferredInvSearch, hideInRoom]);
-
-  const invPickedSet = useMemo(() => new Set(effectivePicked), [effectivePicked]);
+  }, [annotatedDir, deferredInvSearch, hideInRoom, invListTab, invPickedSet]);
 
   const allFilteredSelected = useMemo(
     () => filteredInvitableNums.length > 0 && filteredInvitableNums.every((n) => invPickedSet.has(n)),
@@ -216,7 +218,7 @@ export const InviteDialog: FC<InviteDialogProps> = ({
   } = useListVirtualizer(filteredDir, {
     rowHeight: 36,
     threshold: 30,
-    resetKey: `${invTab}:${deferredInvSearch}:${hideInRoom ? '1' : '0'}`,
+    resetKey: `${invTab}:${invListTab}:${deferredInvSearch}:${hideInRoom ? '1' : '0'}`,
   });
 
   const handleSubmit = (e: FormEvent) => {
@@ -351,8 +353,24 @@ export const InviteDialog: FC<InviteDialogProps> = ({
                     )}
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    {occupiedCount > 0 && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <div className="ops-segmented">
+                      <button
+                        type="button"
+                        className={`ops-segmented__btn${invListTab === 'all' ? ' ops-segmented__btn--active' : ''}`}
+                        onClick={() => setInvListTab('all')}
+                      >
+                        {t('operations.inviteTabAll', { count: hideInRoom ? availableCount : directory.length })}
+                      </button>
+                      <button
+                        type="button"
+                        className={`ops-segmented__btn${invListTab === 'selected' ? ' ops-segmented__btn--active' : ''}`}
+                        onClick={() => setInvListTab('selected')}
+                      >
+                        {t('operations.inviteTabSelected', { count: effectivePicked.length })}
+                      </button>
+                    </div>
+                    {occupiedCount > 0 && invListTab === 'all' && (
                       <label
                         style={{
                           display: 'inline-flex',
@@ -372,10 +390,11 @@ export const InviteDialog: FC<InviteDialogProps> = ({
                         <span>{t('operations.inviteHideInRoom')}</span>
                       </label>
                     )}
-                    {filteredInvitableNums.length > 0 && !allFilteredSelected && (
+                    {invListTab === 'all' && filteredInvitableNums.length > 0 && (
                       <button
                         type="button"
                         className="ops-btn ops-btn--xs"
+                        disabled={allFilteredSelected}
                         onClick={() =>
                           setInvPicked((cur) => Array.from(new Set([...cur, ...filteredInvitableNums])))
                         }
@@ -383,15 +402,17 @@ export const InviteDialog: FC<InviteDialogProps> = ({
                         {t('operations.inviteSelectAllFiltered', { count: filteredInvitableNums.length })}
                       </button>
                     )}
-                    {effectivePicked.length > 0 && (
-                      <button
-                        type="button"
-                        className="ops-btn ops-btn--xs ops-btn--ghost"
-                        onClick={() => setInvPicked([])}
-                      >
-                        {t('operations.inviteClearSelection')}
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      className="ops-btn ops-btn--xs"
+                      disabled={effectivePicked.length === 0}
+                      onClick={() => {
+                        setInvPicked([]);
+                        if (invListTab === 'selected') setInvListTab('all');
+                      }}
+                    >
+                      {t('operations.inviteClearSelection')}
+                    </button>
                   </div>
                 </div>
               )}
@@ -404,13 +425,15 @@ export const InviteDialog: FC<InviteDialogProps> = ({
                 {filteredDir.length === 0 ? (
                   <div style={{ padding: 16, textAlign: 'center', fontSize: 12, color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
                     <span>
-                      {hiddenMatchCount > 0
-                        ? deferredInvSearch.trim()
-                          ? t('operations.inviteHiddenSearchMatch', { count: hiddenMatchCount })
-                          : t('operations.inviteAllInRoom')
-                        : t('operations.noDevices')}
+                      {invListTab === 'selected'
+                        ? t('operations.inviteEmptySelected')
+                        : hiddenMatchCount > 0
+                          ? deferredInvSearch.trim()
+                            ? t('operations.inviteHiddenSearchMatch', { count: hiddenMatchCount })
+                            : t('operations.inviteAllInRoom')
+                          : t('operations.noDevices')}
                     </span>
-                    {hiddenMatchCount > 0 && (
+                    {invListTab === 'all' && hiddenMatchCount > 0 && (
                       <button
                         type="button"
                         className="ops-btn ops-btn--xs"

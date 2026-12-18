@@ -328,10 +328,10 @@ export const SchedulerView: FC<SchedulerViewProps> = ({ mcuId, confs, say, onOpe
             </div>
             <button
               type="button"
-              className={`ops-btn ops-btn--sm ${showTempForm ? 'ops-btn--amber' : ''}`}
+              className={`ops-btn ops-btn--sm ${showTempForm ? 'ops-btn--amber-tint' : ''}`}
               onClick={() => setShowTempForm((v) => !v)}
             >
-              <Sparkles size={12} color={showTempForm ? undefined : 'var(--icon-amber)'} /> {t('admin.scheduler.tempBtn')}
+              <Sparkles size={12} color="var(--icon-amber)" /> {t('admin.scheduler.tempBtn')}
             </button>
           </div>
         )}
@@ -345,10 +345,10 @@ export const SchedulerView: FC<SchedulerViewProps> = ({ mcuId, confs, say, onOpe
           {showTempForm && (
             <form
               className="ops-subpanel"
-              style={{ padding: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', borderColor: 'var(--status-warning)', flexShrink: 0 }}
+              style={{ padding: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', borderColor: 'var(--badge-amber-border)', flexShrink: 0 }}
               onSubmit={(e) => void submitTempConf(e)}
             >
-              <div style={{ width: '100%', fontSize: 11.5, fontWeight: 700, color: 'var(--status-warning)' }}>
+              <div style={{ width: '100%', fontSize: 11.5, fontWeight: 700, color: 'var(--badge-amber-text)' }}>
                 {t('admin.scheduler.tempFormTitle')}
               </div>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, flex: 1, minWidth: 160 }}>

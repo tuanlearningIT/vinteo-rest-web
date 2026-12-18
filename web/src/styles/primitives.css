@@ -245,6 +245,18 @@
   color: var(--badge-red-text);
 }
 
+.ops-btn--red-tint {
+  background-color: var(--badge-red-bg);
+  border-color: var(--badge-red-border);
+  color: var(--badge-red-text);
+}
+
+.ops-btn--red-tint:not(:disabled):hover {
+  background-color: color-mix(in srgb, var(--badge-red-bg) 82%, var(--border-strong));
+  border-color: var(--badge-red-border);
+  color: var(--badge-red-text);
+}
+
 .ops-btn--amber-soft {
   background-color: var(--surface-panel);
   border-color: var(--border-default);
@@ -253,6 +265,18 @@
 
 .ops-btn--amber-soft:not(:disabled):hover {
   background-color: var(--badge-amber-bg);
+  border-color: var(--badge-amber-border);
+  color: var(--badge-amber-text);
+}
+
+.ops-btn--amber-tint {
+  background-color: var(--badge-amber-bg);
+  border-color: var(--badge-amber-border);
+  color: var(--badge-amber-text);
+}
+
+.ops-btn--amber-tint:not(:disabled):hover {
+  background-color: color-mix(in srgb, var(--badge-amber-bg) 82%, var(--border-strong));
   border-color: var(--badge-amber-border);
   color: var(--badge-amber-text);
 }

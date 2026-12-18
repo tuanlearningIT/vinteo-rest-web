@@ -159,7 +159,7 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
             </button>
             <button
               type="button"
-              className={`ops-btn ops-btn--sm${isLocked || effectiveConf.pin ? ' ops-btn--amber' : ''}`}
+              className={`ops-btn ops-btn--sm${isLocked || effectiveConf.pin ? ' ops-btn--amber-tint' : ''}`}
               disabled={pendingCmd !== null}
               onClick={onOpenLockModal}
               title={
@@ -171,7 +171,7 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
               {pendingCmd === 'lock' ? (
                 <Loader2 size={12} className="ops-spin" />
               ) : isLocked ? (
-                <Lock size={12} />
+                <Lock size={12} color="var(--icon-amber)" />
               ) : (
                 <Unlock size={12} color="var(--icon-emerald)" />
               )}
@@ -179,7 +179,7 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
               {effectiveConf.pin && (
                 <span
                   className="ops-mono ops-cmd-label"
-                  style={{ fontSize: 10, padding: '0 4px', borderLeft: '1px solid currentColor', opacity: 0.9 }}
+                  style={{ fontSize: 10, padding: '0 4px', borderLeft: '1px solid var(--badge-amber-border)', opacity: 0.92 }}
                 >
                   {effectiveConf.pin}
                 </span>
@@ -187,7 +187,7 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
             </button>
             <button
               type="button"
-              className={`ops-btn ops-btn--sm${allGuestsMuted ? ' ops-btn--amber' : ''}`}
+              className={`ops-btn ops-btn--sm${allGuestsMuted ? ' ops-btn--amber-tint' : ''}`}
               disabled={pendingCmd !== null || onlineGuestCount === 0}
               onClick={onToggleMuteGuests}
               title={
@@ -201,7 +201,7 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
               {pendingCmd === 'muteGuests' ? (
                 <Loader2 size={12} className="ops-spin" />
               ) : allGuestsMuted ? (
-                <Mic size={12} />
+                <Mic size={12} color="var(--icon-amber)" />
               ) : (
                 <MicOff size={12} color="var(--icon-red)" />
               )}
@@ -209,7 +209,7 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
             </button>
             <button
               type="button"
-              className={`ops-btn ops-btn--sm${effectiveConf.recording ? ' ops-btn--danger' : ''}`}
+              className={`ops-btn ops-btn--sm${effectiveConf.recording ? ' ops-btn--red-tint' : ''}`}
               disabled={pendingCmd !== null}
               onClick={onToggleRecording}
               title={effectiveConf.recording ? t('room.stopRecordingTitle') : t('room.startRecordingTitle')}
@@ -217,7 +217,7 @@ const RoomCommandStripComponent: FC<RoomCommandStripProps> = ({
               {pendingCmd === 'recording' ? (
                 <Loader2 size={12} className="ops-spin" />
               ) : effectiveConf.recording ? (
-                <Square size={10} fill="currentColor" />
+                <Square size={10} fill="var(--icon-red)" color="var(--icon-red)" />
               ) : (
                 <Circle size={10} fill="var(--status-danger)" color="var(--status-danger)" />
               )}
